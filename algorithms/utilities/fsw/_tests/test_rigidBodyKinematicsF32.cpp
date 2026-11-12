@@ -1124,20 +1124,80 @@ TYPED_TEST(RepresentationDerivativesTest, mrpSwitch) {
     EXPECT_LT(relativeErrorNorm(mrpSwitch<T>(mrp, value), expected), tolerance);
 }
 
-TYPED_TEST(RepresentationDerivativesTest, mrpShadow) {
-    using T = TypeParam;
-    typename TestFixture::Vec3 mrp = TestFixture::randVec3();
+// ---------------------------------------------------------------------------
+// mrpShadow: maps an MRP set to its shadow set, which describes the same attitude.
+// ---------------------------------------------------------------------------
 
-    T expectedArray[3] = {};
+// Verify the MRP shadow transformation against the legacy C implementation.
+TYPED_TEST(RepresentationDerivativesTest, mrpShadowMatchesCReference) {
+    using T = TypeParam;
+    using Vec3 = Eigen::Vector3<T>;
+
+    Vec3 mrp = this->randVec3();
+
+    // The shadow transformation is undefined for a zero MRP.
+    ASSERT_FALSE(mrp.isZero(T(0)));
+
+    T cReferenceArray[3] = {};
+
     if constexpr (std::is_same_v<T, float>) {
-        MRPshadow_float(mrp.data(), expectedArray);
+        MRPshadow_float(mrp.data(), cReferenceArray);
     } else {
-        MRPshadow(mrp.data(), expectedArray);
+        MRPshadow(mrp.data(), cReferenceArray);
     }
 
-    typename TestFixture::Vec3 expected = Eigen::Map<typename TestFixture::Vec3>(expectedArray);
-    T const tolerance = std::max(rotationParameterTolerance(expected), TestFixture::accuracy);
-    EXPECT_LT(relativeErrorNorm(mrpShadow<T>(mrp), expected), tolerance);
+    Vec3 const cReference = Eigen::Map<Vec3>(cReferenceArray);
+    Vec3 const result = mrpShadow(mrp);
+
+    T const tolerance = std::max(rotationParameterTolerance(cReference), TestFixture::accuracy);
+    T const relativeError = relativeErrorNorm(result, cReference);
+
+    EXPECT_LT(relativeError, tolerance);
+}
+
+// Verify the shadow transformation and its mathematical properties.
+TYPED_TEST(RepresentationDerivativesTest, mrpShadowKnownValues) {
+    using T = TypeParam;
+    using Vec3 = Eigen::Vector3<T>;
+    using Mat3 = Eigen::Matrix3<T>;
+
+    Vec3 const mrp(T(1), T(1), T(0));
+
+    // Calculate the expected shadow using sigma_shadow = -sigma / |sigma|^2.
+    Vec3 const expected(T(-0.5), T(-0.5), T(0));
+    Vec3 const result = mrpShadow(mrp);
+
+    EXPECT_EQ(result, expected);
+
+    // Applying the shadow transformation twice restores the original MRP.
+    Vec3 const recoveredMrp = mrpShadow(result);
+
+    EXPECT_EQ(recoveredMrp, mrp);
+
+    // The product of the squared MRP norms is 1.
+    T const squaredNormProduct = mrp.squaredNorm() * result.squaredNorm();
+
+    EXPECT_EQ(squaredNormProduct, T(1));
+
+    // The original and shadow MRP sets represent the same attitude.
+    Mat3 const dcmMrp = mrpToDcm(mrp);
+    Mat3 const dcmShadow = mrpToDcm(result);
+
+    T const tolerance = rotationParameterTolerance(dcmMrp);
+    T const relativeError = relativeErrorNorm(dcmShadow, dcmMrp);
+
+    EXPECT_LT(relativeError, tolerance);
+}
+
+// Verify the documented singularity at the zero MRP.
+TYPED_TEST(RepresentationDerivativesTest, mrpShadowOfZeroIsNonFinite) {
+    using T = TypeParam;
+    using Vec3 = Eigen::Vector3<T>;
+
+    Vec3 const mrp = Vec3::Zero();
+    Vec3 const result = mrpShadow(mrp);
+
+    EXPECT_FALSE(result.allFinite());
 }
 
 TYPED_TEST(RepresentationDerivativesTest, rotationMatrix) {

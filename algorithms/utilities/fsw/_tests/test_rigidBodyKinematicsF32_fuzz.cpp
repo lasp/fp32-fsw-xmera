@@ -1,9 +1,13 @@
 #include "utilities/fsw/rigidBodyKinematics.hpp"
+#include "utilities/testUtilities/eigenFuzzDomains.hpp"
 
 #include <fuzztest/fuzztest.h>
 #include <gtest/gtest.h>
 
 #include <Eigen/Dense>
+#include <cmath>
+#include <limits>
+#include <type_traits>
 
 namespace {
 //! Build a unit quaternion from four arbitrary doubles, falling back to identity near zero.
@@ -87,4 +91,49 @@ FUZZ_TEST(RigidBodyKinematicsFuzz, euler321ExtractionFinite)
                  fuzztest::InRange(-1.0, 1.0),
                  fuzztest::InRange(-1.0, 1.0),
                  fuzztest::InRange(-1.0, 1.0));
+
+// ---------------------------------------------------------------------------
+// mrpShadow: maps an MRP set to its shadow set, which describes the same attitude.
+// ---------------------------------------------------------------------------
+template <typename T>
+void mrpShadowProperties(const Eigen::Vector3<T>& mrp) {
+    using Vec3 = Eigen::Vector3<T>;
+
+    T const tolerance = T(10) * std::numeric_limits<T>::epsilon();
+    T const mrpSquaredNorm = mrp.squaredNorm();
+
+    // Exclude zero and extremely small MRPs whose squared norm
+    // is below the normal floating-point range.
+    if (mrpSquaredNorm < std::numeric_limits<T>::min()) {
+        return;
+    }
+
+    Vec3 const result = mrpShadow(mrp);
+
+    // Verify that the shadow MRP contains only finite values.
+    ASSERT_TRUE(result.allFinite());
+
+    // Verify the shadow identity: -sigma_shadow * |sigma|^2 = sigma.
+    Vec3 const recoveredMrp = -result * mrpSquaredNorm;
+
+    T const relativeError = (recoveredMrp - mrp).stableNorm() / mrp.stableNorm();
+
+    EXPECT_LT(relativeError, tolerance);
+
+    // Applying the shadow transformation twice restores the original MRP.
+    Vec3 const doubleShadow = mrpShadow(result);
+
+    T const doubleShadowError = (doubleShadow - mrp).stableNorm() / mrp.stableNorm();
+
+    EXPECT_LT(doubleShadowError, tolerance);
+}
+
+void mrpShadowPropertiesFloat(const Eigen::Vector3f& mrp) { mrpShadowProperties(mrp); }
+
+void mrpShadowPropertiesDouble(const Eigen::Vector3d& mrp) { mrpShadowProperties(mrp); }
+
+// Sample principal and shadow MRP sets.
+FUZZ_TEST(RigidBodyKinematicsFuzz, mrpShadowPropertiesFloat).WithDomains(xmera::fuzz::Vector3fInRange(-2.0F, 2.0F));
+
+FUZZ_TEST(RigidBodyKinematicsFuzz, mrpShadowPropertiesDouble).WithDomains(xmera::fuzz::Vector3dInRange(-2.0, 2.0));
 }  // namespace
