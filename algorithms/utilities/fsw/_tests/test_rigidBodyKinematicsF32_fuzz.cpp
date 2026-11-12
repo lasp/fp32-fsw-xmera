@@ -182,4 +182,50 @@ FUZZ_TEST(RigidBodyKinematicsFuzz, mrpSwitchPropertiesFloat)
 
 FUZZ_TEST(RigidBodyKinematicsFuzz, mrpSwitchPropertiesDouble)
     .WithDomains(xmera::fuzz::Vector3dInRange(-2.0, 2.0), fuzztest::InRange(1.0, 3.0));
+
+// ---------------------------------------------------------------------------
+// dcmToMrp: converts a DCM to the principal MRP set with norm at most 1.
+// ---------------------------------------------------------------------------
+template <typename T>
+void dcmToMrpProperties(const Eigen::Vector3<T>& inputMrp) {
+    using Vec3 = Eigen::Vector3<T>;
+    using Mat3 = Eigen::Matrix<T, 3, 3>;
+
+    Mat3 const dcm = mrpToDcm(inputMrp);
+    Vec3 const resultMrp = dcmToMrp(dcm);
+    T const tol = T(10) * std::numeric_limits<T>::epsilon();
+
+    // Verify that the converted MRP contains only finite values.
+    ASSERT_TRUE(resultMrp.allFinite());
+
+    // The principal MRP norm must not exceed 1, allowing for rounding at 180 degrees.
+    EXPECT_LE(resultMrp.norm(), T(1) + tol);
+
+    // Converting the result back to a DCM must preserve the original attitude.
+    EXPECT_TRUE(mrpToDcm(resultMrp).isApprox(dcm, tol));
+
+    T const inputMrpNorm = inputMrp.stableNorm();
+    if (inputMrpNorm < T(1) - tol) {
+        // Principal MRPs must be recovered unchanged.
+        EXPECT_TRUE(resultMrp.isApprox(inputMrp, tol));
+    } else if (inputMrpNorm > T(1) + tol) {
+        // Non-principal MRPs must be converted to their shadow set.
+        EXPECT_TRUE(resultMrp.isApprox(mrpShadow(inputMrp), tol));
+    } else {
+        // Near the 180-degree boundary, rounding can affect principal/shadow
+        // selection. Accept either equivalent MRP representation within tolerance.
+        EXPECT_TRUE(resultMrp.isApprox(inputMrp, tol) || resultMrp.isApprox(mrpShadow(inputMrp), tol));
+    }
+}
+
+void dcmToMrpPropertiesFloat(const Eigen::Vector3f& mrp) { dcmToMrpProperties(mrp); }
+
+void dcmToMrpPropertiesDouble(const Eigen::Vector3d& mrp) { dcmToMrpProperties(mrp); }
+
+// MRP components in [-2, 2] cover principal and shadow sets.
+FUZZ_TEST(RigidBodyKinematicsFuzz, dcmToMrpPropertiesFloat)
+    .WithDomains(xmera::fuzz::Vector3fInRange(-2.0F, 2.0F));  // Random MRP components.
+
+FUZZ_TEST(RigidBodyKinematicsFuzz, dcmToMrpPropertiesDouble)
+    .WithDomains(xmera::fuzz::Vector3dInRange(-2.0, 2.0));  // Random MRP components.
 }  // namespace

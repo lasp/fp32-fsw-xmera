@@ -299,18 +299,6 @@ Eigen::Vector4<ScalarT> dcmToEp(const Eigen::Matrix3<ScalarT>& dcm) {
 }
 
 /**
- * Translate a direction cosine matrix into the corresponding mrp vector where the mrp vector is chosen such
- * that its norm is less than 1
- * @param dcm
- * @return Eigen::Vector3d
- */
-template <typename ScalarT>
-Eigen::Vector3<ScalarT> dcmToMrp(const Eigen::Matrix<ScalarT, 3, 3>& dcm) {
-    Eigen::Vector4<ScalarT> ep = dcmToEp(dcm);
-    return ep.template tail<3>() / (1.0 + ep(0));
-}
-
-/**
  * Translates an Euler parameter vector into a principal rotation vector.
  *
  * The function calculates the angle as 2*atan2(|ep(1:3)|, ep(0)). It does not use 2*acos(ep(0)).
@@ -513,6 +501,21 @@ Eigen::Vector3<ScalarT> epToMrp(const Eigen::Vector4<ScalarT>& ep) {
     } else {
         return -ep.template tail<3>() / (1.0 - ep(0));
     }
+}
+
+/**
+ * Convert a direction cosine matrix to the MRP set with norm at most 1.
+ * The DCM maps reference-frame components to body-frame components, so its transpose is the rotation matrix that
+ * Eigen uses. Eigen converts that rotation matrix to a quaternion, which is reordered to scalar first,
+ * (q0, q1, q2, q3), and converted to the MRP set with epToMrp.
+ *
+ * @param dcm [-] direction cosine matrix; must be a proper rotation (orthonormal, det = +1)
+ * @return [-] MRP set, norm <= 1 up to rounding (equal to 1 at a 180 deg rotation)
+ */
+template <typename ScalarT>
+Eigen::Vector3<ScalarT> dcmToMrp(const Eigen::Matrix3<ScalarT>& dcm) {
+    const Eigen::Quaternion<ScalarT> q(dcm.transpose());
+    return epToMrp(Eigen::Vector4<ScalarT>(q.w(), q.x(), q.y(), q.z()));
 }
 
 /**

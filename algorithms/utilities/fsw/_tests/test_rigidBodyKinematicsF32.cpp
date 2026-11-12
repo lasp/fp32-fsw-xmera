@@ -593,29 +593,216 @@ class DcmToRepresentationTest : public ::testing::Test {
 
 TYPED_TEST_SUITE(DcmToRepresentationTest, FloatingPointTypes);
 
-TYPED_TEST(DcmToRepresentationTest, dcmToMrp) {
+// ---------------------------------------------------------------------------
+// dcmToMrp: converts a DCM to the principal MRP set with norm at most 1.
+// ---------------------------------------------------------------------------
+// Reference DCM-to-MRP conversion. Stanley's method gives the Euler parameters (q0, q1, q2, q3), scalar first, with
+// q0 >= 0: the largest of the four squared Euler parameters is found first and the other three are computed from it,
+// which avoids dividing by a small number at any rotation angle. The MRP set is then sigma = (q1, q2, q3) / (1 + q0).
+template <typename T>
+Eigen::Vector3<T> stanleyDcmToMrp(const Eigen::Matrix3<T>& dcm) {
+    T const trace = dcm.trace();
+    Eigen::Vector4<T> ep;
+
+    ep(0) = (T(1) + trace) / T(4);
+    ep(1) = (T(1) + T(2) * dcm(0, 0) - trace) / T(4);
+    ep(2) = (T(1) + T(2) * dcm(1, 1) - trace) / T(4);
+    ep(3) = (T(1) + T(2) * dcm(2, 2) - trace) / T(4);
+
+    if (T const maxVal = ep.maxCoeff(); maxVal == ep(0)) {
+        ep(0) = std::sqrt(ep(0));
+        ep(1) = (dcm(1, 2) - dcm(2, 1)) / (T(4) * ep(0));
+        ep(2) = (dcm(2, 0) - dcm(0, 2)) / (T(4) * ep(0));
+        ep(3) = (dcm(0, 1) - dcm(1, 0)) / (T(4) * ep(0));
+    } else if (maxVal == ep(1)) {
+        ep(1) = std::sqrt(ep(1));
+        ep(0) = (dcm(1, 2) - dcm(2, 1)) / (T(4) * ep(1));
+        if (ep(0) < T(0)) {
+            ep(1) = -ep(1);
+            ep(0) = -ep(0);
+        }
+        ep(2) = (dcm(0, 1) + dcm(1, 0)) / (T(4) * ep(1));
+        ep(3) = (dcm(2, 0) + dcm(0, 2)) / (T(4) * ep(1));
+    } else if (maxVal == ep(2)) {
+        ep(2) = std::sqrt(ep(2));
+        ep(0) = (dcm(2, 0) - dcm(0, 2)) / (T(4) * ep(2));
+        if (ep(0) < T(0)) {
+            ep(2) = -ep(2);
+            ep(0) = -ep(0);
+        }
+        ep(1) = (dcm(0, 1) + dcm(1, 0)) / (T(4) * ep(2));
+        ep(3) = (dcm(1, 2) + dcm(2, 1)) / (T(4) * ep(2));
+    } else {
+        ep(3) = std::sqrt(ep(3));
+        ep(0) = (dcm(0, 1) - dcm(1, 0)) / (T(4) * ep(3));
+        if (ep(0) < T(0)) {
+            ep(3) = -ep(3);
+            ep(0) = -ep(0);
+        }
+        ep(1) = (dcm(2, 0) + dcm(0, 2)) / (T(4) * ep(3));
+        ep(2) = (dcm(1, 2) + dcm(2, 1)) / (T(4) * ep(3));
+    }
+
+    return ep.template tail<3>() / (T(1) + ep(0));
+}
+
+// Compare dcmToMrp with Stanley's method over random rotations from 0 to 360 deg about random axes, so every
+// branch of both methods runs.
+TYPED_TEST(DcmToRepresentationTest, dcmToMrpMatchesStanleyReference) {
     using T = TypeParam;
-    typename TestFixture::Mat3 dcm1 = rotationMatrix(this->dist(this->generator), 1);
-    typename TestFixture::Mat3 dcm2 = rotationMatrix(this->dist(this->generator), 2);
-    typename TestFixture::Mat3 dcm3 = rotationMatrix(this->dist(this->generator), 3);
-    typename TestFixture::Mat3 dcm = dcm3 * dcm2 * dcm1;
+    using Vec3 = Eigen::Vector3<T>;
+    using Mat3 = Eigen::Matrix3<T>;
+
+    std::uniform_real_distribution<T> componentDist(T(-1), T(1));
+    std::uniform_real_distribution<T> angleDist(T(0), T(2) * std::numbers::pi_v<T>);
+    for (int i = 0; i < 1000; ++i) {
+        Vec3 const axis =
+            Vec3(componentDist(this->generator), componentDist(this->generator), componentDist(this->generator))
+                .stableNormalized();
+        // The DCM is the transpose of the Eigen::AngleAxis rotation matrix.
+        Mat3 const dcm = Eigen::AngleAxis<T>(angleDist(this->generator), axis).toRotationMatrix().transpose();
+
+        EXPECT_LT(relativeErrorNorm(dcmToMrp(dcm), stanleyDcmToMrp(dcm)), T(10) * std::numeric_limits<T>::epsilon());
+    }
+}
+
+// Verify the DCM-to-MRP conversion against the legacy C implementation.
+TYPED_TEST(DcmToRepresentationTest, dcmToMrpMatchesCReference) {
+    using T = TypeParam;
+    using Vec3 = typename TestFixture::Vec3;
+    using Mat3 = typename TestFixture::Mat3;
+
+    // Construct a passive DCM from three single-axis rotations:
+    // [C] = [M3(angle3)][M2(angle2)][M1(angle1)].
+    T const angle1 = this->dist(this->generator);
+    T const angle2 = this->dist(this->generator);
+    T const angle3 = this->dist(this->generator);
+
+    Mat3 const dcm = (Eigen::AngleAxis<T>(angle1, Vec3::UnitX()) * Eigen::AngleAxis<T>(angle2, Vec3::UnitY()) *
+                      Eigen::AngleAxis<T>(angle3, Vec3::UnitZ()))
+                         .toRotationMatrix()
+                         .transpose();
 
     T dcmArray[3][3];
     eigenMatrix3ToCArray(dcm, dcmArray);
-    T expectedArray[3] = {};
+
+    T cReferenceArray[3] = {};
+
     if constexpr (std::is_same_v<T, float>) {
-        C2MRP_float(dcmArray, expectedArray);
+        C2MRP_float(dcmArray, cReferenceArray);
     } else {
-        C2MRP(dcmArray, expectedArray);
+        C2MRP(dcmArray, cReferenceArray);
     }
-    typename TestFixture::Vec3 expected = Eigen::Map<typename TestFixture::Vec3>(expectedArray);
 
-    auto const identity = TestFixture::Mat3::Identity();
+    Vec3 const cReference = Eigen::Map<Vec3>(cReferenceArray);
+
+    // Verify that the input DCM is orthogonal.
+    Mat3 const identity = Mat3::Identity();
     T const orthoTolerance = std::max(rotationParameterTolerance(dcm), this->accuracy);
-    EXPECT_LT(relativeErrorNorm(dcm * dcm.transpose(), identity), orthoTolerance);
+    T const orthoError = relativeErrorNorm(dcm * dcm.transpose(), identity);
 
-    T const valueTolerance = std::max(rotationParameterTolerance(expected), this->accuracy);
-    EXPECT_LT(relativeErrorNorm(dcmToMrp(dcm), expected), valueTolerance);
+    EXPECT_LT(orthoError, orthoTolerance);
+
+    // Compare the C++ implementation against the legacy C reference.
+    Vec3 const result = dcmToMrp(dcm);
+    T const valueTolerance = std::max(rotationParameterTolerance(cReference), this->accuracy);
+    T const relativeError = relativeErrorNorm(result, cReference);
+
+    EXPECT_LT(relativeError, valueTolerance);
+}
+
+// The identity DCM gives the zero MRP.
+TYPED_TEST(DcmToRepresentationTest, dcmToMrpIdentityIsZero) {
+    using T = TypeParam;
+    using Vec3 = Eigen::Vector3<T>;
+    using Mat3 = Eigen::Matrix3<T>;
+
+    Mat3 const identity = Mat3::Identity();
+    EXPECT_EQ(dcmToMrp(identity), Vec3::Zero());
+}
+
+// Verify DCM-to-MRP conversion for a 90-degree rotation about X.
+TYPED_TEST(DcmToRepresentationTest, dcmToMrp90DegX) {
+    using T = TypeParam;
+    using Vec3 = Eigen::Vector3<T>;
+    using Mat3 = Eigen::Matrix3<T>;
+
+    T const tol = T(10) * std::numeric_limits<T>::epsilon();
+
+    // DCM representing a 90-degree rotation about X.
+    Mat3 dcm;
+    dcm << T(1), T(0), T(0), T(0), T(0), T(1), T(0), T(-1), T(0);
+
+    // Calculate the expected MRP using sigma = axis * tan(phi / 4).
+    Vec3 const axis(T(1), T(0), T(0));
+    T const phi = T(90) * std::numbers::pi_v<T> / T(180);
+    Vec3 const expected = axis * std::tan(phi / T(4));
+
+    // Verify the converted MRP against the analytical result.
+    Vec3 const result = dcmToMrp(dcm);
+    EXPECT_TRUE(result.isApprox(expected, tol));
+}
+
+// A 270-degree rotation about X is equivalent to a -90-degree rotation
+// about X. dcmToMrp must return the principal (shortest-rotation) MRP set,
+// whose norm is at most 1.
+TYPED_TEST(DcmToRepresentationTest, dcmToMrp270DegX) {
+    using T = TypeParam;
+    using Vec3 = Eigen::Vector3<T>;
+    using Mat3 = Eigen::Matrix3<T>;
+
+    Mat3 dcm270AboutX;
+    dcm270AboutX << T(1), T(0), T(0), T(0), T(0), T(-1), T(0), T(1), T(0);
+
+    // Calculate the expected MRP using sigma = axis * tan(phi / 4).
+    // The equivalent shortest rotation is 90 degrees about the negative X-axis.
+    Vec3 const principalAxis(T(-1), T(0), T(0));
+    T const principalAngle = T(90) * std::numbers::pi_v<T> / T(180);
+    Vec3 const expectedMrp = principalAxis * std::tan(principalAngle / T(4));
+
+    // Verify that the 270-degree DCM produces the MRP of the equivalent -90-degree rotation.
+    Vec3 const result = dcmToMrp(dcm270AboutX);
+    EXPECT_TRUE(result.isApprox(expectedMrp, T(10) * std::numeric_limits<T>::epsilon()));
+}
+
+// Verify 180-degree rotations about each axis.
+TYPED_TEST(DcmToRepresentationTest, dcmToMrp180Degrees) {
+    using T = TypeParam;
+    using Vec3 = Eigen::Vector3<T>;
+    using Mat3 = Eigen::Matrix<T, 3, 3>;
+
+    Mat3 const dcm180AboutX = Vec3(T(1), T(-1), T(-1)).asDiagonal();
+    Mat3 const dcm180AboutY = Vec3(T(-1), T(1), T(-1)).asDiagonal();
+    Mat3 const dcm180AboutZ = Vec3(T(-1), T(-1), T(1)).asDiagonal();
+
+    // At 180 degrees, sigma = axis * tan(phi / 4) = +/-axis.
+    EXPECT_EQ(dcmToMrp(dcm180AboutX).cwiseAbs(), Vec3::UnitX());
+    EXPECT_EQ(dcmToMrp(dcm180AboutY).cwiseAbs(), Vec3::UnitY());
+    EXPECT_EQ(dcmToMrp(dcm180AboutZ).cwiseAbs(), Vec3::UnitZ());
+}
+
+// Verify that dcmToMrp preserves a very small rotation about the Z-axis.
+// At 1e-8 radians, cos(angle) rounds to 1 in float and double, so the
+// rotation is mainly represented by the off-diagonal DCM elements.
+// The expected MRP is nonzero, approximately [0, 0, 2.5e-9].
+TYPED_TEST(DcmToRepresentationTest, dcmToMrpSmallRotation) {
+    using T = TypeParam;
+    using Vec3 = Eigen::Vector3<T>;
+    using Mat3 = Eigen::Matrix<T, 3, 3>;
+
+    T const angle = T(1e-8);
+    Vec3 const axis(T(0), T(0), T(1));
+
+    // Construct the DCM for a small rotation about Z.
+    Mat3 dcm;
+    dcm << std::cos(angle), std::sin(angle), T(0), -std::sin(angle), std::cos(angle), T(0), T(0), T(0), T(1);
+
+    // Calculate the expected MRP using sigma = axis * tan(angle / 4).
+    Vec3 const expected = axis * std::tan(angle / T(4));
+
+    // Verify that the small rotation is preserved instead of returning zero.
+    Vec3 const result = dcmToMrp(dcm);
+    EXPECT_TRUE(result.isApprox(expected, T(10) * std::numeric_limits<T>::epsilon()));
 }
 
 TYPED_TEST(DcmToRepresentationTest, mrpToDcm) {
