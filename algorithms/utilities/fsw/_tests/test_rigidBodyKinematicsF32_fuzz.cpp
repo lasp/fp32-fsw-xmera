@@ -136,4 +136,50 @@ void mrpShadowPropertiesDouble(const Eigen::Vector3d& mrp) { mrpShadowProperties
 FUZZ_TEST(RigidBodyKinematicsFuzz, mrpShadowPropertiesFloat).WithDomains(xmera::fuzz::Vector3fInRange(-2.0F, 2.0F));
 
 FUZZ_TEST(RigidBodyKinematicsFuzz, mrpShadowPropertiesDouble).WithDomains(xmera::fuzz::Vector3dInRange(-2.0, 2.0));
+
+// ---------------------------------------------------------------------------
+// mrpSwitch: keeps an MRP within the norm limit, otherwise returns its shadow set.
+// ---------------------------------------------------------------------------
+template <typename T>
+void mrpSwitchProperties(const Eigen::Vector3<T>& mrp, T mrpNormLimit) {
+    using Vec3 = Eigen::Vector3<T>;
+
+    T const tolerance = T(10) * std::numeric_limits<T>::epsilon();
+
+    Vec3 const result = mrpSwitch(mrp, mrpNormLimit);
+
+    // Verify that the resulting MRP contains only finite values.
+    ASSERT_TRUE(result.allFinite());
+
+    // Verify that the result remains within the switching norm limit,
+    // allowing for floating-point rounding.
+    EXPECT_LE(result.stableNorm(), mrpNormLimit * (T(1) + tolerance));
+
+    T const mrpSquaredNorm = mrp.squaredNorm();
+
+    if (mrpSquaredNorm > mrpNormLimit * mrpNormLimit) {
+        // Calculate the shadow MRP using sigma_shadow = -sigma / |sigma|^2.
+        Vec3 const analyticalReference = -mrp / mrpSquaredNorm;
+
+        EXPECT_TRUE(result.isApprox(analyticalReference, tolerance));
+    } else {
+        // An MRP within or at the switching limit remains unchanged.
+        EXPECT_EQ(result, mrp);
+    }
+}
+
+void mrpSwitchPropertiesFloat(const Eigen::Vector3f& mrp, float mrpNormLimit) {
+    mrpSwitchProperties(mrp, mrpNormLimit);
+}
+
+void mrpSwitchPropertiesDouble(const Eigen::Vector3d& mrp, double mrpNormLimit) {
+    mrpSwitchProperties(mrp, mrpNormLimit);
+}
+
+// Sample MRP components and switching norm limits.
+FUZZ_TEST(RigidBodyKinematicsFuzz, mrpSwitchPropertiesFloat)
+    .WithDomains(xmera::fuzz::Vector3fInRange(-2.0F, 2.0F), fuzztest::InRange(1.0F, 3.0F));
+
+FUZZ_TEST(RigidBodyKinematicsFuzz, mrpSwitchPropertiesDouble)
+    .WithDomains(xmera::fuzz::Vector3dInRange(-2.0, 2.0), fuzztest::InRange(1.0, 3.0));
 }  // namespace

@@ -1107,21 +1107,67 @@ TYPED_TEST(RepresentationDerivativesTest, ddmrpToOmega) {
     EXPECT_LT(relativeErrorNorm(ddmrpTodOmega<T>(mrp, dmrp, ddmrp), expected), tolerance);
 }
 
-TYPED_TEST(RepresentationDerivativesTest, mrpSwitch) {
-    using T = TypeParam;
-    typename TestFixture::Vec3 mrp = TestFixture::randVec3();
-    T value = TestFixture::dist(TestFixture::generator);
+// ---------------------------------------------------------------------------
+// mrpSwitch: keeps an MRP within the norm limit, otherwise returns its shadow set.
+// ---------------------------------------------------------------------------
 
-    T expectedArray[3] = {};
+// Verify the MRP switching operation against the legacy C implementation.
+TYPED_TEST(RepresentationDerivativesTest, mrpSwitchMatchesCReference) {
+    using T = TypeParam;
+    using Vec3 = Eigen::Vector3<T>;
+
+    Vec3 mrp = this->randVec3();
+    T const mrpNormLimit = T(1);
+
+    T cReferenceArray[3] = {};
+
     if constexpr (std::is_same_v<T, float>) {
-        MRPswitch_float(mrp.data(), value, expectedArray);
+        MRPswitch_float(mrp.data(), mrpNormLimit, cReferenceArray);
     } else {
-        MRPswitch(mrp.data(), value, expectedArray);
+        MRPswitch(mrp.data(), mrpNormLimit, cReferenceArray);
     }
 
-    typename TestFixture::Vec3 expected = Eigen::Map<typename TestFixture::Vec3>(expectedArray);
-    T const tolerance = std::max(rotationParameterTolerance(expected), TestFixture::accuracy);
-    EXPECT_LT(relativeErrorNorm(mrpSwitch<T>(mrp, value), expected), tolerance);
+    Vec3 const cReference = Eigen::Map<Vec3>(cReferenceArray);
+    Vec3 const result = mrpSwitch(mrp, mrpNormLimit);
+
+    T const tolerance = std::max(rotationParameterTolerance(cReference), TestFixture::accuracy);
+    T const relativeError = relativeErrorNorm(result, cReference);
+
+    EXPECT_LT(relativeError, tolerance);
+}
+
+// Verify that a zero MRP remains unchanged after switching.
+TYPED_TEST(RepresentationDerivativesTest, mrpSwitchKeepsZero) {
+    using T = TypeParam;
+    using Vec3 = Eigen::Vector3<T>;
+
+    Vec3 const mrp = Vec3::Zero();
+    Vec3 const expected = Vec3::Zero();
+
+    Vec3 const result = mrpSwitch(mrp);
+
+    EXPECT_EQ(result, expected);
+}
+
+// Verify MRP switching below, at, and above the default norm limit of 1.
+TYPED_TEST(RepresentationDerivativesTest, mrpSwitchBoundary) {
+    using T = TypeParam;
+    using Vec3 = Eigen::Vector3<T>;
+
+    Vec3 const mrpBelowNormLimit(T(0.9), T(0), T(0));
+    Vec3 const mrpAtNormLimit(T(1), T(0), T(0));
+    Vec3 const mrpAboveNormLimit(T(2), T(0), T(0));
+
+    // Calculate the shadow MRP using sigma_shadow = -sigma / |sigma|^2.
+    Vec3 const expectedShadow(T(-0.5), T(0), T(0));
+
+    Vec3 const resultBelowNormLimit = mrpSwitch(mrpBelowNormLimit);
+    Vec3 const resultAtNormLimit = mrpSwitch(mrpAtNormLimit);
+    Vec3 const resultAboveNormLimit = mrpSwitch(mrpAboveNormLimit);
+
+    EXPECT_EQ(resultBelowNormLimit, mrpBelowNormLimit);
+    EXPECT_EQ(resultAtNormLimit, mrpAtNormLimit);
+    EXPECT_EQ(resultAboveNormLimit, expectedShadow);
 }
 
 // ---------------------------------------------------------------------------
