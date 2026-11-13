@@ -14,6 +14,10 @@ static constexpr uint32_t COL_SPANS_MAX = 2;  //!< Number of col spans kept (clo
 //!< lack of room. The adapter publishes the first MAX_NUMBER_REGIONS.
 static constexpr uint32_t ROI_CANDIDATES_MAX = ROW_SPANS_MAX * COL_SPANS_MAX;
 
+//!< Number of ranked candidates update() returns: the list is cut to the first ROI_CANDIDATES_OUT_MAX after ranking.
+static constexpr uint32_t ROI_CANDIDATES_OUT_MAX = 2;
+static_assert(ROI_CANDIDATES_OUT_MAX <= ROI_CANDIDATES_MAX, "cannot return more candidates than are formed");
+
 static constexpr uint32_t MAX_IMAGE_ROWS = 3000;  //!< [px] Full camera image height
 static constexpr uint32_t MAX_IMAGE_COLS = 4096;  //!< [px] Full camera image width
 
@@ -118,11 +122,13 @@ class RegionsOfInterestPruneConfig final {
  *  Accepts raw row/col sum arrays and returns a
  *  RoiCandidates.  Pipeline stages:
  *    1. Single pass over rowSums / colSums: find contiguous non-zero spans, accumulate per-span
- *       sums, and keep the ROW_SPANS_MAX / COL_SPANS_MAX spans whose midpoints are closest to the
- *       reference row / col.
- *    2. Cross-product of the kept spans → bounding boxes with count = min(R[k], C[l]).
- *    3. Sort by count descending (ties broken by distance to the reference point, ascending, then by
- *       window area, ascending), return top ROI_CANDIDATES_MAX entries.
+ *       intensities, and keep the ROW_SPANS_MAX / COL_SPANS_MAX spans whose
+ *       midpoints are closest to the reference row / col.
+ *    2. Cross-product of the kept spans → bounding boxes with intensity = min(row, col span intensity).
+ *    3. Drop boxes that overlap no lit bin-grid tile.
+ *    4. scaledIntensity = intensity / area^alpha.
+ *    5. Sort by scaledIntensity descending, ties by distance to the reference point ascending.
+ *    6. Return the first ROI_CANDIDATES_OUT_MAX.
  */
 class RegionsOfInterestPruneAlgorithm final {
    public:
