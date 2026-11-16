@@ -480,4 +480,76 @@ FUZZ_TEST(RigidBodyKinematicsFuzz, dmrpPropertiesFloat)
 
 FUZZ_TEST(RigidBodyKinematicsFuzz, dmrpPropertiesDouble)
     .WithDomains(xmera::fuzz::Vector3dInRange(-2.0, 2.0), xmera::fuzz::Vector3dInRange(-2.0, 2.0));
+
+// ---------------------------------------------------------------------------
+// prvToDcm: converts a principal rotation vector to its direction cosine matrix.
+// ---------------------------------------------------------------------------
+
+// Construct the passive DCM using Rodrigues' rotation formula.
+template <typename T>
+Eigen::Matrix3<T> formulaPrvToDcm(const Eigen::Vector3<T>& prv) {
+    using Vec3 = Eigen::Vector3<T>;
+    using Mat3 = Eigen::Matrix3<T>;
+
+    T const angle = prv.stableNorm();
+
+    if (angle == T(0)) {
+        return Mat3::Identity();
+    }
+
+    Vec3 const axis = prv / angle;
+
+    Mat3 tilde;
+    tilde << T(0), -axis(2), axis(1), axis(2), T(0), -axis(0), -axis(1), axis(0), T(0);
+
+    T const cosAngle = std::cos(angle);
+    T const sinAngle = std::sin(angle);
+
+    return cosAngle * Mat3::Identity() + (T(1) - cosAngle) * axis * axis.transpose() - sinAngle * tilde;
+}
+
+template <typename T>
+void prvToDcmProperties(const Eigen::Vector3<T>& direction, T rotationAngle) {
+    using Vec3 = Eigen::Vector3<T>;
+    using Mat3 = Eigen::Matrix3<T>;
+
+    T const tolerance = T(10) * std::numeric_limits<T>::epsilon();
+
+    // A zero direction or angle gives the identity rotation.
+    if (direction.isZero(T(0)) || rotationAngle == T(0)) {
+        Vec3 const prv = Vec3::Zero();
+        Mat3 const expected = Mat3::Identity();
+
+        EXPECT_EQ(prvToDcm(prv), expected);
+        return;
+    }
+
+    Vec3 const axis = direction.stableNormalized();
+    Vec3 const prv = rotationAngle * axis;
+
+    Mat3 const result = prvToDcm(prv);
+
+    // Verify that the DCM contains only finite values.
+    ASSERT_TRUE(result.allFinite());
+
+    // Compare against Rodrigues' rotation formula.
+    Mat3 const analyticalReference = formulaPrvToDcm(prv);
+
+    EXPECT_TRUE(result.isApprox(analyticalReference, tolerance));
+}
+
+void prvToDcmPropertiesFloat(const Eigen::Vector3f& direction, float rotationAngle) {
+    prvToDcmProperties(direction, rotationAngle);
+}
+
+void prvToDcmPropertiesDouble(const Eigen::Vector3d& direction, double rotationAngle) {
+    prvToDcmProperties(direction, rotationAngle);
+}
+
+// Sample rotations from 0 to 360 deg about varying axes.
+FUZZ_TEST(RigidBodyKinematicsFuzz, prvToDcmPropertiesFloat)
+    .WithDomains(xmera::fuzz::Vector3fInRange(-1.0F, 1.0F), fuzztest::InRange(0.0F, 2.0F * std::numbers::pi_v<float>));
+
+FUZZ_TEST(RigidBodyKinematicsFuzz, prvToDcmPropertiesDouble)
+    .WithDomains(xmera::fuzz::Vector3dInRange(-1.0, 1.0), fuzztest::InRange(0.0, 2.0 * std::numbers::pi));
 }  // namespace

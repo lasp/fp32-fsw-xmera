@@ -633,35 +633,22 @@ Eigen::Vector3<ScalarT> mrpToEulerAngles321(const Eigen::Vector3<ScalarT>& mrp) 
 }
 
 /**
- * Return the direction cosine matrix corresponding to a principal rotation vector
- * @param prv
- * @return Eigen::Matrix3d
+ * Convert a principal rotation vector to its direction cosine matrix.
+ * The angle is the norm of the PRV and the unit axis is the PRV divided by the angle. Eigen converts the angle and axis
+ * to a quaternion and the quaternion to its rotation matrix. The DCM maps reference-frame components to rotated-frame
+ * components, so it is the transpose of that rotation matrix. Any angle is valid.
+ *
+ * @param prv [-] principal rotation vector, angle times unit axis
+ * @return [-] direction cosine matrix; identity if prv is zero
  */
 template <typename ScalarT>
 Eigen::Matrix3<ScalarT> prvToDcm(const Eigen::Vector3<ScalarT>& prv) {
-    ScalarT angle = prv.stableNorm();
-
-    if (angle < Types<ScalarT>::eps) {
+    const ScalarT angle = prv.stableNorm();
+    if (angle == ScalarT(0)) {
         return Eigen::Matrix3<ScalarT>::Identity();
     }
-
-    Eigen::Vector3<ScalarT> u = prv / angle;
-    ScalarT c = std::cos(angle);
-    ScalarT s = std::sin(angle);
-    ScalarT one_minus_c = 1.0 - c;
-
-    Eigen::Matrix3<ScalarT> dcm;
-    dcm(0, 0) = u(0) * u(0) * one_minus_c + c;
-    dcm(0, 1) = u(0) * u(1) * one_minus_c + u(2) * s;
-    dcm(0, 2) = u(0) * u(2) * one_minus_c - u(1) * s;
-    dcm(1, 0) = u(1) * u(0) * one_minus_c - u(2) * s;
-    dcm(1, 1) = u(1) * u(1) * one_minus_c + c;
-    dcm(1, 2) = u(1) * u(2) * one_minus_c + u(0) * s;
-    dcm(2, 0) = u(2) * u(0) * one_minus_c + u(1) * s;
-    dcm(2, 1) = u(2) * u(1) * one_minus_c - u(0) * s;
-    dcm(2, 2) = u(2) * u(2) * one_minus_c + c;
-
-    return dcm;
+    const Eigen::Quaternion<ScalarT> q(Eigen::AngleAxis<ScalarT>(angle, prv / angle));
+    return q.toRotationMatrix().transpose();
 }
 
 /**
