@@ -439,3 +439,45 @@ FUZZ_TEST(RigidBodyKinematicsFuzz, epToPrvPropertiesDouble)
     .WithDomains(xmera::fuzz::Vector3dInRange(-1.0, 1.0),
                  fuzztest::InRange(0.0, 2.0 * std::numbers::pi_v<double>),
                  fuzztest::InRange(0.5, 2.0));
+
+// ---------------------------------------------------------------------------
+// dmrp: computes the MRP time derivative from the angular velocity.
+// ---------------------------------------------------------------------------
+template <typename T>
+void dmrpProperties(const Eigen::Vector3<T>& mrp, const Eigen::Vector3<T>& omega) {
+    using Vec3 = Eigen::Vector3<T>;
+
+    T const tolerance = T(10) * std::numeric_limits<T>::epsilon();
+
+    Vec3 const result = dmrp(mrp, omega);
+
+    // Verify that the MRP rate contains only finite values.
+    ASSERT_TRUE(result.allFinite());
+
+    // Verify the vector form of the MRP kinematic equation:
+    // sigmaDot = 1/4 [(1 - |sigma|^2) omega
+    //                + 2 sigma x omega + 2 sigma (sigma . omega)].
+    T const mrpSquaredNorm = mrp.squaredNorm();
+
+    Vec3 const analyticalReference =
+        ((T(1) - mrpSquaredNorm) * omega + T(2) * mrp.cross(omega) + T(2) * mrp.dot(omega) * mrp) / T(4);
+
+    EXPECT_TRUE(result.isApprox(analyticalReference, tolerance));
+
+    // Verify the MRP rate magnitude:
+    // |sigmaDot| = (1 + |sigma|^2) * |omega| / 4.
+    T const expectedNorm = (T(1) + mrpSquaredNorm) * omega.stableNorm() / T(4);
+
+    EXPECT_NEAR(result.stableNorm(), expectedNorm, tolerance * expectedNorm);
+}
+
+void dmrpPropertiesFloat(const Eigen::Vector3f& mrp, const Eigen::Vector3f& omega) { dmrpProperties(mrp, omega); }
+
+void dmrpPropertiesDouble(const Eigen::Vector3d& mrp, const Eigen::Vector3d& omega) { dmrpProperties(mrp, omega); }
+
+FUZZ_TEST(RigidBodyKinematicsFuzz, dmrpPropertiesFloat)
+    .WithDomains(xmera::fuzz::Vector3fInRange(-2.0F, 2.0F), xmera::fuzz::Vector3fInRange(-2.0F, 2.0F));
+
+FUZZ_TEST(RigidBodyKinematicsFuzz, dmrpPropertiesDouble)
+    .WithDomains(xmera::fuzz::Vector3dInRange(-2.0, 2.0), xmera::fuzz::Vector3dInRange(-2.0, 2.0));
+}  // namespace
