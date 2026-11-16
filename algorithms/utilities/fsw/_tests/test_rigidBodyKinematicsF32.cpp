@@ -1758,6 +1758,127 @@ TYPED_TEST(RepresentationTransformTest, subMrpShadowBranch) {
     EXPECT_TRUE(result.isApprox(expected, tolerance));
 }
 
+// ---------------------------------------------------------------------------
+// addMrp: computes the MRP set of two successive rotations, first mrp1, then mrp2.
+// For example, sigma_BN = addMrp(sigma_PN, sigma_BP).
+// ---------------------------------------------------------------------------
+
+// Verify the combined MRP against the legacy C implementation.
+TYPED_TEST(RepresentationTransformTest, addMrpMatchesCReference) {
+    using T = TypeParam;
+    using Vec3 = Eigen::Vector3<T>;
+
+    Vec3 mrp1(this->dist(this->generator), this->dist(this->generator), this->dist(this->generator));
+
+    Vec3 mrp2(this->dist(this->generator), this->dist(this->generator), this->dist(this->generator));
+
+    T cReferenceArray[3] = {};
+
+    if constexpr (std::is_same_v<T, float>) {
+        addMRP_float(mrp1.data(), mrp2.data(), cReferenceArray);
+    } else {
+        addMRP(mrp1.data(), mrp2.data(), cReferenceArray);
+    }
+
+    Vec3 const cReference = Eigen::Map<Vec3>(cReferenceArray);
+    Vec3 const result = addMrp(mrp1, mrp2);
+
+    T const tolerance = std::max(rotationParameterTolerance(cReference), TestFixture::accuracy);
+    T const relativeError = relativeErrorNorm(result, cReference);
+
+    EXPECT_LT(relativeError, tolerance);
+}
+
+// Verify that adding the inverse rotation gives the zero MRP set:
+// addMrp(sigma, -sigma) = 0.
+TYPED_TEST(RepresentationTransformTest, addMrpInverseIsZero) {
+    using T = TypeParam;
+    using Vec3 = Eigen::Vector3<T>;
+
+    T const tolerance = T(10) * std::numeric_limits<T>::epsilon();
+
+    Vec3 const mrp(T(0.1), T(-0.2), T(0.3));
+    Vec3 const inverseMrp = -mrp;
+
+    Vec3 const result = addMrp(mrp, inverseMrp);
+
+    EXPECT_TRUE(result.isZero(tolerance));
+}
+
+// Verify addition with the zero MRP set for a principal MRP:
+// addMrp(sigma, 0) = sigma.
+// addMrp(0, sigma) = sigma.
+TYPED_TEST(RepresentationTransformTest, addMrpWithZero) {
+    using T = TypeParam;
+    using Vec3 = Eigen::Vector3<T>;
+
+    Vec3 const mrp(T(0.1), T(-0.2), T(0.3));
+    Vec3 const zeroMrp = Vec3::Zero();
+
+    Vec3 const result = addMrp(mrp, zeroMrp);
+    Vec3 const reverseResult = addMrp(zeroMrp, mrp);
+
+    EXPECT_EQ(result, mrp);
+    EXPECT_EQ(reverseResult, mrp);
+}
+
+// For rotations about the same axis:
+// phi_total = phi1 + phi2 = 30 + 60 = 90 deg.
+// sigma_total = axis * tan(phi_total / 4).
+TYPED_TEST(RepresentationTransformTest, addMrpSameAxis) {
+    using T = TypeParam;
+    using Vec3 = Eigen::Vector3<T>;
+
+    T const tolerance = T(10) * std::numeric_limits<T>::epsilon();
+    T const degToRad = std::numbers::pi_v<T> / T(180);
+
+    Vec3 const axis(T(0.48), T(0.36), T(-0.8));
+
+    Vec3 const mrp1 = std::tan(T(30) * degToRad / T(4)) * axis;
+    Vec3 const mrp2 = std::tan(T(60) * degToRad / T(4)) * axis;
+    Vec3 const expected = std::tan(T(90) * degToRad / T(4)) * axis;
+
+    Vec3 const result = addMrp(mrp1, mrp2);
+
+    EXPECT_TRUE(result.isApprox(expected, tolerance));
+}
+
+// Verify the principal total rotation:
+// 150 + 150 = 300 deg, equivalent to -60 deg.
+TYPED_TEST(RepresentationTransformTest, addMrpReturnsPrincipalSet) {
+    using T = TypeParam;
+    using Vec3 = Eigen::Vector3<T>;
+
+    T const tolerance = T(10) * std::numeric_limits<T>::epsilon();
+    T const degToRad = std::numbers::pi_v<T> / T(180);
+
+    Vec3 const axis = Vec3::UnitX();
+
+    Vec3 const mrp = std::tan(T(150) * degToRad / T(4)) * axis;
+    Vec3 const expected = std::tan(T(-60) * degToRad / T(4)) * axis;
+
+    Vec3 const result = addMrp(mrp, mrp);
+
+    EXPECT_TRUE(result.isApprox(expected, tolerance));
+}
+
+// Verify that addMrp correctly handles the shadow-set branch
+// when the denominator is near zero (|d| < 0.1).
+TYPED_TEST(RepresentationTransformTest, addMrpShadowBranch) {
+    using T = TypeParam;
+    using Vec3 = Eigen::Vector3<T>;
+
+    T const tolerance = T(10) * std::numeric_limits<T>::epsilon();
+
+    Vec3 const mrp1(T(1), T(0), T(0));
+    Vec3 const mrp2(T(0.9), T(0), T(0));
+
+    Vec3 const expected(-T(1) / T(19), T(0), T(0));
+    Vec3 const result = addMrp(mrp1, mrp2);
+
+    EXPECT_TRUE(result.isApprox(expected, tolerance));
+}
+
 TYPED_TEST(RepresentationTransformTest, epToEulerAngles321) {
     using T = TypeParam;
     using Vec4 = Eigen::Matrix<T, 4, 1>;
