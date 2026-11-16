@@ -228,4 +228,49 @@ FUZZ_TEST(RigidBodyKinematicsFuzz, dcmToMrpPropertiesFloat)
 
 FUZZ_TEST(RigidBodyKinematicsFuzz, dcmToMrpPropertiesDouble)
     .WithDomains(xmera::fuzz::Vector3dInRange(-2.0, 2.0));  // Random MRP components.
+
+// ---------------------------------------------------------------------------
+// mrpToDcm: converts an MRP set to its direction cosine matrix.
+// ---------------------------------------------------------------------------
+template <typename T>
+void mrpToDcmProperties(const Eigen::Vector3<T>& mrp) {
+    using Vec3 = Eigen::Vector3<T>;
+    using Mat3 = Eigen::Matrix3<T>;
+
+    T const tolerance = T(10) * std::numeric_limits<T>::epsilon();
+
+    Mat3 const result = mrpToDcm(mrp);
+
+    // Verify that the DCM contains only finite values.
+    ASSERT_TRUE(result.allFinite());
+
+    // A zero MRP represents the identity rotation.
+    Mat3 analyticalReference = Mat3::Identity();
+
+    T const mrpNorm = mrp.stableNorm();
+
+    if (mrpNorm > T(0)) {
+        // Construct the rotation using phi = 4 atan(|sigma|)
+        // about the MRP axis.
+        Vec3 const axis = mrp.stableNormalized();
+        T const angle = T(4) * std::atan(mrpNorm);
+
+        // Transpose the active rotation matrix to obtain the passive DCM.
+        analyticalReference = Eigen::AngleAxis<T>(angle, axis).toRotationMatrix().transpose();
+    }
+
+    // Compare the C++ implementation against the analytical reference.
+    EXPECT_TRUE(result.isApprox(analyticalReference, tolerance));
+}
+
+void mrpToDcmPropertiesFloat(const Eigen::Vector3f& mrp) { mrpToDcmProperties(mrp); }
+
+void mrpToDcmPropertiesDouble(const Eigen::Vector3d& mrp) { mrpToDcmProperties(mrp); }
+
+// Sample MRP components in [-2, 2], including principal and shadow sets.
+FUZZ_TEST(RigidBodyKinematicsFuzz, mrpToDcmPropertiesFloat)
+    .WithDomains(xmera::fuzz::Vector3fInRange(-2.0F, 2.0F));  // Random MRP components.
+
+FUZZ_TEST(RigidBodyKinematicsFuzz, mrpToDcmPropertiesDouble)
+    .WithDomains(xmera::fuzz::Vector3dInRange(-2.0, 2.0));  // Random MRP components.
 }  // namespace

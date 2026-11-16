@@ -558,22 +558,6 @@ Eigen::Matrix3<ScalarT> tildeMatrix(const Eigen::Vector3<ScalarT>& vector) {
 }
 
 /**
- * Return the direction cosine matrix in terms of an mrp vector.
- * @param mrp
- * @return Eigen::Matrix3d
- */
-template <typename ScalarT>
-Eigen::Matrix3<ScalarT> mrpToDcm(const Eigen::Vector3<ScalarT>& mrp) {
-    Eigen::Matrix3<ScalarT> dcm;
-
-    Eigen::Matrix3<ScalarT> t = tildeMatrix(mrp);
-    ScalarT denom = (1.0 + mrp.dot(mrp));
-    dcm = (8.0 * t * t - 4.0 * (1.0 - mrp.dot(mrp)) * t) / (denom * denom);
-
-    return dcm + Eigen::Matrix3<ScalarT>::Identity();
-}
-
-/**
  * Translate the mrp vector into the Euler parameter vector.
  * @param mrp
  * @return Eigen::Vector4d
@@ -587,6 +571,24 @@ Eigen::Vector4<ScalarT> mrpToEp(const Eigen::Vector3<ScalarT>& mrp) {
     ep.template tail<3>() = 2.0 * mrp;
 
     return ep / (1.0 + dotVal);
+}
+
+/**
+ * Convert an MRP set to its direction cosine matrix.
+ * The MRP set is converted to Euler parameters with mrpToEp. The Euler parameters are passed to the Eigen quaternion
+ * constructor scalar first, (q0, q1, q2, q3), and Eigen converts the quaternion to its rotation matrix. The DCM maps
+ * reference-frame components to body-frame components, so it is the transpose of that rotation matrix.
+ *
+ * Principal and shadow MRP sets produce the same DCM.
+ *
+ * @param mrp [-] MRP set of a frame relative to a reference frame
+ * @return [-] 3x3 direction cosine matrix
+ */
+template <typename ScalarT>
+Eigen::Matrix3<ScalarT> mrpToDcm(const Eigen::Vector3<ScalarT>& mrp) {
+    const Eigen::Vector4<ScalarT> ep = mrpToEp(mrp);
+    const Eigen::Quaternion<ScalarT> q(ep(0), ep(1), ep(2), ep(3));
+    return q.toRotationMatrix().transpose();
 }
 
 /**
