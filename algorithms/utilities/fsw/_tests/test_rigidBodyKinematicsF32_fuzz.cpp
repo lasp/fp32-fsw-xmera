@@ -606,4 +606,58 @@ FUZZ_TEST(RigidBodyKinematicsFuzz, subMrpPropertiesFloat)
 
 FUZZ_TEST(RigidBodyKinematicsFuzz, subMrpPropertiesDouble)
     .WithDomains(xmera::fuzz::Vector3dInRange(-2.0, 2.0), xmera::fuzz::Vector3dInRange(-2.0, 2.0));
+
+// ---------------------------------------------------------------------------
+// addMrp: computes the MRP set of two successive rotations, first mrp1, then mrp2.
+// ---------------------------------------------------------------------------
+template <typename T>
+void addMrpProperties(const Eigen::Vector3<T>& mrp1, const Eigen::Vector3<T>& mrp2) {
+    using Vec3 = Eigen::Vector3<T>;
+    using Mat3 = Eigen::Matrix3<T>;
+
+    T const tolerance = T(10) * std::numeric_limits<T>::epsilon();
+    T const dcmTolerance = T(30) * std::numeric_limits<T>::epsilon();
+
+    Vec3 const result = addMrp(mrp1, mrp2);
+
+    // Verify that the resulting MRP contains only finite values.
+    ASSERT_TRUE(result.allFinite());
+
+    // Verify that the result is the principal MRP set.
+    EXPECT_LE(result.stableNorm(), T(1) + tolerance);
+
+    // Construct the passive DCM independently using Eigen AngleAxis:
+    // phi = 4 * atan(|sigma|) and axis = sigma / |sigma|.
+    auto const toDcm = [](Vec3 const& mrp) -> Mat3 {
+        if (mrp.isZero(T(0))) {
+            return Mat3::Identity();
+        }
+
+        T const angle = T(4) * std::atan(mrp.stableNorm());
+        Vec3 const axis = mrp.stableNormalized();
+
+        return Eigen::AngleAxis<T>(angle, axis).toRotationMatrix().transpose();
+    };
+
+    // Verify DCM consistency for two successive rotations:
+    // C(addMrp(sigma1, sigma2)) = C2 * C1.
+    Mat3 const dcm1 = toDcm(mrp1);
+    Mat3 const dcm2 = toDcm(mrp2);
+
+    Mat3 const analyticalReference = dcm2 * dcm1;
+    Mat3 const resultDcm = mrpToDcm(result);
+
+    EXPECT_TRUE(resultDcm.isApprox(analyticalReference, dcmTolerance));
+}
+
+void addMrpPropertiesFloat(const Eigen::Vector3f& mrp1, const Eigen::Vector3f& mrp2) { addMrpProperties(mrp1, mrp2); }
+
+void addMrpPropertiesDouble(const Eigen::Vector3d& mrp1, const Eigen::Vector3d& mrp2) { addMrpProperties(mrp1, mrp2); }
+
+// Sample principal and shadow MRP sets.
+FUZZ_TEST(RigidBodyKinematicsFuzz, addMrpPropertiesFloat)
+    .WithDomains(xmera::fuzz::Vector3fInRange(-2.0F, 2.0F), xmera::fuzz::Vector3fInRange(-2.0F, 2.0F));
+
+FUZZ_TEST(RigidBodyKinematicsFuzz, addMrpPropertiesDouble)
+    .WithDomains(xmera::fuzz::Vector3dInRange(-2.0, 2.0), xmera::fuzz::Vector3dInRange(-2.0, 2.0));
 }  // namespace
