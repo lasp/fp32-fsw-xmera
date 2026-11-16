@@ -1638,6 +1638,126 @@ TYPED_TEST(RepresentationTransformTest, epToPrvZeroVectorPartIsZero) {
     EXPECT_EQ(resultZero, expected);
 }
 
+// ---------------------------------------------------------------------------
+// subMrp: computes the MRP set of frame 1 relative to frame 2.
+// For example, sigma_BR = subMrp(sigma_BN, sigma_RN).
+// ---------------------------------------------------------------------------
+
+// Verify the relative MRP against the legacy C implementation.
+TYPED_TEST(RepresentationTransformTest, subMrpMatchesCReference) {
+    using T = TypeParam;
+    using Vec3 = Eigen::Vector3<T>;
+
+    Vec3 mrp1(this->dist(this->generator), this->dist(this->generator), this->dist(this->generator));
+    Vec3 mrp2(this->dist(this->generator), this->dist(this->generator), this->dist(this->generator));
+
+    T cReferenceArray[3] = {};
+
+    if constexpr (std::is_same_v<T, float>) {
+        subMRP_float(mrp1.data(), mrp2.data(), cReferenceArray);
+    } else {
+        subMRP(mrp1.data(), mrp2.data(), cReferenceArray);
+    }
+
+    Vec3 const cReference = Eigen::Map<Vec3>(cReferenceArray);
+    Vec3 const result = subMrp(mrp1, mrp2);
+
+    T const tolerance = std::max(rotationParameterTolerance(cReference), TestFixture::accuracy);
+    T const relativeError = relativeErrorNorm(result, cReference);
+
+    EXPECT_LT(relativeError, tolerance);
+}
+
+// Verify that the relative rotation between identical MRP sets is zero:
+// subMrp(sigma, sigma) = 0.
+TYPED_TEST(RepresentationTransformTest, subMrpOfSameIsZero) {
+    using T = TypeParam;
+    using Vec3 = Eigen::Vector3<T>;
+
+    T const tolerance = T(10) * std::numeric_limits<T>::epsilon();
+
+    Vec3 const mrp(T(0.1), T(-0.2), T(0.3));
+    Vec3 const result = subMrp(mrp, mrp);
+
+    EXPECT_TRUE(result.isZero(tolerance));
+}
+
+// Verify subtraction with the zero MRP set for a principal MRP:
+// subMrp(sigma, 0) = sigma.
+// subMrp(0, sigma) = -sigma.
+TYPED_TEST(RepresentationTransformTest, subMrpWithZero) {
+    using T = TypeParam;
+    using Vec3 = Eigen::Vector3<T>;
+
+    Vec3 const mrp(T(0.1), T(-0.2), T(0.3));
+    Vec3 const zeroMrp = Vec3::Zero();
+
+    Vec3 const result = subMrp(mrp, zeroMrp);
+    Vec3 const inverseResult = subMrp(zeroMrp, mrp);
+    Vec3 const expectedInverse = -mrp;
+
+    EXPECT_EQ(result, mrp);
+    EXPECT_EQ(inverseResult, expectedInverse);
+}
+
+// For rotations about the same axis:
+// phi_relative = phi1 - phi2 = 90 - 30 = 60 deg.
+// sigma_relative = axis * tan(phi_relative / 4).
+TYPED_TEST(RepresentationTransformTest, subMrpSameAxis) {
+    using T = TypeParam;
+    using Vec3 = Eigen::Vector3<T>;
+
+    T const tolerance = T(10) * std::numeric_limits<T>::epsilon();
+    T const degToRad = std::numbers::pi_v<T> / T(180);
+
+    Vec3 const axis(T(0.48), T(0.36), T(-0.8));
+
+    Vec3 const mrp1 = std::tan(T(90) * degToRad / T(4)) * axis;
+    Vec3 const mrp2 = std::tan(T(30) * degToRad / T(4)) * axis;
+    Vec3 const expected = std::tan(T(60) * degToRad / T(4)) * axis;
+
+    Vec3 const result = subMrp(mrp1, mrp2);
+
+    EXPECT_TRUE(result.isApprox(expected, tolerance));
+}
+
+// Verify the principal relative rotation:
+// 150 - (-150) = 300 deg, equivalent to -60 deg.
+TYPED_TEST(RepresentationTransformTest, subMrpReturnsPrincipalSet) {
+    using T = TypeParam;
+    using Vec3 = Eigen::Vector3<T>;
+
+    T const tolerance = T(10) * std::numeric_limits<T>::epsilon();
+    T const degToRad = std::numbers::pi_v<T> / T(180);
+
+    Vec3 const axis = Vec3::UnitX();
+
+    Vec3 const mrp1 = std::tan(T(150) * degToRad / T(4)) * axis;
+    Vec3 const mrp2 = std::tan(T(-150) * degToRad / T(4)) * axis;
+    Vec3 const expected = std::tan(T(-60) * degToRad / T(4)) * axis;
+
+    Vec3 const result = subMrp(mrp1, mrp2);
+
+    EXPECT_TRUE(result.isApprox(expected, tolerance));
+}
+
+// Verify that subMrp correctly handles the shadow-set branch
+// when the denominator is near zero (|d| < 0.1).
+TYPED_TEST(RepresentationTransformTest, subMrpShadowBranch) {
+    using T = TypeParam;
+    using Vec3 = Eigen::Vector3<T>;
+
+    T const tolerance = T(10) * std::numeric_limits<T>::epsilon();
+
+    Vec3 const mrp1(T(1), T(0), T(0));
+    Vec3 const mrp2(T(-0.9), T(0), T(0));
+
+    Vec3 const expected(-T(1) / T(19), T(0), T(0));
+    Vec3 const result = subMrp(mrp1, mrp2);
+
+    EXPECT_TRUE(result.isApprox(expected, tolerance));
+}
+
 TYPED_TEST(RepresentationTransformTest, epToEulerAngles321) {
     using T = TypeParam;
     using Vec4 = Eigen::Matrix<T, 4, 1>;
