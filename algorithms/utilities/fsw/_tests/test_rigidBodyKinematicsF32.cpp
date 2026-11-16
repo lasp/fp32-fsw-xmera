@@ -968,28 +968,216 @@ TYPED_TEST(DcmToRepresentationTest, dcmToPrv) {
     EXPECT_LT(relativeErrorNorm(dcmToPrv(dcm), expected), valueTolerance);
 }
 
-TYPED_TEST(DcmToRepresentationTest, prvToDcm) {
+// ---------------------------------------------------------------------------
+// prvToDcm: converts a principal rotation vector to its direction cosine matrix.
+// ---------------------------------------------------------------------------
+// Reference PRV-to-DCM conversion with the closed-form formula
+// [C] = cos(phi) I + (1 - cos(phi)) u u^T - sin(phi) [u~], with phi = |prv| and u = prv / phi. A zero PRV gives the
+// identity.
+template <typename T>
+Eigen::Matrix3<T> formulaPrvToDcm(const Eigen::Vector3<T>& prv) {
+    T const angle = prv.stableNorm();
+    if (angle == T(0)) {
+        return Eigen::Matrix3<T>::Identity();
+    }
+    Eigen::Vector3<T> const u = prv / angle;
+    T const c = std::cos(angle);
+    T const s = std::sin(angle);
+    return c * Eigen::Matrix3<T>::Identity() + (T(1) - c) * u * u.transpose() - s * tildeMatrix(u);
+}
+
+// Verify the PRV-to-DCM conversion against the closed-form
+// rotation formula over angles from 0 to 360 degrees.
+TYPED_TEST(DcmToRepresentationTest, prvToDcmMatchesFormulaReference) {
     using T = TypeParam;
-    using Vec3 = Eigen::Matrix<T, 3, 1>;
-    using Mat3 = Eigen::Matrix<T, 3, 3>;
+    using Vec3 = Eigen::Vector3<T>;
+    using Mat3 = Eigen::Matrix3<T>;
+
+    T const tolerance = T(10) * std::numeric_limits<T>::epsilon();
+
+    std::uniform_real_distribution<T> componentDist(T(-1), T(1));
+    std::uniform_real_distribution<T> angleDist(T(0), T(2) * std::numbers::pi_v<T>);
+
+    for (int i = 0; i < 1000; ++i) {
+        Vec3 const direction(
+            componentDist(this->generator), componentDist(this->generator), componentDist(this->generator));
+
+        // A zero direction cannot define a rotation axis.
+        if (direction.isZero(T(0))) {
+            continue;
+        }
+
+        Vec3 const axis = direction.stableNormalized();
+        Vec3 const prv = angleDist(this->generator) * axis;
+
+        Mat3 const analyticalReference = formulaPrvToDcm(prv);
+        Mat3 const result = prvToDcm(prv);
+
+        T const relativeError = relativeErrorNorm(result, analyticalReference);
+
+        EXPECT_LT(relativeError, tolerance);
+    }
+}
+
+// Verify the PRV-to-DCM conversion against the legacy C implementation.
+TYPED_TEST(DcmToRepresentationTest, prvToDcmMatchesCReference) {
+    using T = TypeParam;
+    using Vec3 = Eigen::Vector3<T>;
+    using Mat3 = Eigen::Matrix3<T>;
 
     Vec3 prv(this->dist(this->generator), this->dist(this->generator), this->dist(this->generator));
-    T expectedArray[3][3] = {};
+
+    T cReferenceArray[3][3] = {};
+
     if constexpr (std::is_same_v<T, float>) {
-        PRV2C_float(prv.data(), expectedArray);
+        PRV2C_float(prv.data(), cReferenceArray);
     } else {
-        PRV2C(prv.data(), expectedArray);
+        PRV2C(prv.data(), cReferenceArray);
     }
 
-    Mat3 expected = cArray33ToEigenMatrix33(expectedArray);
-    Mat3 result = prvToDcm<T>(prv);
+    Mat3 const cReference = cArray33ToEigenMatrix33(cReferenceArray);
+    Mat3 const result = prvToDcm(prv);
 
-    auto const identity = Mat3::Identity();
+    // Verify that the resulting DCM is orthogonal.
+    Mat3 const identity = Mat3::Identity();
     T const orthoTolerance = std::max(rotationParameterTolerance(result), this->accuracy);
-    EXPECT_LT(relativeErrorNorm(result * result.transpose(), identity), orthoTolerance);
+    T const orthoError = relativeErrorNorm(result * result.transpose(), identity);
 
-    T const valueTolerance = std::max(rotationParameterTolerance(expected), this->accuracy);
-    EXPECT_LT(relativeErrorNorm(result, expected), valueTolerance);
+    EXPECT_LT(orthoError, orthoTolerance);
+
+    // Compare the C++ implementation against the legacy C reference.
+    T const valueTolerance = std::max(rotationParameterTolerance(cReference), this->accuracy);
+    T const relativeError = relativeErrorNorm(result, cReference);
+
+    EXPECT_LT(relativeError, valueTolerance);
+}
+
+// The zero principal rotation vector gives the identity DCM exactly.
+TYPED_TEST(DcmToRepresentationTest, prvToDcmZeroIsIdentity) {
+    using T = TypeParam;
+    using Vec3 = Eigen::Vector3<T>;
+    using Mat3 = Eigen::Matrix3<T>;
+
+    Vec3 const prv = Vec3::Zero();
+    Mat3 const expected = Mat3::Identity();
+
+    Mat3 const result = prvToDcm(prv);
+
+    EXPECT_EQ(result, expected);
+}
+
+// Verify PRV-to-DCM conversion for a 90-degree rotation about X.
+TYPED_TEST(DcmToRepresentationTest, prvToDcm90DegX) {
+    using T = TypeParam;
+    using Vec3 = Eigen::Vector3<T>;
+    using Mat3 = Eigen::Matrix3<T>;
+
+    // Calculate the PRV using prv = phi * axis.
+    Vec3 const axis(T(1), T(0), T(0));
+    T const phi = T(90) * std::numbers::pi_v<T> / T(180);
+    Vec3 const prv = phi * axis;
+
+    // DCM representing a 90-degree rotation about X.
+    Mat3 expected;
+    expected << T(1), T(0), T(0), T(0), T(0), T(1), T(0), T(-1), T(0);
+
+    Mat3 const result = prvToDcm(prv);
+    T const tolerance = T(10) * std::numeric_limits<T>::epsilon();
+
+    EXPECT_TRUE(result.isApprox(expected, tolerance));
+}
+
+// A 270-degree rotation about X gives the same DCM as the -90-degree rotation. prvToDcm accepts any angle.
+TYPED_TEST(DcmToRepresentationTest, prvToDcm270DegX) {
+    using T = TypeParam;
+    using Vec3 = Eigen::Vector3<T>;
+    using Mat3 = Eigen::Matrix3<T>;
+
+    // Calculate the PRV using prv = phi * axis.
+    Vec3 const axis(T(1), T(0), T(0));
+    T const phi = T(270) * std::numbers::pi_v<T> / T(180);
+    Vec3 const prv = phi * axis;
+
+    // DCM representing a 270-degree (equivalently -90-degree) rotation about X.
+    Mat3 expected;
+    expected << T(1), T(0), T(0), T(0), T(0), T(-1), T(0), T(1), T(0);
+
+    Mat3 const result = prvToDcm(prv);
+    T const tolerance = T(10) * std::numeric_limits<T>::epsilon();
+
+    EXPECT_TRUE(result.isApprox(expected, tolerance));
+}
+
+// Verify 180-degree rotations about each principal axis.
+TYPED_TEST(DcmToRepresentationTest, prvToDcm180Degrees) {
+    using T = TypeParam;
+    using Vec3 = Eigen::Vector3<T>;
+    using Mat3 = Eigen::Matrix3<T>;
+
+    T const pi = std::numbers::pi_v<T>;
+
+    Vec3 const prv180AboutX = pi * Vec3::UnitX();
+    Vec3 const prv180AboutY = pi * Vec3::UnitY();
+    Vec3 const prv180AboutZ = pi * Vec3::UnitZ();
+
+    Mat3 const expectedAboutX = Vec3(T(1), T(-1), T(-1)).asDiagonal();
+    Mat3 const expectedAboutY = Vec3(T(-1), T(1), T(-1)).asDiagonal();
+    Mat3 const expectedAboutZ = Vec3(T(-1), T(-1), T(1)).asDiagonal();
+
+    Mat3 const resultAboutX = prvToDcm(prv180AboutX);
+    Mat3 const resultAboutY = prvToDcm(prv180AboutY);
+    Mat3 const resultAboutZ = prvToDcm(prv180AboutZ);
+    T const tolerance = T(10) * std::numeric_limits<T>::epsilon();
+
+    // sin(pi) is not exactly 0 in floating point, so the off-diagonal terms are compared within tolerance.
+    EXPECT_TRUE(resultAboutX.isApprox(expectedAboutX, tolerance));
+    EXPECT_TRUE(resultAboutY.isApprox(expectedAboutY, tolerance));
+    EXPECT_TRUE(resultAboutZ.isApprox(expectedAboutZ, tolerance));
+}
+
+// Verify that a full revolution about a unit axis produces the identity DCM.
+TYPED_TEST(DcmToRepresentationTest, prvToDcm360DegreesIsIdentity) {
+    using T = TypeParam;
+    using Vec3 = Eigen::Vector3<T>;
+    using Mat3 = Eigen::Matrix3<T>;
+
+    Vec3 const axis(T(0.6), T(0), T(0.8));
+    T const angle = T(2) * std::numbers::pi_v<T>;
+    Vec3 const prv = angle * axis;
+
+    Mat3 const expected = Mat3::Identity();
+    Mat3 const result = prvToDcm(prv);
+
+    T const tolerance = T(10) * std::numeric_limits<T>::epsilon();
+
+    EXPECT_TRUE(result.isApprox(expected, tolerance));
+}
+
+// Verify that prvToDcm preserves a very small rotation about the Z-axis.
+// At 1e-8 radians, cos(angle) rounds to 1 in float and double, so the rotation is
+// carried only by the off-diagonal DCM elements.
+TYPED_TEST(DcmToRepresentationTest, prvToDcmSmallRotation) {
+    using T = TypeParam;
+    using Vec3 = Eigen::Vector3<T>;
+    using Mat3 = Eigen::Matrix3<T>;
+
+    T const angle = T(1e-8);
+    Vec3 const prv(T(0), T(0), angle);
+
+    // Construct the DCM for a small rotation about Z.
+    Mat3 expected;
+    expected << std::cos(angle), std::sin(angle), T(0), -std::sin(angle), std::cos(angle), T(0), T(0), T(0), T(1);
+
+    Mat3 const result = prvToDcm(prv);
+    Mat3 const identity = Mat3::Identity();
+
+    T const tolerance = T(10) * std::numeric_limits<T>::epsilon();
+
+    // Compare deviations from identity to verify small-angle accuracy.
+    Mat3 const resultDeviation = result - identity;
+    Mat3 const expectedDeviation = expected - identity;
+
+    EXPECT_TRUE(resultDeviation.isApprox(expectedDeviation, tolerance));
 }
 
 TYPED_TEST(DcmToRepresentationTest, dcmToEuler321) {
