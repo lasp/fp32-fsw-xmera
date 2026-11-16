@@ -273,4 +273,81 @@ FUZZ_TEST(RigidBodyKinematicsFuzz, mrpToDcmPropertiesFloat)
 
 FUZZ_TEST(RigidBodyKinematicsFuzz, mrpToDcmPropertiesDouble)
     .WithDomains(xmera::fuzz::Vector3dInRange(-2.0, 2.0));  // Random MRP components.
+
+// ---------------------------------------------------------------------------
+// epToMrp: converts Euler parameters to the principal MRP set.
+// ---------------------------------------------------------------------------
+template <typename T>
+void epToMrpProperties(const Eigen::Vector3<T>& direction, T rotationAngle) {
+    using Vec3 = Eigen::Vector3<T>;
+    using Vec4 = Eigen::Vector4<T>;
+
+    T const tolerance = T(10) * std::numeric_limits<T>::epsilon();
+    T const pi = std::numbers::pi_v<T>;
+
+    // A zero direction cannot define a rotation axis.
+    if (direction.isZero(T(0))) {
+        return;
+    }
+
+    Vec3 const axis = direction.stableNormalized();
+
+    // Construct Euler parameters using
+    // q = (cos(phi / 2), sin(phi / 2) * axis).
+    Vec4 ep;
+    ep << std::cos(rotationAngle / T(2)), std::sin(rotationAngle / T(2)) * axis;
+
+    // Both q and -q represent the same attitude.
+    Vec4 const negatedEp = -ep;
+
+    // Determine the shortest equivalent rotation angle.
+    T const principalAngle = rotationAngle > pi ? rotationAngle - T(2) * pi : rotationAngle;
+
+    // Calculate the principal MRP using sigma = axis * tan(phi / 4).
+    Vec3 const analyticalReference = axis * std::tan(principalAngle / T(4));
+
+    // Verify both quaternion representations of the same attitude.
+    for (Vec4 const& testEp : {ep, negatedEp}) {
+        Vec3 const result = epToMrp(testEp);
+
+        // Verify that the resulting MRP contains only finite values.
+        ASSERT_TRUE(result.allFinite());
+
+        // Verify that the principal MRP norm is at most 1,
+        // allowing for floating-point rounding.
+        EXPECT_LE(result.stableNorm(), T(1) + tolerance);
+
+        T const error = (result - analyticalReference).stableNorm();
+
+        // Near 180 degrees, rounding can affect the selection
+        // between the two equivalent MRP representations.
+        if (std::abs(rotationAngle - pi) <= tolerance) {
+            T const alternateAngle = rotationAngle > pi ? rotationAngle : rotationAngle - T(2) * pi;
+
+            Vec3 const alternateReference = axis * std::tan(alternateAngle / T(4));
+
+            T const alternateError = (result - alternateReference).stableNorm();
+
+            EXPECT_TRUE(error <= tolerance || alternateError <= tolerance);
+        } else {
+            // Verify the result against the analytical principal MRP.
+            EXPECT_LE(error, tolerance);
+        }
+    }
+}
+
+void epToMrpPropertiesFloat(const Eigen::Vector3f& direction, float rotationAngle) {
+    epToMrpProperties(direction, rotationAngle);
+}
+
+void epToMrpPropertiesDouble(const Eigen::Vector3d& direction, double rotationAngle) {
+    epToMrpProperties(direction, rotationAngle);
+}
+
+// Sample rotation angles from 0 to 360 degrees about random axes.
+FUZZ_TEST(RigidBodyKinematicsFuzz, epToMrpPropertiesFloat)
+    .WithDomains(xmera::fuzz::Vector3fInRange(-1.0F, 1.0F), fuzztest::InRange(0.0F, 2.0F * std::numbers::pi_v<float>));
+
+FUZZ_TEST(RigidBodyKinematicsFuzz, epToMrpPropertiesDouble)
+    .WithDomains(xmera::fuzz::Vector3dInRange(-1.0, 1.0), fuzztest::InRange(0.0, 2.0 * std::numbers::pi_v<double>));
 }  // namespace

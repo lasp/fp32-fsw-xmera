@@ -490,17 +490,21 @@ Eigen::Matrix3<ScalarT> epToDcm(const Eigen::Vector4<ScalarT>& ep) {
 }
 
 /**
- * Translate a Euler parameter vector into an mrp vector.
- * @param ep
- * @return Eigen::Vector3d
+ * Convert Euler parameters to the principal MRP set.
+ * The result represents the shortest rotation, with norm <= 1
+ * up to floating-point rounding.
+ * At exactly 180 deg, q and -q may produce opposite MRP sets
+ * that represent the same attitude.
+ *
+ * @param ep [-] unit Euler parameters (q0, q1, q2, q3), scalar first
+ * @return [-] principal MRP set
  */
 template <typename ScalarT>
 Eigen::Vector3<ScalarT> epToMrp(const Eigen::Vector4<ScalarT>& ep) {
-    if (ep(0) >= 0.0) {
-        return ep.template tail<3>() / (1.0 + ep(0));
-    } else {
-        return -ep.template tail<3>() / (1.0 - ep(0));
+    if (ep(0) >= ScalarT(0)) {
+        return ep.template tail<3>() / (ScalarT(1) + ep(0));
     }
+    return -ep.template tail<3>() / (ScalarT(1) - ep(0));
 }
 
 /**
