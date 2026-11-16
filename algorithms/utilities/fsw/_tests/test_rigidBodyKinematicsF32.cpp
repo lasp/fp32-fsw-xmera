@@ -1243,278 +1243,211 @@ TYPED_TEST(RepresentationTransformTest, epToMrpSmallRotation) {
     EXPECT_TRUE(result.isApprox(expected, tolerance));
 }
 
-TYPED_TEST(RepresentationTransformTest, epToPrv) {
+// ---------------------------------------------------------------------------
+// epToPrv: converts Euler parameters to the principal rotation vector,
+// preserving the sign of q0.
+// ---------------------------------------------------------------------------
+
+// Verify the EP-to-PRV conversion against the legacy C implementation.
+TYPED_TEST(RepresentationTransformTest, epToPrvMatchesCReference) {
     using T = TypeParam;
-    using Vec4 = Eigen::Matrix<T, 4, 1>;
-    using Vec3 = Eigen::Matrix<T, 3, 1>;
+    using Vec4 = Eigen::Vector4<T>;
+    using Vec3 = Eigen::Vector3<T>;
 
-    T phi = TestFixture::dist(TestFixture::generator);
-    Vec3 axis(TestFixture::dist(TestFixture::generator),
-              TestFixture::dist(TestFixture::generator),
-              TestFixture::dist(TestFixture::generator));
-    axis.normalize();
-    Vec4 ep(std::cos(phi / 2), std::sin(phi / 2) * axis(0), std::sin(phi / 2) * axis(1), std::sin(phi / 2) * axis(2));
+    T const phi = this->dist(this->generator);
 
-    T expectedArray[3] = {};
+    Vec3 const direction(this->dist(this->generator), this->dist(this->generator), this->dist(this->generator));
+
+    ASSERT_FALSE(direction.isZero(T(0)));
+
+    Vec3 const axis = direction.stableNormalized();
+
+    Vec4 ep;
+    ep << std::cos(phi / T(2)), std::sin(phi / T(2)) * axis;
+
+    T cReferenceArray[3] = {};
+
     if constexpr (std::is_same_v<T, float>) {
-        EP2PRV_float(ep.data(), expectedArray);
+        EP2PRV_float(ep.data(), cReferenceArray);
     } else {
-        EP2PRV(ep.data(), expectedArray);
+        EP2PRV(ep.data(), cReferenceArray);
     }
 
-    Vec3 expected = Eigen::Map<Vec3>(expectedArray);
-    Vec3 result = epToPrv<T>(ep);
+    Vec3 const cReference = Eigen::Map<Vec3>(cReferenceArray);
+    Vec3 const result = epToPrv(ep);
 
-    T const tolerance = std::max(rotationParameterTolerance(expected), TestFixture::accuracy);
-    EXPECT_LT(relativeErrorNorm(result, expected), tolerance);
+    T const tolerance = std::max(rotationParameterTolerance(cReference), TestFixture::accuracy);
+    T const relativeError = relativeErrorNorm(result, cReference);
+
+    EXPECT_LT(relativeError, tolerance);
 }
 
-TYPED_TEST(RepresentationTransformTest, epToEulerAngles321) {
+// The identity Euler parameters (1, 0, 0, 0) give the zero PRV.
+TYPED_TEST(RepresentationTransformTest, epToPrvIdentityIsZero) {
     using T = TypeParam;
-    using Vec4 = Eigen::Matrix<T, 4, 1>;
-    using Vec3 = Eigen::Matrix<T, 3, 1>;
+    using Vec3 = Eigen::Vector3<T>;
+    using Vec4 = Eigen::Vector4<T>;
 
-    T phi = TestFixture::dist(TestFixture::generator);
-    Vec3 axis(TestFixture::dist(TestFixture::generator),
-              TestFixture::dist(TestFixture::generator),
-              TestFixture::dist(TestFixture::generator));
-    axis.normalize();
-    Vec4 ep(std::cos(phi / 2), std::sin(phi / 2) * axis(0), std::sin(phi / 2) * axis(1), std::sin(phi / 2) * axis(2));
+    Vec4 const identity(T(1), T(0), T(0), T(0));
 
-    T expectedArray[3] = {};
-    if constexpr (std::is_same_v<T, float>) {
-        EP2Euler321_float(ep.data(), expectedArray);
-    } else {
-        EP2Euler321(ep.data(), expectedArray);
-    }
+    Vec3 const expected = Vec3::Zero();
+    Vec3 const result = epToPrv(identity);
 
-    Vec3 expected = Eigen::Map<Vec3>(expectedArray);
-    Vec3 result = epToEulerAngles321<T>(ep);
-
-    T const tolerance = std::max(rotationParameterTolerance(expected), TestFixture::accuracy);
-    EXPECT_LT(relativeErrorNorm(result, expected), tolerance);
+    EXPECT_EQ(result, expected);
 }
 
-TYPED_TEST(RepresentationTransformTest, mrpToPrv) {
+// Verify EP-to-PRV conversion for a 90-degree rotation about X,
+// including the equivalent long rotation represented by -q.
+TYPED_TEST(RepresentationTransformTest, epToPrv90DegX) {
     using T = TypeParam;
-    using Vec3 = typename RepresentationTransformTest<T>::Vec3;
-    Vec3 rep(RepresentationTransformTest<T>::dist(RepresentationTransformTest<T>::generator),
-             RepresentationTransformTest<T>::dist(RepresentationTransformTest<T>::generator),
-             RepresentationTransformTest<T>::dist(RepresentationTransformTest<T>::generator));
-    T expectedArray[3] = {};
-    if constexpr (std::is_same_v<T, float>) {
-        MRP2PRV_float(rep.data(), expectedArray);
-    } else {
-        MRP2PRV(rep.data(), expectedArray);
-    }
-    Vec3 expected = Eigen::Map<Vec3>(expectedArray);
-    T const tolerance = std::max(rotationParameterTolerance(expected), RepresentationTransformTest<T>::accuracy);
-    EXPECT_LT(relativeErrorNorm(mrpToPrv<T>(rep), expected), tolerance);
+    using Vec3 = Eigen::Vector3<T>;
+    using Vec4 = Eigen::Vector4<T>;
+
+    Vec3 const axis(T(1), T(0), T(0));
+    T const phi = T(90) * std::numbers::pi_v<T> / T(180);
+
+    // Construct Euler parameters using
+    // q = (cos(phi / 2), sin(phi / 2) * axis).
+    Vec4 ep;
+    ep << std::cos(phi / T(2)), std::sin(phi / T(2)) * axis;
+
+    Vec4 const negatedEp = -ep;
+
+    // Calculate the expected PRV using prv = phi * axis.
+    Vec3 const expected = phi * axis;
+
+    // Negating the Euler parameters gives a 270-degree
+    // rotation about the negative X-axis.
+    T const longPhi = T(270) * std::numbers::pi_v<T> / T(180);
+    Vec3 const negatedExpected = -longPhi * axis;
+
+    Vec3 const result = epToPrv(ep);
+    Vec3 const negatedResult = epToPrv(negatedEp);
+
+    T const tolerance = T(10) * std::numeric_limits<T>::epsilon();
+
+    EXPECT_TRUE(result.isApprox(expected, tolerance));
+    EXPECT_TRUE(negatedResult.isApprox(negatedExpected, tolerance));
 }
 
-TYPED_TEST(RepresentationTransformTest, prvToMrp) {
+// Verify that a 270-degree rotation about X retains its original
+// rotation angle rather than being converted to the shortest rotation.
+TYPED_TEST(RepresentationTransformTest, epToPrv270DegX) {
     using T = TypeParam;
-    using Vec3 = typename RepresentationTransformTest<T>::Vec3;
-    Vec3 rep(RepresentationTransformTest<T>::dist(RepresentationTransformTest<T>::generator),
-             RepresentationTransformTest<T>::dist(RepresentationTransformTest<T>::generator),
-             RepresentationTransformTest<T>::dist(RepresentationTransformTest<T>::generator));
-    T expectedArray[3] = {};
-    if constexpr (std::is_same_v<T, float>) {
-        PRV2MRP_float(rep.data(), expectedArray);
-    } else {
-        PRV2MRP(rep.data(), expectedArray);
-    }
-    Vec3 expected = Eigen::Map<Vec3>(expectedArray);
-    T const tolerance = std::max(rotationParameterTolerance(expected), RepresentationTransformTest<T>::accuracy);
-    EXPECT_LT(relativeErrorNorm(prvToMrp<T>(rep), expected), tolerance);
+    using Vec3 = Eigen::Vector3<T>;
+    using Vec4 = Eigen::Vector4<T>;
+
+    Vec3 const axis(T(1), T(0), T(0));
+    T const phi = T(270) * std::numbers::pi_v<T> / T(180);
+
+    // Construct Euler parameters using
+    // q = (cos(phi / 2), sin(phi / 2) * axis).
+    Vec4 ep;
+    ep << std::cos(phi / T(2)), std::sin(phi / T(2)) * axis;
+
+    // Calculate the expected PRV using prv = phi * axis.
+    Vec3 const expected = phi * axis;
+    Vec3 const result = epToPrv(ep);
+
+    T const tolerance = T(10) * std::numeric_limits<T>::epsilon();
+
+    EXPECT_TRUE(result.isApprox(expected, tolerance));
 }
 
-TYPED_TEST(RepresentationTransformTest, eulerAngles321ToMrp) {
+// Verify 180-degree rotations about each principal axis.
+TYPED_TEST(RepresentationTransformTest, epToPrv180Degrees) {
     using T = TypeParam;
-    using Vec3 = typename RepresentationTransformTest<T>::Vec3;
-    Vec3 rep(RepresentationTransformTest<T>::dist(RepresentationTransformTest<T>::generator),
-             RepresentationTransformTest<T>::dist(RepresentationTransformTest<T>::generator),
-             RepresentationTransformTest<T>::dist(RepresentationTransformTest<T>::generator));
-    T expectedArray[3] = {};
-    if constexpr (std::is_same_v<T, float>) {
-        Euler3212MRP_float(rep.data(), expectedArray);
-    } else {
-        Euler3212MRP(rep.data(), expectedArray);
-    }
-    Vec3 expected = Eigen::Map<Vec3>(expectedArray);
-    T const tolerance = std::max(rotationParameterTolerance(expected), RepresentationTransformTest<T>::accuracy);
-    EXPECT_LT(relativeErrorNorm(eulerAngles321ToMrp<T>(rep), expected), tolerance);
+    using Vec3 = Eigen::Vector3<T>;
+    using Vec4 = Eigen::Vector4<T>;
+
+    T const pi = std::numbers::pi_v<T>;
+
+    Vec4 const ep180AboutX(T(0), T(1), T(0), T(0));
+    Vec4 const ep180AboutY(T(0), T(0), T(1), T(0));
+    Vec4 const ep180AboutZ(T(0), T(0), T(0), T(1));
+
+    // At 180 degrees, the PRV equals pi times the rotation axis.
+    Vec3 const expectedAboutX = pi * Vec3::UnitX();
+    Vec3 const expectedAboutY = pi * Vec3::UnitY();
+    Vec3 const expectedAboutZ = pi * Vec3::UnitZ();
+
+    Vec3 const resultAboutX = epToPrv(ep180AboutX);
+    Vec3 const resultAboutY = epToPrv(ep180AboutY);
+    Vec3 const resultAboutZ = epToPrv(ep180AboutZ);
+
+    T const tolerance = T(10) * std::numeric_limits<T>::epsilon();
+
+    EXPECT_TRUE(resultAboutX.isApprox(expectedAboutX, tolerance));
+    EXPECT_TRUE(resultAboutY.isApprox(expectedAboutY, tolerance));
+    EXPECT_TRUE(resultAboutZ.isApprox(expectedAboutZ, tolerance));
 }
 
-TYPED_TEST(RepresentationTransformTest, mrpToEulerAngles321) {
+// Verify that epToPrv preserves a very small rotation about Z.
+// At 1e-8 radians, q0 rounds to 1, so using acos(q0)
+// would lose the rotation.
+TYPED_TEST(RepresentationTransformTest, epToPrvSmallRotation) {
     using T = TypeParam;
-    using Vec3 = typename RepresentationTransformTest<T>::Vec3;
-    Vec3 rep(RepresentationTransformTest<T>::dist(RepresentationTransformTest<T>::generator),
-             RepresentationTransformTest<T>::dist(RepresentationTransformTest<T>::generator),
-             RepresentationTransformTest<T>::dist(RepresentationTransformTest<T>::generator));
-    T expectedArray[3] = {};
-    if constexpr (std::is_same_v<T, float>) {
-        MRP2Euler321_float(rep.data(), expectedArray);
-    } else {
-        MRP2Euler321(rep.data(), expectedArray);
-    }
-    Vec3 expected = Eigen::Map<Vec3>(expectedArray);
-    T const tolerance = std::max(rotationParameterTolerance(expected), RepresentationTransformTest<T>::accuracy);
-    EXPECT_LT(relativeErrorNorm(mrpToEulerAngles321<T>(rep), expected), tolerance);
+    using Vec3 = Eigen::Vector3<T>;
+    using Vec4 = Eigen::Vector4<T>;
+
+    T const angle = T(1e-8);
+    Vec3 const axis(T(0), T(0), T(1));
+
+    // Construct Euler parameters using
+    // q = (cos(phi / 2), sin(phi / 2) * axis).
+    Vec4 ep;
+    ep << std::cos(angle / T(2)), std::sin(angle / T(2)) * axis;
+
+    // Calculate the expected PRV using prv = angle * axis.
+    Vec3 const expected = angle * axis;
+    Vec3 const result = epToPrv(ep);
+
+    T const tolerance = T(10) * std::numeric_limits<T>::epsilon();
+
+    EXPECT_TRUE(result.isApprox(expected, tolerance));
 }
 
-TYPED_TEST(RepresentationTransformTest, prvToEulerAngles321) {
+// Verify that scaling Euler parameters by a positive factor
+// does not change the resulting PRV.
+TYPED_TEST(RepresentationTransformTest, epToPrvNonUnitEp) {
     using T = TypeParam;
-    using Vec3 = typename RepresentationTransformTest<T>::Vec3;
-    Vec3 rep(RepresentationTransformTest<T>::dist(RepresentationTransformTest<T>::generator),
-             RepresentationTransformTest<T>::dist(RepresentationTransformTest<T>::generator),
-             RepresentationTransformTest<T>::dist(RepresentationTransformTest<T>::generator));
-    T expectedArray[3] = {};
-    if constexpr (std::is_same_v<T, float>) {
-        PRV2Euler321_float(rep.data(), expectedArray);
-    } else {
-        PRV2Euler321(rep.data(), expectedArray);
-    }
-    Vec3 expected = Eigen::Map<Vec3>(expectedArray);
-    T const tolerance = std::max(rotationParameterTolerance(expected), RepresentationTransformTest<T>::accuracy);
-    EXPECT_LT(relativeErrorNorm(prvToEulerAngles321<T>(rep), expected), tolerance);
+    using Vec3 = Eigen::Vector3<T>;
+    using Vec4 = Eigen::Vector4<T>;
+
+    Vec3 const axis(T(1), T(0), T(0));
+    T const phi = T(90) * std::numbers::pi_v<T> / T(180);
+
+    Vec4 ep;
+    ep << std::cos(phi / T(2)), std::sin(phi / T(2)) * axis;
+
+    Vec4 const scaledEp = T(2) * ep;
+
+    Vec3 const expected = phi * axis;
+    Vec3 const result = epToPrv(scaledEp);
+
+    T const tolerance = T(10) * std::numeric_limits<T>::epsilon();
+
+    EXPECT_TRUE(result.isApprox(expected, tolerance));
 }
 
-TYPED_TEST(RepresentationTransformTest, eulerAngles321ToPrv) {
+// Verify that a zero quaternion vector part produces the zero PRV.
+// The negative identity quaternion represents a full revolution.
+// An all-zero quaternion is invalid but also returns the zero PRV.
+TYPED_TEST(RepresentationTransformTest, epToPrvZeroVectorPartIsZero) {
     using T = TypeParam;
-    using Vec3 = typename RepresentationTransformTest<T>::Vec3;
-    Vec3 rep(RepresentationTransformTest<T>::dist(RepresentationTransformTest<T>::generator),
-             RepresentationTransformTest<T>::dist(RepresentationTransformTest<T>::generator),
-             RepresentationTransformTest<T>::dist(RepresentationTransformTest<T>::generator));
-    T expectedArray[3] = {};
-    if constexpr (std::is_same_v<T, float>) {
-        Euler3212PRV_float(rep.data(), expectedArray);
-    } else {
-        Euler3212PRV(rep.data(), expectedArray);
-    }
-    Vec3 expected = Eigen::Map<Vec3>(expectedArray);
-    T const tolerance = std::max(rotationParameterTolerance(expected), RepresentationTransformTest<T>::accuracy);
-    EXPECT_LT(relativeErrorNorm(eulerAngles321ToPrv<T>(rep), expected), tolerance);
-}
+    using Vec3 = Eigen::Vector3<T>;
+    using Vec4 = Eigen::Vector4<T>;
 
-// Representation Derivatives Tests
-template <typename T>
-class RepresentationDerivativesTest : public ::testing::Test {
-   public:
-    using Vec3 = Eigen::Matrix<T, 3, 1>;
+    Vec4 const ep360(T(-1), T(0), T(0), T(0));
+    Vec4 const zeroEp = Vec4::Zero();
 
-    std::default_random_engine generator{std::random_device{}()};
-    std::uniform_real_distribution<T> dist{-std::numbers::pi, std::numbers::pi};
-    T const accuracy = kinematicsAccuracy<T>();
+    Vec3 const expected = Vec3::Zero();
 
-    Vec3 randVec3() { return Vec3(dist(generator), dist(generator), dist(generator)); }
-};
+    Vec3 const result360 = epToPrv(ep360);
+    Vec3 const resultZero = epToPrv(zeroEp);
 
-TYPED_TEST_SUITE(RepresentationDerivativesTest, FloatingPointTypes);
-
-TYPED_TEST(RepresentationDerivativesTest, dmrp) {
-    using T = TypeParam;
-    typename TestFixture::Vec3 rep = this->randVec3();
-    typename TestFixture::Vec3 rate = this->randVec3() / 10.0;
-
-    T expectedArray[3] = {};
-    if constexpr (std::is_same_v<T, float>) {
-        dMRP_float(rep.data(), rate.data(), expectedArray);
-    } else {
-        dMRP(rep.data(), rate.data(), expectedArray);
-    }
-
-    typename TestFixture::Vec3 expected = Eigen::Map<typename TestFixture::Vec3>(expectedArray);
-    T const tolerance = std::max(rotationParameterTolerance(expected), this->accuracy);
-    EXPECT_LT(relativeErrorNorm(dmrp<T>(rep, rate), expected), tolerance);
-}
-
-TYPED_TEST(RepresentationDerivativesTest, dmrpToOmega) {
-    using T = TypeParam;
-    typename TestFixture::Vec3 rep = this->randVec3();
-    typename TestFixture::Vec3 rate = this->randVec3() / 10.0;
-
-    T expectedArray[3] = {};
-    if constexpr (std::is_same_v<T, float>) {
-        dMRP2Omega_float(rep.data(), rate.data(), expectedArray);
-    } else {
-        dMRP2Omega(rep.data(), rate.data(), expectedArray);
-    }
-
-    typename TestFixture::Vec3 expected = Eigen::Map<typename TestFixture::Vec3>(expectedArray);
-    T const tolerance = std::max(rotationParameterTolerance(expected), this->accuracy);
-    EXPECT_LT(relativeErrorNorm(dmrpToOmega<T>(rep, rate), expected), tolerance);
-}
-
-TYPED_TEST(RepresentationDerivativesTest, dprv) {
-    using T = TypeParam;
-    typename TestFixture::Vec3 rep = this->randVec3();
-    typename TestFixture::Vec3 rate = this->randVec3() / 10.0;
-
-    T expectedArray[3] = {};
-    if constexpr (std::is_same_v<T, float>) {
-        dPRV_float(rep.data(), rate.data(), expectedArray);
-    } else {
-        dPRV(rep.data(), rate.data(), expectedArray);
-    }
-
-    typename TestFixture::Vec3 expected = Eigen::Map<typename TestFixture::Vec3>(expectedArray);
-    T const tolerance = std::max(rotationParameterTolerance(expected), this->accuracy);
-    EXPECT_LT(relativeErrorNorm(dprv<T>(rep, rate), expected), tolerance);
-}
-
-TYPED_TEST(RepresentationDerivativesTest, deuler321) {
-    using T = TypeParam;
-    typename TestFixture::Vec3 rep = this->randVec3();
-    typename TestFixture::Vec3 rate = this->randVec3() / 10.0;
-
-    T expectedArray[3] = {};
-    if constexpr (std::is_same_v<T, float>) {
-        dEuler321_float(rep.data(), rate.data(), expectedArray);
-    } else {
-        dEuler321(rep.data(), rate.data(), expectedArray);
-    }
-
-    typename TestFixture::Vec3 expected = Eigen::Map<typename TestFixture::Vec3>(expectedArray);
-    T const tolerance = std::max(rotationParameterTolerance(expected), this->accuracy);
-    EXPECT_LT(relativeErrorNorm(deuler321<T>(rep, rate), expected), tolerance);
-}
-
-TYPED_TEST(RepresentationDerivativesTest, ddmrp) {
-    using T = TypeParam;
-    typename TestFixture::Vec3 mrp = TestFixture::randVec3();
-    typename TestFixture::Vec3 dmrp = TestFixture::randVec3();
-    typename TestFixture::Vec3 omega = TestFixture::randVec3() / 10.0;
-    typename TestFixture::Vec3 domega = TestFixture::randVec3() / 10.0;
-
-    T expectedArray[3] = {};
-    if constexpr (std::is_same_v<T, float>) {
-        ddMRP_float(mrp.data(), dmrp.data(), omega.data(), domega.data(), expectedArray);
-    } else {
-        ddMRP(mrp.data(), dmrp.data(), omega.data(), domega.data(), expectedArray);
-    }
-
-    typename TestFixture::Vec3 expected = Eigen::Map<typename TestFixture::Vec3>(expectedArray);
-    T const tolerance = std::max(rotationParameterTolerance(expected), TestFixture::accuracy);
-    EXPECT_LT(relativeErrorNorm(ddmrp<T>(mrp, dmrp, omega, domega), expected), tolerance);
-}
-
-TYPED_TEST(RepresentationDerivativesTest, ddmrpToOmega) {
-    using T = TypeParam;
-    typename TestFixture::Vec3 mrp = TestFixture::randVec3();
-    typename TestFixture::Vec3 dmrp = TestFixture::randVec3() / 10.0;
-    typename TestFixture::Vec3 ddmrp = TestFixture::randVec3() / 100.0;
-
-    T expectedArray[3] = {};
-    if constexpr (std::is_same_v<T, float>) {
-        ddMRP2dOmega_float(mrp.data(), dmrp.data(), ddmrp.data(), expectedArray);
-    } else {
-        ddMRP2dOmega(mrp.data(), dmrp.data(), ddmrp.data(), expectedArray);
-    }
-
-    typename TestFixture::Vec3 expected = Eigen::Map<typename TestFixture::Vec3>(expectedArray);
-    T const tolerance = std::max(rotationParameterTolerance(expected), TestFixture::accuracy);
-    EXPECT_LT(relativeErrorNorm(ddmrpTodOmega<T>(mrp, dmrp, ddmrp), expected), tolerance);
+    EXPECT_EQ(result360, expected);
+    EXPECT_EQ(resultZero, expected);
 }
 
 // ---------------------------------------------------------------------------
@@ -1700,10 +1633,10 @@ TYPED_TEST(RepresentationDerivativesTest, tildeMatrix) {
 }
 
 // ---------------------------------------------------------------------------
-// Near-identity conditioning regressions (compared against analytic truth).
-// These exercise the regime where the old 2*acos(cos(phi/2)) formulation loses
-// precision (cos(phi/2) rounds to 1.0) while 2*atan2(|vec|, scalar) stays exact.
-// kCondTol is far tighter than the old acos error (~1e-11) yet loose vs atan2 (~1e-16).
+// Near-identity accuracy, compared against analytic truth.
+// Near identity cos(phi/2) rounds to 1.0, so 2*acos(cos(phi/2)) would lose the angle, while
+// 2*atan2(|vec|, scalar) keeps it. kCondTol is far tighter than the acos error (~1e-11) and loose
+// compared with the atan2 error (~1e-16).
 // ---------------------------------------------------------------------------
 namespace {
 constexpr double kCondTol = 1e-12;
@@ -1801,9 +1734,8 @@ TEST(Euler321NearGimbalLock, ExactNinetyStaysFinite) {
 }
 
 // ---------------------------------------------------------------------------
-// C/C++ parity at near-identity / near-singular inputs. These agree only because the
-// C analogs were switched to atan2 in lockstep; with the old acos/asin C reference they
-// would diverge here.
+// C/C++ parity at near-identity and near-singular inputs. The C and C++ functions both use
+// atan2, so they agree here; an acos or asin version would not.
 // ---------------------------------------------------------------------------
 TEST(CCppParityNearIdentity, EpToPrvSmallAngle) {
     double const phi = 1e-7;

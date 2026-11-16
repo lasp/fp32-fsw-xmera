@@ -7,6 +7,7 @@
 #include <Eigen/Dense>
 #include <cmath>
 #include <limits>
+#include <numbers>
 #include <type_traits>
 
 namespace {
@@ -350,4 +351,91 @@ FUZZ_TEST(RigidBodyKinematicsFuzz, epToMrpPropertiesFloat)
 
 FUZZ_TEST(RigidBodyKinematicsFuzz, epToMrpPropertiesDouble)
     .WithDomains(xmera::fuzz::Vector3dInRange(-1.0, 1.0), fuzztest::InRange(0.0, 2.0 * std::numbers::pi_v<double>));
-}  // namespace
+
+// ---------------------------------------------------------------------------
+// epToPrv: converts Euler parameters to the principal rotation vector,
+// preserving the sign of q0.
+// ---------------------------------------------------------------------------
+template <typename T>
+void epToPrvProperties(const Eigen::Vector3<T>& direction, T phi, T epScale) {
+    using Vec3 = Eigen::Vector3<T>;
+    using Vec4 = Eigen::Vector4<T>;
+
+    T const tolerance = T(10) * std::numeric_limits<T>::epsilon();
+    T const twoPi = T(2) * std::numbers::pi_v<T>;
+
+    // A zero direction cannot define a rotation axis.
+    if (direction.isZero(T(0))) {
+        return;
+    }
+
+    Vec3 const axis = direction.stableNormalized();
+
+    // Construct Euler parameters using
+    // q = (cos(phi / 2), sin(phi / 2) * axis).
+    Vec4 ep;
+    ep << std::cos(phi / T(2)), std::sin(phi / T(2)) * axis;
+
+    // Represent a full revolution exactly, avoiding rounding in sin(pi).
+    if (phi == twoPi) {
+        ep << T(-1), T(0), T(0), T(0);
+    }
+
+    // Positive scaling must not change the represented rotation.
+    ep *= epScale;
+
+    Vec4 const negatedEp = -ep;
+
+    Vec3 const result = epToPrv(ep);
+    Vec3 const negatedResult = epToPrv(negatedEp);
+
+    // Verify that both rotation vectors contain only finite values.
+    ASSERT_TRUE(result.allFinite());
+    ASSERT_TRUE(negatedResult.allFinite());
+
+    // A zero quaternion vector part produces the zero PRV.
+    if (ep.template tail<3>().isZero(T(0))) {
+        Vec3 const expected = Vec3::Zero();
+
+        EXPECT_EQ(result, expected);
+        EXPECT_EQ(negatedResult, expected);
+        return;
+    }
+
+    // Calculate the analytical PRVs for both quaternion representations.
+    // Negating q gives the complementary rotation about the opposite axis.
+    Vec3 const analyticalReference = phi * axis;
+    Vec3 const negatedAnalyticalReference = (phi - twoPi) * axis;
+
+    T const error = (result - analyticalReference).stableNorm();
+
+    T const negatedError = (negatedResult - negatedAnalyticalReference).stableNorm();
+
+    // Use relative error for PRV norms above 1 and absolute error below 1.
+    T const errorScale = std::max(analyticalReference.stableNorm(), T(1));
+
+    T const negatedErrorScale = std::max(negatedAnalyticalReference.stableNorm(), T(1));
+
+    EXPECT_LE(error, tolerance * errorScale);
+    EXPECT_LE(negatedError, tolerance * negatedErrorScale);
+}
+
+void epToPrvPropertiesFloat(const Eigen::Vector3f& direction, float phi, float epScale) {
+    epToPrvProperties(direction, phi, epScale);
+}
+
+void epToPrvPropertiesDouble(const Eigen::Vector3d& direction, double phi, double epScale) {
+    epToPrvProperties(direction, phi, epScale);
+}
+
+// Sample rotations from 0 to 360 degrees about random axes,
+// including positively scaled non-unit Euler parameters.
+FUZZ_TEST(RigidBodyKinematicsFuzz, epToPrvPropertiesFloat)
+    .WithDomains(xmera::fuzz::Vector3fInRange(-1.0F, 1.0F),
+                 fuzztest::InRange(0.0F, 2.0F * std::numbers::pi_v<float>),
+                 fuzztest::InRange(0.5F, 2.0F));
+
+FUZZ_TEST(RigidBodyKinematicsFuzz, epToPrvPropertiesDouble)
+    .WithDomains(xmera::fuzz::Vector3dInRange(-1.0, 1.0),
+                 fuzztest::InRange(0.0, 2.0 * std::numbers::pi_v<double>),
+                 fuzztest::InRange(0.5, 2.0));
