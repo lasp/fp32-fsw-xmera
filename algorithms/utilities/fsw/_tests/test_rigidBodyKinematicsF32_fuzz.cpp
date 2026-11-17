@@ -827,4 +827,59 @@ FUZZ_TEST(RigidBodyKinematicsFuzz, bmatMrpPropertiesFloat)
 
 FUZZ_TEST(RigidBodyKinematicsFuzz, bmatMrpPropertiesDouble)
     .WithDomains(xmera::fuzz::Vector3dInRange(-2.0, 2.0));  // Random MRP components.
+
+// ---------------------------------------------------------------------------
+// tildeMatrix: computes the skew-symmetric cross-product matrix, [v~] u = v x u.
+// ---------------------------------------------------------------------------
+template <typename T>
+void tildeMatrixProperties(const Eigen::Vector3<T>& vector1, const Eigen::Vector3<T>& vector2) {
+    using Vec3 = Eigen::Vector3<T>;
+    using Mat3 = Eigen::Matrix3<T>;
+
+    T const tolerance = T(10) * std::numeric_limits<T>::epsilon();
+
+    Mat3 const result = tildeMatrix(vector1);
+
+    // Verify that the tilde matrix contains only finite values.
+    ASSERT_TRUE(result.allFinite());
+
+    // Verify the skew-symmetric property: [v~]^T = -[v~].
+    Mat3 const transposedResult = result.transpose();
+    Mat3 const expectedTranspose = -result;
+
+    EXPECT_EQ(transposedResult, expectedTranspose);
+
+    T const norm1 = vector1.stableNorm();
+    T const norm2 = vector2.stableNorm();
+
+    // Verify the cross-product identity: [v~] u = v x u.
+    Vec3 const analyticalReference = vector1.cross(vector2);
+    Vec3 const crossResult = result * vector2;
+
+    T const crossError = (crossResult - analyticalReference).stableNorm();
+
+    EXPECT_LE(crossError, tolerance * norm1 * norm2);
+
+    // Verify that the cross product of a vector with itself is zero.
+    Vec3 const selfCrossResult = result * vector1;
+
+    T const selfCrossError = selfCrossResult.stableNorm();
+
+    EXPECT_LE(selfCrossError, tolerance * norm1 * norm1);
+}
+
+void tildeMatrixPropertiesFloat(const Eigen::Vector3f& vector1, const Eigen::Vector3f& vector2) {
+    tildeMatrixProperties(vector1, vector2);
+}
+
+void tildeMatrixPropertiesDouble(const Eigen::Vector3d& vector1, const Eigen::Vector3d& vector2) {
+    tildeMatrixProperties(vector1, vector2);
+}
+
+// Sample vector components in [-2, 2], including zero vectors.
+FUZZ_TEST(RigidBodyKinematicsFuzz, tildeMatrixPropertiesFloat)
+    .WithDomains(xmera::fuzz::Vector3fInRange(-2.0F, 2.0F), xmera::fuzz::Vector3fInRange(-2.0F, 2.0F));
+
+FUZZ_TEST(RigidBodyKinematicsFuzz, tildeMatrixPropertiesDouble)
+    .WithDomains(xmera::fuzz::Vector3dInRange(-2.0, 2.0), xmera::fuzz::Vector3dInRange(-2.0, 2.0));
 }  // namespace

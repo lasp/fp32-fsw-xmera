@@ -2784,29 +2784,104 @@ TYPED_TEST(RepresentationDerivativesTest, rotationMatrix) {
     }
 }
 
-TYPED_TEST(RepresentationDerivativesTest, tildeMatrix) {
-    using T = TypeParam;
-    typename TestFixture::Vec3 vec = TestFixture::randVec3();
-    typename TestFixture::Vec3 testVec = TestFixture::randVec3();
+// ---------------------------------------------------------------------------
+// tildeMatrix: computes the skew-symmetric cross-product matrix, [v~] u = v x u.
+// ---------------------------------------------------------------------------
 
-    T expectedArray[3][3] = {};
+// Verify the tilde matrix against the legacy C implementation
+// and the cross-product identities.
+TYPED_TEST(RepresentationDerivativesTest, tildeMatrixMatchesCReference) {
+    using T = TypeParam;
+    using Vec3 = Eigen::Vector3<T>;
+    using Mat3 = Eigen::Matrix3<T>;
+
+    Vec3 vector = this->randVec3();
+    Vec3 const testVector = this->randVec3();
+
+    T cReferenceArray[3][3] = {};
+
     if constexpr (std::is_same_v<T, float>) {
-        tilde_float(vec.data(), expectedArray);
+        tilde_float(vector.data(), cReferenceArray);
     } else {
-        tilde(vec.data(), expectedArray);
+        tilde(vector.data(), cReferenceArray);
     }
 
-    Eigen::Matrix<T, 3, 3> expected = cArray33ToEigenMatrix33(expectedArray);
-    auto const zeroVec = TestFixture::Vec3::Zero();
-    T const zeroTolerance = std::max(rotationParameterTolerance(vec), TestFixture::accuracy);
-    EXPECT_LT(relativeErrorNorm(tildeMatrix<T>(vec) * vec, zeroVec), zeroTolerance);
+    Mat3 const cReference = cArray33ToEigenMatrix33(cReferenceArray);
+    Mat3 const result = tildeMatrix(vector);
 
-    T const crossTolerance =
-        std::max({rotationParameterTolerance(vec), rotationParameterTolerance(testVec), TestFixture::accuracy});
-    EXPECT_LT(relativeErrorNorm(tildeMatrix<T>(vec) * testVec, vec.cross(testVec)), crossTolerance);
+    T const tolerance = std::max({rotationParameterTolerance(vector),
+                                  rotationParameterTolerance(testVector),
+                                  rotationParameterTolerance(cReference),
+                                  TestFixture::accuracy});
 
-    T const matrixTolerance = std::max(rotationParameterTolerance(expected), TestFixture::accuracy);
-    EXPECT_LT(relativeErrorNorm(tildeMatrix<T>(vec), expected), matrixTolerance);
+    // Verify that the cross product of a vector with itself is zero.
+    Vec3 const expectedZero = Vec3::Zero();
+    Vec3 const selfCrossResult = result * vector;
+
+    T const zeroError = relativeErrorNorm(selfCrossResult, expectedZero);
+
+    EXPECT_LT(zeroError, tolerance);
+
+    // Verify the cross-product identity: [v~] u = v x u.
+    Vec3 const expectedCross = vector.cross(testVector);
+    Vec3 const crossResult = result * testVector;
+
+    T const crossError = relativeErrorNorm(crossResult, expectedCross);
+
+    EXPECT_LT(crossError, tolerance);
+
+    // Verify the C++ implementation against the legacy C reference.
+    T const relativeError = relativeErrorNorm(result, cReference);
+
+    EXPECT_LT(relativeError, tolerance);
+}
+
+// Verify that the tilde matrix of the zero vector is the zero matrix.
+TYPED_TEST(RepresentationDerivativesTest, tildeMatrixOfZeroIsZero) {
+    using T = TypeParam;
+    using Vec3 = Eigen::Vector3<T>;
+    using Mat3 = Eigen::Matrix3<T>;
+
+    Vec3 const vector = Vec3::Zero();
+
+    Mat3 const expected = Mat3::Zero();
+    Mat3 const result = tildeMatrix(vector);
+
+    EXPECT_EQ(result, expected);
+}
+
+// Verify the cross-product identity for the principal unit axes:
+// X x Y = Z, Y x Z = X, and Z x X = Y.
+TYPED_TEST(RepresentationDerivativesTest, tildeMatrixUnitAxes) {
+    using T = TypeParam;
+    using Vec3 = Eigen::Vector3<T>;
+
+    Vec3 const unitX = Vec3::UnitX();
+    Vec3 const unitY = Vec3::UnitY();
+    Vec3 const unitZ = Vec3::UnitZ();
+
+    Vec3 const resultXY = tildeMatrix(unitX) * unitY;
+    Vec3 const resultYZ = tildeMatrix(unitY) * unitZ;
+    Vec3 const resultZX = tildeMatrix(unitZ) * unitX;
+
+    EXPECT_EQ(resultXY, unitZ);
+    EXPECT_EQ(resultYZ, unitX);
+    EXPECT_EQ(resultZX, unitY);
+}
+
+// Verify the skew-symmetric property: [v~]^T = -[v~].
+TYPED_TEST(RepresentationDerivativesTest, tildeMatrixIsSkewSymmetric) {
+    using T = TypeParam;
+    using Vec3 = Eigen::Vector3<T>;
+    using Mat3 = Eigen::Matrix3<T>;
+
+    Vec3 const vector(T(1), T(-2), T(3));
+
+    Mat3 const result = tildeMatrix(vector);
+    Mat3 const transposedResult = result.transpose();
+    Mat3 const expected = -result;
+
+    EXPECT_EQ(transposedResult, expected);
 }
 
 // ---------------------------------------------------------------------------
