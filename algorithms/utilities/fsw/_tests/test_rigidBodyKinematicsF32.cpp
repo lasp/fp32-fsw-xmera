@@ -961,28 +961,221 @@ TYPED_TEST(DcmToRepresentationTest, mrpToDcmSmallRotation) {
     EXPECT_TRUE((mrpToDcm(mrp) - identity).isApprox(expected - identity, T(10) * std::numeric_limits<T>::epsilon()));
 }
 
-TYPED_TEST(DcmToRepresentationTest, dcmToPrv) {
+// ---------------------------------------------------------------------------
+// dcmToPrv: converts a DCM to the principal rotation vector of the shortest rotation, angle in [0, pi].
+// ---------------------------------------------------------------------------
+// Reference DCM-to-Euler-parameter conversion with Stanley's method: the largest of the four squared Euler
+// parameters is found first and the other three are computed from it, which avoids dividing by a small number at any
+// rotation angle. Returns (q0, q1, q2, q3), scalar first, with q0 >= 0.
+template <typename T>
+Eigen::Vector4<T> stanleyDcmToEp(const Eigen::Matrix3<T>& dcm) {
+    T const trace = dcm.trace();
+    Eigen::Vector4<T> ep;
+
+    ep(0) = (T(1) + trace) / T(4);
+    ep(1) = (T(1) + T(2) * dcm(0, 0) - trace) / T(4);
+    ep(2) = (T(1) + T(2) * dcm(1, 1) - trace) / T(4);
+    ep(3) = (T(1) + T(2) * dcm(2, 2) - trace) / T(4);
+
+    if (T const maxVal = ep.maxCoeff(); maxVal == ep(0)) {
+        ep(0) = std::sqrt(ep(0));
+        ep(1) = (dcm(1, 2) - dcm(2, 1)) / (T(4) * ep(0));
+        ep(2) = (dcm(2, 0) - dcm(0, 2)) / (T(4) * ep(0));
+        ep(3) = (dcm(0, 1) - dcm(1, 0)) / (T(4) * ep(0));
+    } else if (maxVal == ep(1)) {
+        ep(1) = std::sqrt(ep(1));
+        ep(0) = (dcm(1, 2) - dcm(2, 1)) / (T(4) * ep(1));
+        if (ep(0) < T(0)) {
+            ep(1) = -ep(1);
+            ep(0) = -ep(0);
+        }
+        ep(2) = (dcm(0, 1) + dcm(1, 0)) / (T(4) * ep(1));
+        ep(3) = (dcm(2, 0) + dcm(0, 2)) / (T(4) * ep(1));
+    } else if (maxVal == ep(2)) {
+        ep(2) = std::sqrt(ep(2));
+        ep(0) = (dcm(2, 0) - dcm(0, 2)) / (T(4) * ep(2));
+        if (ep(0) < T(0)) {
+            ep(2) = -ep(2);
+            ep(0) = -ep(0);
+        }
+        ep(1) = (dcm(0, 1) + dcm(1, 0)) / (T(4) * ep(2));
+        ep(3) = (dcm(1, 2) + dcm(2, 1)) / (T(4) * ep(2));
+    } else {
+        ep(3) = std::sqrt(ep(3));
+        ep(0) = (dcm(0, 1) - dcm(1, 0)) / (T(4) * ep(3));
+        if (ep(0) < T(0)) {
+            ep(3) = -ep(3);
+            ep(0) = -ep(0);
+        }
+        ep(1) = (dcm(2, 0) + dcm(0, 2)) / (T(4) * ep(3));
+        ep(2) = (dcm(1, 2) + dcm(2, 1)) / (T(4) * ep(3));
+    }
+
+    return ep;
+}
+
+// Reference DCM-to-PRV conversion. Stanley's method (stanleyDcmToEp above) gives the Euler
+// parameters (q0, q1, q2, q3) with q0 >= 0. The angle is 2 * atan2(|(q1, q2, q3)|, q0), which is in [0, pi], and the
+// axis is (q1, q2, q3) / |(q1, q2, q3)|. A zero vector part gives the zero rotation vector.
+template <typename T>
+Eigen::Vector3<T> stanleyDcmToPrv(const Eigen::Matrix3<T>& dcm) {
+    Eigen::Vector4<T> const ep = stanleyDcmToEp(dcm);
+    Eigen::Vector3<T> const vec = ep.template tail<3>();
+    T const vecNorm = vec.stableNorm();
+    if (vecNorm == T(0)) {
+        return Eigen::Vector3<T>::Zero();
+    }
+    T const angle = T(2) * std::atan2(vecNorm, ep(0));
+    return vec / vecNorm * angle;
+}
+
+// Compare dcmToPrv with the Stanley reference over random rotations from 0 to 360 deg about random axes, so every
+// branch of both methods runs.
+TYPED_TEST(DcmToRepresentationTest, dcmToPrvMatchesStanleyReference) {
     using T = TypeParam;
-    Eigen::Matrix<T, 3, 3> dcm = rotationMatrix(this->dist(this->generator), 3) *
-                                 rotationMatrix(this->dist(this->generator), 2) *
-                                 rotationMatrix(this->dist(this->generator), 1);
+    using Vec3 = Eigen::Vector3<T>;
+    using Mat3 = Eigen::Matrix3<T>;
+
+    std::uniform_real_distribution<T> componentDist(T(-1), T(1));
+    std::uniform_real_distribution<T> angleDist(T(0), T(2) * std::numbers::pi_v<T>);
+    for (int i = 0; i < 1000; ++i) {
+        Vec3 const axis =
+            Vec3(componentDist(this->generator), componentDist(this->generator), componentDist(this->generator))
+                .stableNormalized();
+        // The DCM is the transpose of the Eigen::AngleAxis rotation matrix.
+        Mat3 const dcm = Eigen::AngleAxis<T>(angleDist(this->generator), axis).toRotationMatrix().transpose();
+
+        EXPECT_LT(relativeErrorNorm(dcmToPrv(dcm), stanleyDcmToPrv(dcm)), T(10) * std::numeric_limits<T>::epsilon());
+    }
+}
+
+// Verify the DCM-to-PRV conversion against the legacy C implementation.
+TYPED_TEST(DcmToRepresentationTest, dcmToPrvMatchesCReference) {
+    using T = TypeParam;
+    using Vec3 = typename TestFixture::Vec3;
+    using Mat3 = typename TestFixture::Mat3;
+
+    // Construct a passive DCM from three single-axis rotations:
+    // [C] = [M3(angle3)][M2(angle2)][M1(angle1)].
+    T const angle1 = this->dist(this->generator);
+    T const angle2 = this->dist(this->generator);
+    T const angle3 = this->dist(this->generator);
+
+    Mat3 const dcm = (Eigen::AngleAxis<T>(angle1, Vec3::UnitX()) * Eigen::AngleAxis<T>(angle2, Vec3::UnitY()) *
+                      Eigen::AngleAxis<T>(angle3, Vec3::UnitZ()))
+                         .toRotationMatrix()
+                         .transpose();
 
     T dcmArray[3][3];
     eigenMatrix3ToCArray(dcm, dcmArray);
-    T expectedArray[3] = {};
+
+    T cReferenceArray[3] = {};
+
     if constexpr (std::is_same_v<T, float>) {
-        C2PRV_float(dcmArray, expectedArray);
+        C2PRV_float(dcmArray, cReferenceArray);
     } else {
-        C2PRV(dcmArray, expectedArray);
+        C2PRV(dcmArray, cReferenceArray);
     }
-    auto expected = Eigen::Map<Eigen::Matrix<T, 3, 1>>(expectedArray);
 
-    auto const identity = TestFixture::Mat3::Identity();
+    Vec3 const cReference = Eigen::Map<Vec3>(cReferenceArray);
+
+    // Verify that the input DCM is orthogonal.
+    Mat3 const identity = Mat3::Identity();
     T const orthoTolerance = std::max(rotationParameterTolerance(dcm), this->accuracy);
-    EXPECT_LT(relativeErrorNorm(dcm * dcm.transpose(), identity), orthoTolerance);
+    T const orthoError = relativeErrorNorm(dcm * dcm.transpose(), identity);
 
-    T const valueTolerance = std::max(rotationParameterTolerance(expected), this->accuracy);
-    EXPECT_LT(relativeErrorNorm(dcmToPrv(dcm), expected), valueTolerance);
+    EXPECT_LT(orthoError, orthoTolerance);
+
+    // Compare the C++ implementation against the legacy C reference.
+    Vec3 const result = dcmToPrv(dcm);
+    T const valueTolerance = std::max(rotationParameterTolerance(cReference), this->accuracy);
+    T const relativeError = relativeErrorNorm(result, cReference);
+
+    EXPECT_LT(relativeError, valueTolerance);
+}
+
+// The identity DCM gives the zero principal rotation vector.
+TYPED_TEST(DcmToRepresentationTest, dcmToPrvIdentityIsZero) {
+    using T = TypeParam;
+    using Vec3 = Eigen::Vector3<T>;
+    using Mat3 = Eigen::Matrix3<T>;
+
+    Mat3 const identity = Mat3::Identity();
+    EXPECT_EQ(dcmToPrv(identity), Vec3::Zero());
+}
+
+// Verify DCM-to-PRV conversion for a 90-degree rotation about X.
+TYPED_TEST(DcmToRepresentationTest, dcmToPrv90DegX) {
+    using T = TypeParam;
+    using Vec3 = Eigen::Vector3<T>;
+    using Mat3 = Eigen::Matrix3<T>;
+
+    // DCM representing a 90-degree rotation about X.
+    Mat3 dcm;
+    dcm << T(1), T(0), T(0), T(0), T(0), T(1), T(0), T(-1), T(0);
+
+    // Calculate the expected PRV using prv = phi * axis.
+    Vec3 const axis(T(1), T(0), T(0));
+    T const phi = T(90) * std::numbers::pi_v<T> / T(180);
+
+    EXPECT_TRUE(dcmToPrv(dcm).isApprox(phi * axis, T(10) * std::numeric_limits<T>::epsilon()));
+}
+
+// A 270-degree rotation about X is equivalent to a -90-degree rotation about X.
+// dcmToPrv must return the shortest rotation, with an angle of at most 180 degrees.
+TYPED_TEST(DcmToRepresentationTest, dcmToPrv270DegX) {
+    using T = TypeParam;
+    using Vec3 = Eigen::Vector3<T>;
+    using Mat3 = Eigen::Matrix3<T>;
+
+    Mat3 dcm270AboutX;
+    dcm270AboutX << T(1), T(0), T(0), T(0), T(0), T(-1), T(0), T(1), T(0);
+
+    // The equivalent shortest rotation is 90 degrees about the negative X-axis.
+    Vec3 const principalAxis(T(-1), T(0), T(0));
+    T const principalAngle = T(90) * std::numbers::pi_v<T> / T(180);
+
+    EXPECT_TRUE(
+        dcmToPrv(dcm270AboutX).isApprox(principalAngle * principalAxis, T(10) * std::numeric_limits<T>::epsilon()));
+}
+
+// Verify 180-degree rotations about each axis. Either sign of the axis describes the same rotation.
+TYPED_TEST(DcmToRepresentationTest, dcmToPrv180Degrees) {
+    using T = TypeParam;
+    using Vec3 = Eigen::Vector3<T>;
+    using Mat3 = Eigen::Matrix3<T>;
+
+    T const tol = T(10) * std::numeric_limits<T>::epsilon();
+    T const pi = std::numbers::pi_v<T>;
+
+    Mat3 const dcm180AboutX = Vec3(T(1), T(-1), T(-1)).asDiagonal();
+    Mat3 const dcm180AboutY = Vec3(T(-1), T(1), T(-1)).asDiagonal();
+    Mat3 const dcm180AboutZ = Vec3(T(-1), T(-1), T(1)).asDiagonal();
+
+    // At 180 degrees, prv = pi * axis.
+    EXPECT_TRUE(dcmToPrv(dcm180AboutX).cwiseAbs().isApprox(pi * Vec3::UnitX(), tol));
+    EXPECT_TRUE(dcmToPrv(dcm180AboutY).cwiseAbs().isApprox(pi * Vec3::UnitY(), tol));
+    EXPECT_TRUE(dcmToPrv(dcm180AboutZ).cwiseAbs().isApprox(pi * Vec3::UnitZ(), tol));
+}
+
+// Verify that dcmToPrv preserves a very small rotation about the Z-axis.
+// At 1e-8 radians, cos(angle) rounds to 1 in float and double, so the
+// rotation is carried only by the off-diagonal DCM elements.
+TYPED_TEST(DcmToRepresentationTest, dcmToPrvSmallRotation) {
+    using T = TypeParam;
+    using Vec3 = Eigen::Vector3<T>;
+    using Mat3 = Eigen::Matrix3<T>;
+
+    T const angle = T(1e-8);
+
+    // Construct the DCM for a small rotation about Z.
+    Mat3 dcm;
+    dcm << std::cos(angle), std::sin(angle), T(0), -std::sin(angle), std::cos(angle), T(0), T(0), T(0), T(1);
+
+    // Calculate the expected PRV using prv = angle * axis.
+    Vec3 const expected(T(0), T(0), angle);
+
+    EXPECT_TRUE(dcmToPrv(dcm).isApprox(expected, T(10) * std::numeric_limits<T>::epsilon()));
 }
 
 // ---------------------------------------------------------------------------
