@@ -61,6 +61,77 @@ FUZZ_TEST(RigidBodyKinematicsFuzz, epToDcmProperOrthonormal)
                  fuzztest::InRange(-1.0, 1.0),
                  fuzztest::InRange(-1.0, 1.0));
 
+// ---------------------------------------------------------------------------
+// addPrv: computes the PRV of two successive rotations, first prv1, then prv2.
+// ---------------------------------------------------------------------------
+template <typename T>
+void addPrvProperties(const Eigen::Vector3<T>& direction1, T angle1, const Eigen::Vector3<T>& direction2, T angle2) {
+    using Vec3 = Eigen::Vector3<T>;
+    using Mat3 = Eigen::Matrix3<T>;
+
+    T const tolerance = T(4) * std::numeric_limits<T>::epsilon();
+    T const dcmTolerance = T(30) * std::numeric_limits<T>::epsilon();
+
+    // Exclude zero directions because they do not define rotation axes.
+    if (direction1.isZero(T(0)) || direction2.isZero(T(0))) {
+        return;
+    }
+
+    Vec3 const axis1 = direction1.stableNormalized();
+    Vec3 const axis2 = direction2.stableNormalized();
+
+    // Construct the PRVs using prv = phi * axis.
+    Vec3 const prv1 = angle1 * axis1;
+    Vec3 const prv2 = angle2 * axis2;
+
+    Vec3 const result = addPrv(prv1, prv2);
+
+    // Verify that the resulting PRV contains only finite values.
+    ASSERT_TRUE(result.allFinite());
+
+    // Verify that the result represents the shortest rotation.
+    EXPECT_LE(result.stableNorm(), std::numbers::pi_v<T> * (T(1) + tolerance));
+
+    // Construct the passive DCMs independently using Eigen AngleAxis.
+    Mat3 const dcm1 = Eigen::AngleAxis<T>(angle1, axis1).toRotationMatrix().transpose();
+
+    Mat3 const dcm2 = Eigen::AngleAxis<T>(angle2, axis2).toRotationMatrix().transpose();
+
+    // Verify DCM consistency for two successive rotations:
+    // C(addPrv(prv1, prv2)) = C2 * C1.
+    Mat3 const analyticalReference = dcm2 * dcm1;
+    Mat3 const resultDcm = prvToDcm(result);
+
+    EXPECT_TRUE(resultDcm.isApprox(analyticalReference, dcmTolerance));
+}
+
+void addPrvPropertiesFloat(const Eigen::Vector3f& direction1,
+                           float angle1,
+                           const Eigen::Vector3f& direction2,
+                           float angle2) {
+    addPrvProperties(direction1, angle1, direction2, angle2);
+}
+
+void addPrvPropertiesDouble(const Eigen::Vector3d& direction1,
+                            double angle1,
+                            const Eigen::Vector3d& direction2,
+                            double angle2) {
+    addPrvProperties(direction1, angle1, direction2, angle2);
+}
+
+// Sample rotations from 0 to 180 deg about varying axes.
+FUZZ_TEST(RigidBodyKinematicsFuzz, addPrvPropertiesFloat)
+    .WithDomains(xmera::fuzz::Vector3fInRange(-1.0F, 1.0F),
+                 fuzztest::InRange(0.0F, std::numbers::pi_v<float>),
+                 xmera::fuzz::Vector3fInRange(-1.0F, 1.0F),
+                 fuzztest::InRange(0.0F, std::numbers::pi_v<float>));
+
+FUZZ_TEST(RigidBodyKinematicsFuzz, addPrvPropertiesDouble)
+    .WithDomains(xmera::fuzz::Vector3dInRange(-1.0, 1.0),
+                 fuzztest::InRange(0.0, std::numbers::pi),
+                 xmera::fuzz::Vector3dInRange(-1.0, 1.0),
+                 fuzztest::InRange(0.0, std::numbers::pi));
+
 // subPrv undoes addPrv: subPrv(addPrv(b, a), b) == a (small domains keep the composition < pi).
 // PRV composition is non-commutative: addPrv(b, a) = qb (x) qa and subPrv(., b) removes qb from
 // the left, so b must be applied first for the round-trip to recover a (not a conjugation of it).

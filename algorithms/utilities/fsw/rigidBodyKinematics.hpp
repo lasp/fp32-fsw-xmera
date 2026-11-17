@@ -819,55 +819,30 @@ Eigen::Vector3<ScalarT> addEulerAngles321(const Eigen::Vector3<ScalarT>& euler32
 }
 
 /**
- * Provide the principal rotation vector which corresponds to performing successive principal rotations Q1 and Q2.
+ * Compute the principal rotation vector of two successive rotations: first prv1, then prv2 relative
+ * to the frame that prv1 reaches. For example, prv_BN = addPrv(prv_PN, prv_BP).
  *
- * The function calculates the angle of the composed rotation as 2*atan2(|vectorPart|, realPart). It
- * does not use 2*acos(realPart). The code calculates the vector part of the composed quaternion
- * first, because atan2 must have its norm, which is equal to sin(angle/2).
+ * Eigen converts each rotation, its norm as the angle and the PRV divided by the norm as the axis, to a quaternion; a
+ * zero PRV gives the identity quaternion. The quaternions are multiplied, q1 * q2, which applies prv1 first and then
+ * prv2. Eigen::AngleAxis converts the product to an angle and a unit axis. It takes the angle from |q0|, so the
+ * result is the short rotation, with an angle in [0, pi]. A composition equal to the identity gives a zero vector.
  *
- * The composition operates correctly when the two rotations almost cancel. In that condition
- * realPart becomes equal to 1 and acos gives 0. The previous code thus discarded a net rotation of
- * less than a few times 1e-8 radians. The previous code also had an assert that realPart is more
- * than -1 and less than 1. This assert is not possible, because cancellation makes realPart equal
- * to 1. Rounding can also make realPart more than 1, and then acos gives NaN.
- *
- * The result is a zero vector only when the vector part of the composed quaternion is exactly zero,
- * which is a composition equal to identity.
- *
- * @param prv1 Eigen::Vector3d
- * @param prv2 Eigen::Vector3d
- * @return Eigen::Vector3d
+ * @param prv1 [-] principal rotation vector of the first rotation, frame 1 relative to the reference frame
+ * @param prv2 [-] principal rotation vector of the second rotation, frame 2 relative to frame 1
+ * @return [-] principal rotation vector of frame 2 relative to the reference frame, norm in [0, pi]
  */
 template <typename ScalarT>
 Eigen::Vector3<ScalarT> addPrv(const Eigen::Vector3<ScalarT>& prv1, const Eigen::Vector3<ScalarT>& prv2) {
-    if (prv1.stableNorm() < ScalarT(1.0E-7) || prv2.stableNorm() < ScalarT(1.0E-7)) {
-        return prv1 + prv2;
-    }
-
-    ScalarT phi1 = prv1.stableNorm() / 2.0;
-    ScalarT phi2 = prv2.stableNorm() / 2.0;
-
-    ScalarT cosPhi1 = std::cos(phi1);
-    ScalarT cosPhi2 = std::cos(phi2);
-    ScalarT sinPhi1 = std::sin(phi1);
-    ScalarT sinPhi2 = std::sin(phi2);
-
-    Eigen::Vector3<ScalarT> unitVector1 = prv1 / prv1.stableNorm();
-    Eigen::Vector3<ScalarT> unitVector2 = prv2 / prv2.stableNorm();
-
-    ScalarT dotProduct = unitVector1.dot(unitVector2);
-    ScalarT realPart = cosPhi1 * cosPhi2 - sinPhi1 * sinPhi2 * dotProduct;
-
-    Eigen::Vector3<ScalarT> vectorPart = cosPhi1 * sinPhi2 * unitVector2 + cosPhi2 * sinPhi1 * unitVector1 +
-                                         sinPhi1 * sinPhi2 * unitVector1.cross(unitVector2);
-
-    ScalarT vectorNorm = vectorPart.stableNorm();
-    if (vectorNorm == ScalarT(0)) {
-        return Eigen::Vector3<ScalarT>::Zero();
-    }
-    ScalarT angle = ScalarT(2) * std::atan2(vectorNorm, realPart);
-
-    return vectorPart * angle / vectorNorm;
+    const ScalarT angle1 = prv1.stableNorm();
+    const ScalarT angle2 = prv2.stableNorm();
+    const Eigen::Quaternion<ScalarT> q1 =
+        (angle1 == ScalarT(0)) ? Eigen::Quaternion<ScalarT>::Identity()
+                               : Eigen::Quaternion<ScalarT>(Eigen::AngleAxis<ScalarT>(angle1, prv1 / angle1));
+    const Eigen::Quaternion<ScalarT> q2 =
+        (angle2 == ScalarT(0)) ? Eigen::Quaternion<ScalarT>::Identity()
+                               : Eigen::Quaternion<ScalarT>(Eigen::AngleAxis<ScalarT>(angle2, prv2 / angle2));
+    const Eigen::AngleAxis<ScalarT> result(q1 * q2);
+    return result.angle() * result.axis();
 }
 
 /**

@@ -165,6 +165,17 @@ std::string MakeNameWithType(AdditiveTestCase<T> const& testCase) {
     return name + "_" + GetTypeName<T>();
 }
 
+// Switches a PRV with an angle above pi to the short rotation of the same attitude, angle - 2 pi about the same axis.
+// The C addPRV keeps the long rotation and addPrv returns the short one.
+template <typename T>
+void toShortRotation(T* prv) {
+    Eigen::Map<Eigen::Vector3<T>> vector(prv);
+    T const angle = vector.stableNorm();
+    if (angle > std::numbers::pi_v<T>) {
+        vector *= (angle - T(2) * std::numbers::pi_v<T>) / angle;
+    }
+}
+
 std::string AdditiveTestNameFloat(::testing::TestParamInfo<AdditiveTestCase<float>> const& info) {
     return MakeNameWithType<float>(info.param);
 }
@@ -221,7 +232,10 @@ INSTANTIATE_TEST_SUITE_P(
                                 [](Eigen::Vector3f const& a, Eigen::Vector3f const& b) { return addMrp<float>(a, b); },
                                 [](Eigen::Vector3f const& a) { return mrpToDcm<float>(a); }},
         AdditiveTestCase<float>{"addPrvs",
-                                addPRV_float,
+                                [](float* a, float* b, float* out) {
+                                    addPRV_float(a, b, out);
+                                    toShortRotation(out);
+                                },
                                 [](Eigen::Vector3f const& a, Eigen::Vector3f const& b) { return addPrv<float>(a, b); },
                                 [](Eigen::Vector3f const& a) { return prvToDcm<float>(a); }},
         AdditiveTestCase<float>{
@@ -254,7 +268,10 @@ INSTANTIATE_TEST_SUITE_P(
                           [](Eigen::Vector3d const& a) { return mrpToDcm<double>(a); }},
                       AdditiveTestCase<double>{
                           "addPrvs",
-                          addPRV,
+                          [](double* a, double* b, double* out) {
+                              addPRV(a, b, out);
+                              toShortRotation(out);
+                          },
                           [](Eigen::Vector3d const& a, Eigen::Vector3d const& b) { return addPrv<double>(a, b); },
                           [](Eigen::Vector3d const& a) { return prvToDcm<double>(a); }},
                       AdditiveTestCase<double>{"addEulerAngles",
@@ -1879,6 +1896,142 @@ TYPED_TEST(RepresentationTransformTest, addMrpShadowBranch) {
     EXPECT_TRUE(result.isApprox(expected, tolerance));
 }
 
+// ---------------------------------------------------------------------------
+// addPrv: computes the PRV of two successive rotations, first prv1, then prv2.
+// For example, prv_BN = addPrv(prv_PN, prv_BP).
+// ---------------------------------------------------------------------------
+
+// Verify the combined PRV against the legacy C implementation.
+TYPED_TEST(RepresentationTransformTest, addPrvMatchesCReference) {
+    using T = TypeParam;
+    using Vec3 = Eigen::Vector3<T>;
+
+    Vec3 prv1(this->dist(this->generator), this->dist(this->generator), this->dist(this->generator));
+
+    Vec3 prv2(this->dist(this->generator), this->dist(this->generator), this->dist(this->generator));
+
+    T cReferenceArray[3] = {};
+
+    if constexpr (std::is_same_v<T, float>) {
+        addPRV_float(prv1.data(), prv2.data(), cReferenceArray);
+    } else {
+        addPRV(prv1.data(), prv2.data(), cReferenceArray);
+    }
+
+    Vec3 cReference = Eigen::Map<Vec3>(cReferenceArray);
+
+    // Convert the legacy result to its shortest equivalent rotation.
+    T const angle = cReference.stableNorm();
+
+    if (angle > std::numbers::pi_v<T>) {
+        cReference *= (angle - T(2) * std::numbers::pi_v<T>) / angle;
+    }
+
+    Vec3 const result = addPrv(prv1, prv2);
+
+    T const tolerance = std::max(rotationParameterTolerance(cReference), TestFixture::accuracy);
+    T const relativeError = relativeErrorNorm(result, cReference);
+
+    EXPECT_LT(relativeError, tolerance);
+}
+
+// Verify that adding the inverse rotation gives the zero PRV:
+// addPrv(prv, -prv) = 0.
+TYPED_TEST(RepresentationTransformTest, addPrvInverseIsZero) {
+    using T = TypeParam;
+    using Vec3 = Eigen::Vector3<T>;
+
+    T const tolerance = T(10) * std::numeric_limits<T>::epsilon();
+
+    Vec3 const prv(T(0.1), T(-0.2), T(0.3));
+    Vec3 const inversePrv = -prv;
+
+    Vec3 const result = addPrv(prv, inversePrv);
+
+    EXPECT_TRUE(result.isZero(tolerance));
+}
+
+// Verify addition with the zero PRV for a principal rotation:
+// addPrv(prv, 0) = prv.
+// addPrv(0, prv) = prv.
+TYPED_TEST(RepresentationTransformTest, addPrvWithZero) {
+    using T = TypeParam;
+    using Vec3 = Eigen::Vector3<T>;
+
+    T const tolerance = T(10) * std::numeric_limits<T>::epsilon();
+
+    Vec3 const prv(T(0.1), T(-0.2), T(0.3));
+    Vec3 const zeroPrv = Vec3::Zero();
+
+    Vec3 const result = addPrv(prv, zeroPrv);
+    Vec3 const reverseResult = addPrv(zeroPrv, prv);
+
+    EXPECT_TRUE(result.isApprox(prv, tolerance));
+    EXPECT_TRUE(reverseResult.isApprox(prv, tolerance));
+}
+
+// For rotations about the same axis:
+// phi_total = phi1 + phi2 = 30 + 60 = 90 deg.
+// prv_total = phi_total * axis.
+TYPED_TEST(RepresentationTransformTest, addPrvSameAxis) {
+    using T = TypeParam;
+    using Vec3 = Eigen::Vector3<T>;
+
+    T const tolerance = T(10) * std::numeric_limits<T>::epsilon();
+    T const degToRad = std::numbers::pi_v<T> / T(180);
+
+    Vec3 const axis(T(0.48), T(0.36), T(-0.8));
+
+    Vec3 const prv1 = T(30) * degToRad * axis;
+    Vec3 const prv2 = T(60) * degToRad * axis;
+    Vec3 const expected = T(90) * degToRad * axis;
+
+    Vec3 const result = addPrv(prv1, prv2);
+
+    EXPECT_TRUE(result.isApprox(expected, tolerance));
+}
+
+// Verify the shortest total rotation:
+// 150 + 150 = 300 deg, equivalent to -60 deg.
+TYPED_TEST(RepresentationTransformTest, addPrvReturnsShortestRotation) {
+    using T = TypeParam;
+    using Vec3 = Eigen::Vector3<T>;
+
+    T const tolerance = T(10) * std::numeric_limits<T>::epsilon();
+    T const degToRad = std::numbers::pi_v<T> / T(180);
+
+    Vec3 const axis = Vec3::UnitX();
+
+    Vec3 const prv = T(150) * degToRad * axis;
+    Vec3 const expected = T(-60) * degToRad * axis;
+
+    Vec3 const result = addPrv(prv, prv);
+
+    EXPECT_TRUE(result.isApprox(expected, tolerance));
+}
+
+// Verify that nearly cancelling rotations preserve the small residual:
+// 1 - (1 - 1e-8) = 1e-8 rad.
+TEST(RigidBodyKinematics, addPrvSmallRotations) {
+    using Vec3 = Eigen::Vector3d;
+
+    double const tolerance = 10.0 * std::numeric_limits<double>::epsilon();
+
+    Vec3 const axis = Vec3::UnitX();
+
+    double const netAngle = 1e-8;
+
+    Vec3 const prv1 = axis;
+    Vec3 const prv2 = -(1.0 - netAngle) * axis;
+
+    Vec3 const expected = netAngle * axis;
+    Vec3 const result = addPrv(prv1, prv2);
+
+    double const absoluteError = (result - expected).norm();
+
+    EXPECT_LT(absoluteError, tolerance);
+}
+
 TYPED_TEST(RepresentationTransformTest, epToEulerAngles321) {
     using T = TypeParam;
     using Vec4 = Eigen::Matrix<T, 4, 1>;
@@ -2428,16 +2581,6 @@ TEST(ConditioningNearIdentity, SubPrvSmallRelativeRotation) {
     }
 }
 
-TEST(ConditioningNearIdentity, AddPrvNearCancellation) {
-    double const phi = 1.0;  // rotate forward phi, then back (phi - eps): net eps
-    for (double eps : {1e-2, 1e-4, 1e-6, 1e-8}) {
-        Eigen::Vector3d const a = phi * kCondAxis;
-        Eigen::Vector3d const b = -(phi - eps) * kCondAxis;
-        Eigen::Vector3d const expected = eps * kCondAxis;
-        EXPECT_LT(relativeErrorNorm(addPrv<double>(a, b), expected), kCondTol) << "eps=" << eps;
-    }
-}
-
 // ---------------------------------------------------------------------------
 // Domain robustness: degenerate inputs must stay finite (no acos-domain NaN, no 0/0).
 // ---------------------------------------------------------------------------
@@ -2451,14 +2594,6 @@ TEST(DomainRobustness, SubPrvIdenticalRotations) {
     // Relative rotation of identical PRVs is identity: must be a finite zero, not 0/0.
     Eigen::Vector3d const a(0.3, -0.4, 0.5);
     Eigen::Vector3d const result = subPrv<double>(a, a);
-    EXPECT_TRUE(result.allFinite());
-    EXPECT_LT(result.norm(), 1e-9);
-}
-
-TEST(DomainRobustness, AddPrvExactCancellation) {
-    // Rotate then undo: identity. Must be a finite zero.
-    Eigen::Vector3d const a(0.3, -0.4, 0.5);
-    Eigen::Vector3d const result = addPrv<double>(a, -a);
     EXPECT_TRUE(result.allFinite());
     EXPECT_LT(result.norm(), 1e-9);
 }
