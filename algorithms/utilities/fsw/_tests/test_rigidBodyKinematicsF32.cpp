@@ -28,7 +28,7 @@
  * @section reference_parity Reference parity
  * Each templated C++ routine is validated against its legacy C wrapper (via SWIG) by converting
  * the C arrays back into Eigen objects, comparing outputs, and checking secondary invariants such as
- * DCM orthogonality, B·Bᵀ scaling, and Euler-parameter holonomic constraints.
+ * DCM orthogonality and Euler-parameter holonomic constraints.
  *
  * @section relative_tolerance Relative tolerance strategy
  * Rather than loosening global tolerances, tests rely on `rotationParameterTolerance(param)` to
@@ -524,27 +524,93 @@ TYPED_TEST(BMatrixTypedTest, BmatEp) {
     EXPECT_LT(relativeError, tolerance);
 }
 
-TYPED_TEST(BMatrixTypedTest, BmatMrp) {
+// ---------------------------------------------------------------------------
+// bmatMrp: computes [B(sigma)] = (1 - |sigma|^2) I + 2 [sigma~] + 2 sigma sigma^T.
+// ---------------------------------------------------------------------------
+// Verify the B-matrix against the legacy C implementation.
+TYPED_TEST(BMatrixTypedTest, bmatMrpMatchesCReference) {
     auto mrp = this->randVec3();
     TypeParam expectedArray[3][3] = {};
+
     if constexpr (std::is_same_v<TypeParam, float>) {
         BmatMRP_float(mrp.data(), expectedArray);
     } else {
         BmatMRP(mrp.data(), expectedArray);
     }
-    auto expected = cArray33ToEigenMatrix33(expectedArray);
 
-    auto const bmat = bmatMrp(mrp);
+    auto const expected = cArray33ToEigenMatrix33(expectedArray);
+    auto const result = bmatMrp(mrp);
+
     TypeParam const tolerance = rotationParameterTolerance(mrp);
     TypeParam const eps = std::numeric_limits<TypeParam>::epsilon();
-    Eigen::Matrix<TypeParam, 3, 3> const product = bmat.transpose() * bmat;
-    Eigen::Matrix<TypeParam, 3, 3> const theoretical =
-        (1 + mrp.dot(mrp)) * (1 + mrp.dot(mrp)) * Eigen::Matrix<TypeParam, 3, 3>::Identity();
-    TypeParam const productError = (product - theoretical).norm() / (theoretical.norm() + eps);
-    EXPECT_LT(productError, tolerance);
 
-    TypeParam const relativeError = (bmat - expected).norm() / (expected.norm() + eps);
+    TypeParam const relativeError = (result - expected).norm() / (expected.norm() + eps);
+
     EXPECT_LT(relativeError, tolerance);
+}
+
+// At the zero MRP set, [B] is the identity.
+TYPED_TEST(BMatrixTypedTest, bmatMrpAtZeroIsIdentity) {
+    using T = TypeParam;
+    using Vec3 = Eigen::Vector3<T>;
+    using Mat3 = Eigen::Matrix3<T>;
+
+    Vec3 const zeroMrp = Vec3::Zero();
+    EXPECT_EQ(bmatMrp(zeroMrp), Mat3::Identity());
+}
+
+// Verify that multiplying B(sigma) by sigma preserves its direction
+// and scales its magnitude by (1 + |sigma|^2).
+TYPED_TEST(BMatrixTypedTest, bmatMrpTimesMrp) {
+    using T = TypeParam;
+    using Vec3 = Eigen::Vector3<T>;
+
+    Vec3 const mrp(T(0.1), T(-0.2), T(0.3));
+    Vec3 const expected = (T(1) + mrp.squaredNorm()) * mrp;  // (1 + |sigma|^2) * sigma
+
+    Vec3 const result = bmatMrp(mrp) * mrp;  // B(sigma) * sigma
+
+    EXPECT_TRUE(result.isApprox(expected, T(10) * std::numeric_limits<T>::epsilon()));
+}
+
+// Verify the positive sign of the B-matrix cross-product term,
+// consistent with the right-hand rule X cross Y = Z.
+TYPED_TEST(BMatrixTypedTest, bmatMrpCrossTermSign) {
+    using T = TypeParam;
+    using Vec3 = Eigen::Vector3<T>;
+
+    Vec3 const mrp(T(0.5), T(0), T(0));
+    Vec3 const unitY = Vec3::UnitY();
+
+    // For sigma = (0.5, 0, 0), multiplying B(sigma) by (0, 1, 0)
+    // selects its second column, which must be (0, 0.75, 1).
+    Vec3 const expected(T(0), T(0.75), T(1));
+    Vec3 const result = bmatMrp(mrp) * unitY;
+
+    T const tolerance = T(10) * std::numeric_limits<T>::epsilon();
+
+    EXPECT_TRUE(result.isApprox(expected, tolerance));
+}
+
+// Verify the scaled orthogonality property of the B-matrix:
+// B * B^T = (1 + |sigma|^2)^2 I.
+TYPED_TEST(BMatrixTypedTest, bmatMrpScaledOrthogonal) {
+    using T = TypeParam;
+    using Vec3 = Eigen::Vector3<T>;
+    using Mat3 = Eigen::Matrix3<T>;
+
+    Vec3 const mrp(T(0.1), T(-0.2), T(0.3));
+    Mat3 const bmat = bmatMrp(mrp);
+
+    // Calculate the theoretical scaling factor: (1 + |sigma|^2)^2.
+    T const scale = (T(1) + mrp.squaredNorm()) * (T(1) + mrp.squaredNorm());
+
+    Mat3 const expected = scale * Mat3::Identity();  // (1 + |sigma|^2)^2 I
+    Mat3 const result = bmat * bmat.transpose();     // B * B^T
+
+    T const tolerance = T(10) * std::numeric_limits<T>::epsilon();
+
+    EXPECT_TRUE(result.isApprox(expected, tolerance));
 }
 
 TYPED_TEST(BMatrixTypedTest, BdotMrp) {

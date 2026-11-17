@@ -791,4 +791,40 @@ FUZZ_TEST(RigidBodyKinematicsFuzz, dcmToPrvPropertiesFloat)
 FUZZ_TEST(RigidBodyKinematicsFuzz, dcmToPrvPropertiesDouble)
     .WithDomains(xmera::fuzz::Vector3dInRange(-1.0, 1.0),          // Random X, Y, Z axis components.
                  fuzztest::InRange(0.0, 2.0 * std::numbers::pi));  // Rotation angles from 0 to 360 deg.
+
+// ---------------------------------------------------------------------------
+// bmatMrp: computes [B(sigma)] = (1 - |sigma|^2) I + 2 [sigma~] + 2 sigma sigma^T.
+// ---------------------------------------------------------------------------
+template <typename T>
+void bmatMrpProperties(const Eigen::Vector3<T>& mrp) {
+    using Vec3 = Eigen::Vector3<T>;
+    using Mat3 = Eigen::Matrix3<T>;
+
+    Mat3 const bmat = bmatMrp(mrp);
+    T const tol = T(10) * std::numeric_limits<T>::epsilon();
+
+    // The matrix must contain only finite values.
+    ASSERT_TRUE(bmat.allFinite());
+
+    // Build the expected matrix independently: the columns of [sigma~] are sigma x (unit axis).
+    Mat3 mrpTilde;
+    mrpTilde << mrp.cross(Vec3::UnitX()), mrp.cross(Vec3::UnitY()), mrp.cross(Vec3::UnitZ());
+    T const mrpSquaredNorm = mrp.squaredNorm();
+    Mat3 const expected = (T(1) - mrpSquaredNorm) * Mat3::Identity() + T(2) * mrpTilde + T(2) * mrp * mrp.transpose();
+    EXPECT_TRUE(bmat.isApprox(expected, tol));
+
+    // [B] [B]^T = (1 + |sigma|^2)^2 I.
+    T const scale = (T(1) + mrpSquaredNorm) * (T(1) + mrpSquaredNorm);
+    EXPECT_TRUE((bmat * bmat.transpose()).isApprox(scale * Mat3::Identity(), tol));
+}
+
+void bmatMrpPropertiesFloat(const Eigen::Vector3f& mrp) { bmatMrpProperties(mrp); }
+
+void bmatMrpPropertiesDouble(const Eigen::Vector3d& mrp) { bmatMrpProperties(mrp); }
+
+FUZZ_TEST(RigidBodyKinematicsFuzz, bmatMrpPropertiesFloat)
+    .WithDomains(xmera::fuzz::Vector3fInRange(-2.0F, 2.0F));  // Random MRP components.
+
+FUZZ_TEST(RigidBodyKinematicsFuzz, bmatMrpPropertiesDouble)
+    .WithDomains(xmera::fuzz::Vector3dInRange(-2.0, 2.0));  // Random MRP components.
 }  // namespace
