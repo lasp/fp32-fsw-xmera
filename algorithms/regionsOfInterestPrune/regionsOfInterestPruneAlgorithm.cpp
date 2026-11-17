@@ -54,25 +54,25 @@ RoiCandidates RegionsOfInterestPruneAlgorithm::update(const uint16_t* rowSums,
     if (!isBinGridUsable(binGrid, numRows, numCols)) {
         return RoiCandidates{};
     }
-    RoiCandidates litCandidates = filterByLitTiles(candidates, binGrid);
+    RoiCandidates rankedCandidates = filterByLitTiles(candidates, binGrid);
 
     // Step 4: scale each box's intensity by area^(alpha - 1), unless alpha < 0 bypasses the cost function.
     const float alpha = this->cfg.getAlphaAreaPruneScaling();
     const bool bypassCost = isCostFunctionBypassed(alpha);
     if (!bypassCost) {
-        scaleIntensityByArea(litCandidates, alpha);
+        scaleIntensityByArea(rankedCandidates, alpha);
     }
 
     // Step 5: sort by scaledIntensity descending, ties by distance to the reference point; in bypass by distance,
     // ties kept in formation order.
-    rankCandidates(litCandidates, referenceRow, referenceCol, bypassCost);
+    rankCandidates(rankedCandidates, referenceRow, referenceCol, bypassCost);
 
     // Step 6: keep only the top ROI_CANDIDATES_OUT_MAX ranked candidates; clear the slots that are cut.
-    for (uint32_t i = ROI_CANDIDATES_OUT_MAX; i < litCandidates.numCandidates; ++i) {
-        litCandidates.candidates[i] = RoiCandidateEntry{};
+    for (uint32_t i = ROI_CANDIDATES_OUT_MAX; i < rankedCandidates.numCandidates; ++i) {
+        rankedCandidates.candidates[i] = RoiCandidateEntry{};
     }
-    litCandidates.numCandidates = std::min(litCandidates.numCandidates, ROI_CANDIDATES_OUT_MAX);
-    return litCandidates;
+    rankedCandidates.numCandidates = std::min(rankedCandidates.numCandidates, ROI_CANDIDATES_OUT_MAX);
+    return rankedCandidates;
 }
 // NOLINTEND(bugprone-easily-swappable-parameters)
 
@@ -161,15 +161,16 @@ RegionsOfInterestPruneAlgorithm::ClosestSpans<Capacity> RegionsOfInterestPruneAl
 RoiCandidates RegionsOfInterestPruneAlgorithm::buildCandidates(const RowClosestSpans& rowSpans,
                                                                const ColClosestSpans& colSpans) {
     RoiCandidates candidates;
-    for (uint32_t a = 0; a < rowSpans.count; ++a) {
-        const SpanEntry& r = rowSpans.data[a];
-        for (uint32_t b = 0; b < colSpans.count; ++b) {
-            const SpanEntry& c = colSpans.data[b];
-            candidates.candidates[candidates.numCandidates++] = {.row = r.start,
-                                                                 .col = c.start,
-                                                                 .height = r.length,
-                                                                 .width = c.length,
-                                                                 .intensity = std::min(r.intensity, c.intensity)};
+    for (uint32_t rowIdx = 0; rowIdx < rowSpans.count; ++rowIdx) {
+        const SpanEntry& rowSpan = rowSpans.data[rowIdx];
+        for (uint32_t colIdx = 0; colIdx < colSpans.count; ++colIdx) {
+            const SpanEntry& colSpan = colSpans.data[colIdx];
+            candidates.candidates[candidates.numCandidates++] = {
+                .row = rowSpan.start,
+                .col = colSpan.start,
+                .height = rowSpan.length,
+                .width = colSpan.length,
+                .intensity = std::min(rowSpan.intensity, colSpan.intensity)};
         }
     }
     return candidates;
