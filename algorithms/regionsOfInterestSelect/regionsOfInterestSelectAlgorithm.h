@@ -12,6 +12,8 @@
 
 #include <Eigen/Core>
 
+#include "utilities/fsw/freestandingInvalidArgument.h"
+
 /**
  * @brief Structure representing a detected region of interest in an image
  */

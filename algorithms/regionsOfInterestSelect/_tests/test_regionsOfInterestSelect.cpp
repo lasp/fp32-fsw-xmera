@@ -141,7 +141,7 @@ TEST_F(RegionsOfInterestSelectAlgorithmTest, ComputeWindowExtendsLeftThrows) {
     algorithm.setWindowSize(200, 300);
     algorithm.setImageSize(1'000, 1'000);
 
-    EXPECT_THROW(algorithm.reset(), std::invalid_argument);
+    EXPECT_THROW(algorithm.reset(), fsw::invalid_argument);
 }
 
 TEST_F(RegionsOfInterestSelectAlgorithmTest, ComputeWindowExtendsTopThrows) {
@@ -151,7 +151,7 @@ TEST_F(RegionsOfInterestSelectAlgorithmTest, ComputeWindowExtendsTopThrows) {
     algorithm.setWindowSize(400, 200);
     algorithm.setImageSize(1'000, 1'000);
 
-    EXPECT_THROW(algorithm.reset(), std::invalid_argument);
+    EXPECT_THROW(algorithm.reset(), fsw::invalid_argument);
 }
 
 TEST_F(RegionsOfInterestSelectAlgorithmTest, ComputeWindowExtendsRightThrows) {
@@ -161,7 +161,7 @@ TEST_F(RegionsOfInterestSelectAlgorithmTest, ComputeWindowExtendsRightThrows) {
     algorithm.setWindowSize(400, 300);
     algorithm.setImageSize(1'000, 1'000);
 
-    EXPECT_THROW(algorithm.reset(), std::invalid_argument);
+    EXPECT_THROW(algorithm.reset(), fsw::invalid_argument);
 }
 
 TEST_F(RegionsOfInterestSelectAlgorithmTest, ComputeWindowExtendsBottomThrows) {
@@ -171,7 +171,7 @@ TEST_F(RegionsOfInterestSelectAlgorithmTest, ComputeWindowExtendsBottomThrows) {
     algorithm.setWindowSize(400, 300);
     algorithm.setImageSize(1'000, 800);
 
-    EXPECT_THROW(algorithm.reset(), std::invalid_argument);
+    EXPECT_THROW(algorithm.reset(), fsw::invalid_argument);
 }
 
 // ============================================================================

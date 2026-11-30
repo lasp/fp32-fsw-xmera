@@ -108,10 +108,10 @@ bool RegionsOfInterestSelectAlgorithm::regionInWindow(const RegionOfInterest& re
  * The method validates that the computed window stays within image boundaries
  * and throws exceptions if the window extends outside.
  *
- * @throws std::invalid_argument If window extends beyond left edge
- * @throws std::invalid_argument If window extends beyond top edge
- * @throws std::invalid_argument If window extends beyond right edge
- * @throws std::invalid_argument If window extends beyond bottom edge
+ * @throws fsw::invalid_argument If window extends beyond left edge
+ * @throws fsw::invalid_argument If window extends beyond top edge
+ * @throws fsw::invalid_argument If window extends beyond right edge
+ * @throws fsw::invalid_argument If window extends beyond bottom edge
  */
 void RegionsOfInterestSelectAlgorithm::computeWindow() {
     // If no window is defined, use entire image
@@ -129,16 +129,16 @@ void RegionsOfInterestSelectAlgorithm::computeWindow() {
 
     // Validate window boundaries
     if (windowPointTopLeft.x() < 0) {
-        throw std::invalid_argument("Window went outside of the image to the left");
+        FSW_THROW_INVALID_ARGUMENT("Window went outside of the image to the left");
     }
     if (windowPointTopLeft.y() < 0) {
-        throw std::invalid_argument("Window went outside of the image to the top");
+        FSW_THROW_INVALID_ARGUMENT("Window went outside of the image to the top");
     }
     if (windowPointBottomRight.x() > this->imageSize.x()) {
-        throw std::invalid_argument("Window went outside of the image to the right");
+        FSW_THROW_INVALID_ARGUMENT("Window went outside of the image to the right");
     }
     if (windowPointBottomRight.y() > this->imageSize.y()) {
-        throw std::invalid_argument("Window went outside of the image to the bottom");
+        FSW_THROW_INVALID_ARGUMENT("Window went outside of the image to the bottom");
     }
 }
 
