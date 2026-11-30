@@ -1,4 +1,5 @@
 #include "../regionsOfInterestSelectAlgorithm.h"
+#include "regionsOfInterestSelectTestHelpers.hpp"
 
 #include <gtest/gtest.h>
 
@@ -585,4 +586,95 @@ TEST(RegionsOfInterestSelectTest, WindowedDetectionFiltersSurroundings) {
 
     EXPECT_NO_THROW(
         testRegionIdentification(regions, Eigen::Vector2i(512, 384), 150, Eigen::Vector2i(512, 384), 400, 300));
+}
+
+// ============================================================================
+// REGRESSION TESTS AGAINST THE REFERENCE IMPLEMENTATION
+// ============================================================================
+
+namespace {
+// Full-image window on the default image
+RefRegionsOfInterestSelectParams fullImageParams(int32_t maxSeparation, int32_t minDetection = DEFAULT_MIN_DETECTION) {
+    return {maxSeparation,
+            minDetection,
+            Eigen::Vector2i::Constant(DEFAULT_IMAGE_SIZE),
+            Eigen::Vector2i::Zero(),
+            Eigen::Vector2i::Zero()};
+}
+}  // namespace
+
+TEST(RegionsOfInterestSelectRegressionTest, SetupTest) { testRegionsOfInterestSelectSetup(); }
+
+TEST(RegionsOfInterestSelectRegressionTest, NoRegionsReturnsEmpty) {
+    testRegionsOfInterestSelect({}, fullImageParams(100));
+}
+
+TEST(RegionsOfInterestSelectRegressionTest, SingleRegionKeepsOwnFields) {
+    // Time tag and region center pass through; only the region size is replaced
+    testRegionsOfInterestSelect({makeRegion(250, 512, 384, 3.5)}, fullImageParams(100));
+}
+
+TEST(RegionsOfInterestSelectRegressionTest, FarApartRegionsSelectLargest) {
+    if (MAX_NUMBER_REGIONS < 3) {
+        GTEST_SKIP() << "MAX_NUMBER_REGIONS is less than the 3 regions this test uses";
+    }
+    testRegionsOfInterestSelect({makeRegion(150, 300, 300), makeRegion(250, 512, 384), makeRegion(120, 700, 500)},
+                                fullImageParams(100));
+}
+
+TEST(RegionsOfInterestSelectRegressionTest, CloseRegionsMerge) {
+    if (MAX_NUMBER_REGIONS < 2) {
+        GTEST_SKIP() << "MAX_NUMBER_REGIONS is less than the 2 regions this test uses";
+    }
+    testRegionsOfInterestSelect({makeRegion(100, 500, 400), makeRegion(80, 510, 405)}, fullImageParams(50));
+}
+
+TEST(RegionsOfInterestSelectRegressionTest, MergeIncludesValidRegionOutsideSeparation) {
+    if (MAX_NUMBER_REGIONS < 3) {
+        GTEST_SKIP() << "MAX_NUMBER_REGIONS is less than the 3 regions this test uses";
+    }
+    // Two regions are close, so the merge uses every valid region, including the far one
+    testRegionsOfInterestSelect({makeRegion(100, 500, 400), makeRegion(80, 510, 405), makeRegion(50, 800, 600)},
+                                fullImageParams(200));
+}
+
+TEST(RegionsOfInterestSelectRegressionTest, BelowThresholdRegionsIgnored) {
+    if (MAX_NUMBER_REGIONS < 3) {
+        GTEST_SKIP() << "MAX_NUMBER_REGIONS is less than the 3 regions this test uses";
+    }
+    testRegionsOfInterestSelect({makeRegion(5, 500, 400), makeRegion(9, 510, 405), makeRegion(20, 520, 415)},
+                                fullImageParams(1'000, 10));
+}
+
+TEST(RegionsOfInterestSelectRegressionTest, AllBelowThresholdReturnsEmpty) {
+    if (MAX_NUMBER_REGIONS < 2) {
+        GTEST_SKIP() << "MAX_NUMBER_REGIONS is less than the 2 regions this test uses";
+    }
+    testRegionsOfInterestSelect({makeRegion(10, 500, 400), makeRegion(3, 510, 405)}, fullImageParams(1'000, 10));
+}
+
+TEST(RegionsOfInterestSelectRegressionTest, WindowExcludesOutsideAndBoundaryRegions) {
+    if (MAX_NUMBER_REGIONS < 3) {
+        GTEST_SKIP() << "MAX_NUMBER_REGIONS is less than the 3 regions this test uses";
+    }
+    // Window spans (312, 234) to (712, 534); bounds are exclusive
+    const RefRegionsOfInterestSelectParams params{500,
+                                                  DEFAULT_MIN_DETECTION,
+                                                  Eigen::Vector2i(1'024, 1'024),
+                                                  Eigen::Vector2i(512, 384),
+                                                  Eigen::Vector2i(400, 300)};
+    testRegionsOfInterestSelect({makeRegion(100, 500, 380), makeRegion(300, 100, 100), makeRegion(200, 712, 400)},
+                                params);
+}
+
+TEST(RegionsOfInterestSelectRegressionTest, EmptySlotsNearOriginDoNotForceMerge) {
+    if (MAX_NUMBER_REGIONS < 3) {
+        GTEST_SKIP() << "MAX_NUMBER_REGIONS is less than the 3 regions this test uses";
+    }
+    // Barycenter lands within maxSeparation of (0, 0), where the empty third slot sits
+    testRegionsOfInterestSelect({makeRegion(200, 20, 20, 7.0), makeRegion(10, 1'000, 1'000)}, fullImageParams(100));
+}
+
+TEST(RegionsOfInterestSelectRegressionTest, SingleRegionNearOriginKeepsOwnFields) {
+    testRegionsOfInterestSelect({makeRegion(200, 30, 30, 7.0)}, fullImageParams(100));
 }
