@@ -183,12 +183,13 @@ RegionOfInterest RegionsOfInterestSelectAlgorithm::identifyRoi(
         }
         cobBarycenter /= totalPixels;
 
-        // Count regions close to barycenter (squared distances, exact in int64)
+        // Count valid regions close to barycenter (squared distances, exact in int64); empty slots don't count
         const int32_t maxSeparation = this->cfg.getMaxRoiSeparation();
         const int64_t maxSeparationSq = static_cast<int64_t>(maxSeparation) * maxSeparation;
         auto numberOfRegionsCloseToBarycenter = 0;
         for (auto const& region : nonZeroRegions) {
             if (const Eigen::Vector2i distanceToBarycenter = region.centerOfBrightness - cobBarycenter;
+                region.numberOfPixels > threshold &&
                 distanceToBarycenter.cast<int64_t>().squaredNorm() < maxSeparationSq) {
                 ++numberOfRegionsCloseToBarycenter;
             }
