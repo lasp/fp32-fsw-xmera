@@ -213,17 +213,3 @@ RegionOfInterest RegionsOfInterestSelectAlgorithm::identifyRoi(
 
     return keyRegion;
 }
-
-/**
- * @brief Sets the camera ID for this algorithm instance
- *
- * @param id Camera identifier
- */
-void RegionsOfInterestSelectAlgorithm::setCameraId(const int32_t id) { this->cameraId = id; }
-
-/**
- * @brief Gets the current camera ID
- *
- * @return int32_t Camera identifier
- */
-int32_t RegionsOfInterestSelectAlgorithm::getCameraId() const { return this->cameraId; }

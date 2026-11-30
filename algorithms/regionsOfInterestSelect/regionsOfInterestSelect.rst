@@ -274,12 +274,6 @@ Advanced Configuration
 
 The following additional configuration parameters are available for specialized applications:
 
-**Camera Identifier Assignment:**
-
-For multi-camera systems, assign a unique camera identifier to facilitate downstream correlation::
-
-    roiModule.setCameraId(1)
-
 **Minimum Detection Threshold:**
 
 Configure the minimum pixel count threshold for valid region detection. Regions below this threshold are

@@ -129,9 +129,6 @@ class RegionsOfInterestSelectAlgorithm final {
 
     RegionOfInterest update(std::array<RegionOfInterest, MAX_NUMBER_REGIONS> const& regions) const;
 
-    void setCameraId(int32_t id);
-    int32_t getCameraId() const;
-
    private:
     void computeWindow();
     bool regionInWindow(RegionOfInterest const& region) const;
@@ -142,8 +139,6 @@ class RegionsOfInterestSelectAlgorithm final {
         std::array<RegionOfInterest, MAX_NUMBER_REGIONS> const& regions);
 
     RegionsOfInterestSelectConfig cfg;                                 //!< Validated configuration
-    RegionOfInterest regionOfInterest{};                               //!< [-] Final region of interest (unused)
-    int32_t cameraId{};                                                //!< [-] Id of the camera imaging
     Eigen::Vector2i windowPointTopLeft = Eigen::Vector2i::Zero();      //!< [px] top left point of window
     Eigen::Vector2i windowPointBottomRight = Eigen::Vector2i::Zero();  //!< [px] bottom right point of window
 };

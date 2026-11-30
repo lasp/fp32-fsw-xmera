@@ -79,12 +79,6 @@ TEST(RegionsOfInterestSelectConfigTest, StoresMaxRoiSeparation) {
     EXPECT_EQ(testSeparation, makeConfig(testSeparation).getMaxRoiSeparation());
 }
 
-TEST_F(RegionsOfInterestSelectAlgorithmTest, SetAndGetCameraId) {
-    constexpr int32_t testId = 42;
-    algorithm.setCameraId(testId);
-    EXPECT_EQ(testId, algorithm.getCameraId());
-}
-
 TEST(RegionsOfInterestSelectConfigTest, StoresMinimumDetectionSize) {
     constexpr int32_t testMinSize = 10;
     EXPECT_EQ(testMinSize, makeConfig(DEFAULT_MAX_SEPARATION, testMinSize).getMinimumDetectionSize());
