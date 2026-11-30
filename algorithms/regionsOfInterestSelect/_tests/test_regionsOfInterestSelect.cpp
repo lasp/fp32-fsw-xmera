@@ -695,6 +695,18 @@ TEST(RegionsOfInterestSelectEdgeCaseTest, SeparationBoundaryIsExclusive) {
     EXPECT_EQ(Eigen::Vector2i(500, 500), pastBoundary.centerOfBrightness);
 }
 
+TEST(RegionsOfInterestSelectEdgeCaseTest, TiedLargestRegionsPreferEarlierSlot) {
+    if (MAX_NUMBER_REGIONS < 2) {
+        GTEST_SKIP() << "MAX_NUMBER_REGIONS is less than the 2 regions this test uses";
+    }
+    // Far apart, so no merge: the tied 200 px regions resolve by input slot
+    const RegionsOfInterestSelectAlgorithm algorithm{makeConfig(100)};
+    const RegionOfInterest a = makeRegion(200, 100, 100, 1.0);
+    const RegionOfInterest b = makeRegion(200, 800, 600, 2.0);
+    EXPECT_EQ(Eigen::Vector2i(100, 100), algorithm.update({a, b}).centerOfBrightness);
+    EXPECT_EQ(Eigen::Vector2i(800, 600), algorithm.update({b, a}).centerOfBrightness);
+}
+
 TEST(RegionsOfInterestSelectEdgeCaseTest, CoincidentRegionsMerge) {
     if (MAX_NUMBER_REGIONS < 2) {
         GTEST_SKIP() << "MAX_NUMBER_REGIONS is less than the 2 regions this test uses";

@@ -80,19 +80,31 @@ std::array<RegionOfInterest, MAX_NUMBER_REGIONS> RegionsOfInterestSelectAlgorith
 /**
  * @brief Orders regions by pixel count in descending order
  *
- * Uses std::ranges::sort with a lambda comparator to arrange regions from largest
- * to smallest based on numberOfPixels. Regions with equal pixel counts are in
- * unspecified order.
+ * Arranges regions from largest to smallest based on numberOfPixels. Regions with equal
+ * pixel counts keep their input order, so the result is deterministic. Sorting slot
+ * indices with a strict total order gives a stable result without the buffer
+ * allocation std::stable_sort may make.
  *
  * @param regions Input array of regions
  * @return std::array<RegionOfInterest, MAX_NUMBER_REGIONS> Sorted array with largest regions first
  */
 std::array<RegionOfInterest, MAX_NUMBER_REGIONS> RegionsOfInterestSelectAlgorithm::orderRegions(
     const std::array<RegionOfInterest, MAX_NUMBER_REGIONS>& regions) {
-    std::array<RegionOfInterest, MAX_NUMBER_REGIONS> sorted = regions;
-    std::ranges::sort(sorted.begin(), sorted.end(), [](const RegionOfInterest& a, const RegionOfInterest& b) {
-        return a.numberOfPixels > b.numberOfPixels;
+    std::array<size_t, MAX_NUMBER_REGIONS> order{};
+    for (size_t index = 0; index < order.size(); ++index) {
+        order.at(index) = index;
+    }
+    // Larger pixel count first; on a tie, the earlier slot first
+    std::ranges::sort(order, [&regions](const size_t a, const size_t b) {
+        const int pixelsA = regions.at(a).numberOfPixels;
+        const int pixelsB = regions.at(b).numberOfPixels;
+        return pixelsA != pixelsB ? pixelsA > pixelsB : a < b;
     });
+
+    std::array<RegionOfInterest, MAX_NUMBER_REGIONS> sorted{};
+    for (size_t index = 0; index < order.size(); ++index) {
+        sorted.at(index) = regions.at(order.at(index));
+    }
     return sorted;
 }
 
