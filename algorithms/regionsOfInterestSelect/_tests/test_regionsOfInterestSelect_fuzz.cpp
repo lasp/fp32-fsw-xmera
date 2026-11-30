@@ -1,260 +1,208 @@
-#include "../regionsOfInterestSelectAlgorithm.h"
-#include "gtest/gtest.h"
+#include "regionsOfInterestSelectTestHelpers.hpp"
 
 #include <fuzztest/fuzztest.h>
 
 #include <array>
-#include <cmath>
+#include <cstdint>
 
-// Fuzz-specific tolerances
-constexpr int32_t FUZZ_MAX_IMAGE_SIZE = 4'096;
+// ---------------------------------------------------------------------------
+// Scenario builder
+// ---------------------------------------------------------------------------
+//
+// The window is derived from fractions of the image in 1/FUZZ_FRACTION_SCALE steps, so every fuzzed
+// config is valid by construction: width = image * widthFraction / FUZZ_FRACTION_SCALE, and the center
+// is placed so the window stays inside the image. The scale equals the largest image size, so every
+// window size and position is reachable at 1 px resolution. A zero width or height selects the
+// full-image window.
+
 constexpr int32_t FUZZ_MIN_IMAGE_SIZE = 64;
-constexpr int32_t FUZZ_MAX_PIXELS = 10'000;
-constexpr int32_t FUZZ_DEFAULT_IMAGE_SIZE = 1'024;
+constexpr int32_t FUZZ_MAX_IMAGE_SIZE = 4'096;
+constexpr int32_t FUZZ_MAX_SEPARATION = 4'755;  // Float region size matches double below 4756
+constexpr int32_t FUZZ_MAX_MIN_DETECTION = 100;
+constexpr int32_t FUZZ_FRACTION_SCALE = FUZZ_MAX_IMAGE_SIZE;  // Window fractions are in 1/4096 steps
 
-/*! @brief Builds an algorithm with a full-image window on the default image size */
-RegionsOfInterestSelectAlgorithm makeAlgorithm(
-    int32_t maxSeparation,
-    int32_t minDetectionSize = RegionsOfInterestSelectConfig::kDefaultMinDetectionPixels) {
-    return RegionsOfInterestSelectAlgorithm{
-        RegionsOfInterestSelectConfig::create(maxSeparation,
-                                              minDetectionSize,
-                                              Eigen::Vector2i::Constant(FUZZ_DEFAULT_IMAGE_SIZE),
-                                              Eigen::Vector2i::Zero(),
-                                              Eigen::Vector2i::Zero())};
+struct FuzzScenario {
+    std::array<RegionOfInterest, MAX_NUMBER_REGIONS> regions{};
+    RefRegionsOfInterestSelectParams params{};
+};
+
+inline int32_t windowCenterFor(int32_t imageSize, int32_t windowSize, int32_t centerFraction) {
+    const int32_t half = windowSize / 2;
+    return half +
+           static_cast<int32_t>(static_cast<int64_t>(imageSize - 2 * half) * centerFraction / FUZZ_FRACTION_SCALE);
 }
 
-/*! @brief Main fuzz test for RegionsOfInterestSelectAlgorithm
- *
- *  Tests the algorithm across a wide range of region configurations.
- *  Ensures the algorithm doesn't crash and produces reasonable results.
- */
-void fuzzRegionIdentification(int32_t numRegions,
-                              int32_t maxSeparation,
-                              int32_t minDetectionSize,
-                              int32_t region1_x,
-                              int32_t region1_y,
-                              int32_t region1_pixels,
-                              int32_t region2_x,
-                              int32_t region2_y,
-                              int32_t region2_pixels) {
-    std::array<RegionOfInterest, MAX_NUMBER_REGIONS> regions{};
-
-    // Set up first region if numRegions >= 1
-    if (numRegions >= 1) {
-        regions[0].numberOfPixels = region1_pixels;
-        regions[0].centerOfBrightness << region1_x, region1_y;
-        regions[0].regionCenter << region1_x, region1_y;
-        regions[0].regionSize << 10, 10;
-    }
-
-    // Set up second region if numRegions >= 2
-    if (numRegions >= 2 && MAX_NUMBER_REGIONS >= 2) {
-        regions[1].numberOfPixels = region2_pixels;
-        regions[1].centerOfBrightness << region2_x, region2_y;
-        regions[1].regionCenter << region2_x, region2_y;
-        regions[1].regionSize << 10, 10;
-    }
-
-    RegionsOfInterestSelectAlgorithm const algorithm = makeAlgorithm(maxSeparation, minDetectionSize);
-
-    // Algorithm should not crash regardless of input
-    RegionOfInterest result = algorithm.update(regions);
-
-    // Result should have non-negative pixel count
-    EXPECT_GE(result.numberOfPixels, 0);
-
-    // If result has pixels, it should have valid region size
-    if (result.numberOfPixels > 0) {
-        EXPECT_GE(result.regionSize[0], 0);
-        EXPECT_GE(result.regionSize[1], 0);
-    };
-}
-
-FUZZ_TEST(RegionsOfInterestSelectFuzz, fuzzRegionIdentification)
-    .WithDomains(fuzztest::InRange(0, 5),                    // numRegions
-                 fuzztest::InRange(1, 2'000),                // maxSeparation
-                 fuzztest::InRange(0, 100),                  // minDetectionSize
-                 fuzztest::InRange(0, FUZZ_MAX_IMAGE_SIZE),  // region1_x
-                 fuzztest::InRange(0, FUZZ_MAX_IMAGE_SIZE),  // region1_y
-                 fuzztest::InRange(0, FUZZ_MAX_PIXELS),      // region1_pixels
-                 fuzztest::InRange(0, FUZZ_MAX_IMAGE_SIZE),  // region2_x
-                 fuzztest::InRange(0, FUZZ_MAX_IMAGE_SIZE),  // region2_y
-                 fuzztest::InRange(0, FUZZ_MAX_PIXELS));     // region2_pixels
-
-/*! @brief Fuzz test for windowing functionality
- *
- *  Tests the windowing feature with various window configurations.
- */
-void fuzzWindowingBehavior(int32_t window_center_x,
-                           int32_t window_center_y,
-                           int32_t window_width,
-                           int32_t window_height,
-                           int32_t region_x,
-                           int32_t region_y,
-                           int32_t region_pixels) {
-    // Set window parameters; the domains keep every defined window inside the image
-    const bool windowDefined = window_width > 0 && window_height > 0;
-    const Eigen::Vector2i windowCenter =
-        windowDefined ? Eigen::Vector2i(window_center_x, window_center_y) : Eigen::Vector2i::Zero();
-    const Eigen::Vector2i windowSize =
-        windowDefined ? Eigen::Vector2i(window_width, window_height) : Eigen::Vector2i::Zero();
-    RegionsOfInterestSelectAlgorithm const algorithm{
-        RegionsOfInterestSelectConfig::create(RegionsOfInterestSelectConfig::kDefaultMaxSeparationPx,
-                                              RegionsOfInterestSelectConfig::kDefaultMinDetectionPixels,
-                                              Eigen::Vector2i::Constant(FUZZ_MAX_IMAGE_SIZE),
-                                              windowCenter,
-                                              windowSize)};
-
-    std::array<RegionOfInterest, MAX_NUMBER_REGIONS> regions{};
-    regions[0].numberOfPixels = region_pixels;
-    regions[0].centerOfBrightness << region_x, region_y;
-    regions[0].regionCenter << region_x, region_y;
-
-    RegionOfInterest result = algorithm.update(regions);
-    EXPECT_GE(result.numberOfPixels, 0);
-
-    // Without a window, a region is kept iff it is strictly inside the image and above threshold
-    if (!windowDefined) {
-        const bool insideImage =
-            region_x > 0 && region_x < FUZZ_MAX_IMAGE_SIZE && region_y > 0 && region_y < FUZZ_MAX_IMAGE_SIZE;
-        const bool aboveThreshold = region_pixels > RegionsOfInterestSelectConfig::kDefaultMinDetectionPixels;
-        EXPECT_EQ(insideImage && aboveThreshold ? region_pixels : 0, result.numberOfPixels);
-    }
-}
-
-FUZZ_TEST(RegionsOfInterestSelectFuzz, fuzzWindowingBehavior)
-    .WithDomains(fuzztest::InRange(401, FUZZ_MAX_IMAGE_SIZE - 401),  // window_center_x
-                 fuzztest::InRange(301, FUZZ_MAX_IMAGE_SIZE - 301),  // window_center_y
-                 fuzztest::InRange(0, 800),                          // window_width
-                 fuzztest::InRange(0, 600),                          // window_height
-                 fuzztest::InRange(0, FUZZ_MAX_IMAGE_SIZE),          // region_x
-                 fuzztest::InRange(0, FUZZ_MAX_IMAGE_SIZE),          // region_y
-                 fuzztest::InRange(0, FUZZ_MAX_PIXELS));             // region_pixels
-
-/*! @brief Fuzz test for region merging logic
- *
- *  Tests scenarios where multiple regions might be merged based on proximity.
- */
-void fuzzRegionMerging(int32_t maxSeparation,
-                       int32_t region1_x,
-                       int32_t region1_y,
-                       int32_t region1_pixels,
-                       int32_t region2_x,
-                       int32_t region2_y,
-                       int32_t region2_pixels,
-                       int32_t region3_x,
-                       int32_t region3_y,
-                       int32_t region3_pixels) {
-    if constexpr (MAX_NUMBER_REGIONS < 3) {
-        return;
-    }
-    std::array<RegionOfInterest, MAX_NUMBER_REGIONS> regions{};
-
-    regions[0].numberOfPixels = region1_pixels;
-    regions[0].centerOfBrightness << region1_x, region1_y;
-    regions[0].regionCenter << region1_x, region1_y;
-    regions[0].regionSize << 10, 10;
-
-    regions[1].numberOfPixels = region2_pixels;
-    regions[1].centerOfBrightness << region2_x, region2_y;
-    regions[1].regionCenter << region2_x, region2_y;
-    regions[1].regionSize << 10, 10;
-
-    regions[2].numberOfPixels = region3_pixels;
-    regions[2].centerOfBrightness << region3_x, region3_y;
-    regions[2].regionCenter << region3_x, region3_y;
-    regions[2].regionSize << 10, 10;
-
-    RegionsOfInterestSelectAlgorithm const algorithm = makeAlgorithm(maxSeparation);
-
-    RegionOfInterest result = algorithm.update(regions);
-
-    // Verify result invariants
-    EXPECT_GE(result.numberOfPixels, 0);
-
-    // If regions were merged, total pixels should not exceed sum of all inputs
-    int32_t totalInputPixels = region1_pixels + region2_pixels + region3_pixels;
-    EXPECT_LE(result.numberOfPixels, totalInputPixels);
-
-    // Region size should be consistent with maxSeparation
-    if (result.numberOfPixels > 0) {
-        int32_t expectedSize = std::floor(maxSeparation / std::sqrt(2));
-        EXPECT_EQ(expectedSize, result.regionSize[0]);
-        EXPECT_EQ(expectedSize, result.regionSize[1]);
-    };
-}
-
-FUZZ_TEST(RegionsOfInterestSelectFuzz, fuzzRegionMerging)
-    .WithDomains(fuzztest::InRange(10, 1'000),  // maxSeparation
-                 fuzztest::InRange(0, 1'024),   // region1_x
-                 fuzztest::InRange(0, 768),     // region1_y
-                 fuzztest::InRange(0, 1'000),   // region1_pixels
-                 fuzztest::InRange(0, 1'024),   // region2_x
-                 fuzztest::InRange(0, 768),     // region2_y
-                 fuzztest::InRange(0, 1'000),   // region2_pixels
-                 fuzztest::InRange(0, 1'024),   // region3_x
-                 fuzztest::InRange(0, 768),     // region3_y
-                 fuzztest::InRange(0, 1'000));  // region3_pixels
-
-/*! @brief Fuzz test for edge cases with extreme values
- *
- *  Tests the algorithm's robustness with boundary conditions.
- */
-void fuzzEdgeCases(int32_t maxSeparation, int32_t minDetectionSize) {
-    if constexpr (MAX_NUMBER_REGIONS < 2) {
-        return;
-    }
-    // Test with extreme parameter values
-    RegionsOfInterestSelectAlgorithm const algorithm = makeAlgorithm(maxSeparation, minDetectionSize);
-
-    // Create regions at extreme positions
-    std::array<RegionOfInterest, MAX_NUMBER_REGIONS> regions{};
-
-    // Region at origin
-    regions[0].numberOfPixels = minDetectionSize + 10;
-    regions[0].centerOfBrightness << 0, 0;
-
-    // Region at max coordinates
-    regions[1].numberOfPixels = minDetectionSize + 20;
-    regions[1].centerOfBrightness << FUZZ_MAX_IMAGE_SIZE, FUZZ_MAX_IMAGE_SIZE;
-
-    RegionOfInterest result = algorithm.update(regions);
-    EXPECT_GE(result.numberOfPixels, 0);
-}
-
-FUZZ_TEST(RegionsOfInterestSelectFuzz, fuzzEdgeCases)
-    .WithDomains(fuzztest::OneOf(fuzztest::InRange(1, 10),        // Very small separation
-                                 fuzztest::InRange(100, 500),     // Normal separation
-                                 fuzztest::InRange(1'000, 5'000)  // Very large separation
-                                 ),
-                 fuzztest::OneOf(fuzztest::InRange(0, 5),    // Very small threshold
-                                 fuzztest::InRange(5, 50),   // Normal threshold
-                                 fuzztest::InRange(50, 500)  // Very large threshold
-                                 ));
-
-/*! @brief Fuzz test for full region array
- *
- *  Tests with the maximum number of regions to ensure no overflow issues.
- */
-void fuzzFullRegionArray(int32_t maxSeparation, int32_t basePixelCount, int32_t positionSpread) {
-    std::array<RegionOfInterest, MAX_NUMBER_REGIONS> regions{};
-
-    // Fill all region slots
+inline FuzzScenario makeScenario(int32_t maxSeparation,
+                                 int32_t minDetection,
+                                 int32_t imageWidth,
+                                 int32_t imageHeight,
+                                 int32_t widthFraction,
+                                 int32_t heightFraction,
+                                 int32_t centerXFraction,
+                                 int32_t centerYFraction,
+                                 const std::array<int32_t, MAX_NUMBER_REGIONS>& pixels,
+                                 const std::array<int32_t, MAX_NUMBER_REGIONS>& xs,
+                                 const std::array<int32_t, MAX_NUMBER_REGIONS>& ys) {
+    FuzzScenario scenario{};
+    const int32_t windowWidth =
+        static_cast<int32_t>(static_cast<int64_t>(imageWidth) * widthFraction / FUZZ_FRACTION_SCALE);
+    const int32_t windowHeight =
+        static_cast<int32_t>(static_cast<int64_t>(imageHeight) * heightFraction / FUZZ_FRACTION_SCALE);
+    scenario.params = {maxSeparation,
+                       minDetection,
+                       Eigen::Vector2i(imageWidth, imageHeight),
+                       Eigen::Vector2i(windowCenterFor(imageWidth, windowWidth, centerXFraction),
+                                       windowCenterFor(imageHeight, windowHeight, centerYFraction)),
+                       Eigen::Vector2i(windowWidth, windowHeight)};
     for (size_t i = 0; i < MAX_NUMBER_REGIONS; ++i) {
-        regions[i].numberOfPixels = basePixelCount + static_cast<int32_t>(i);
-        regions[i].centerOfBrightness << (i * 10) % positionSpread, (i * 15) % positionSpread;
-        regions[i].regionCenter = regions[i].centerOfBrightness;
-        regions[i].regionSize << 10, 10;
+        // Distinct time tags make a passed-through region identifiable in the output
+        scenario.regions.at(i) = makeRegion(pixels.at(i), xs.at(i), ys.at(i), 1.0 + static_cast<double>(i));
     }
-
-    RegionsOfInterestSelectAlgorithm const algorithm = makeAlgorithm(maxSeparation);
-
-    RegionOfInterest result = algorithm.update(regions);
-    EXPECT_GE(result.numberOfPixels, 0);
+    return scenario;
 }
 
-FUZZ_TEST(RegionsOfInterestSelectFuzz, fuzzFullRegionArray)
-    .WithDomains(fuzztest::InRange(10, 500),      // maxSeparation
-                 fuzztest::InRange(1, 100),       // basePixelCount
-                 fuzztest::InRange(100, 2'048));  // positionSpread
+inline RegionsOfInterestSelectAlgorithm makeAlgorithm(const RefRegionsOfInterestSelectParams& p) {
+    return RegionsOfInterestSelectAlgorithm{RegionsOfInterestSelectConfig::create(
+        p.maxSeparation, p.minDetection, p.imageSize, p.windowCenter, p.windowSize)};
+}
+
+// ---------------------------------------------------------------------------
+// Differential fuzz test against the reference implementation
+// ---------------------------------------------------------------------------
+
+void fuzzMatchesReference(int32_t maxSeparation,
+                          int32_t minDetection,
+                          int32_t imageWidth,
+                          int32_t imageHeight,
+                          int32_t widthFraction,
+                          int32_t heightFraction,
+                          int32_t centerXFraction,
+                          int32_t centerYFraction,
+                          const std::array<int32_t, MAX_NUMBER_REGIONS>& pixels,
+                          const std::array<int32_t, MAX_NUMBER_REGIONS>& xs,
+                          const std::array<int32_t, MAX_NUMBER_REGIONS>& ys) {
+    const FuzzScenario s = makeScenario(maxSeparation,
+                                        minDetection,
+                                        imageWidth,
+                                        imageHeight,
+                                        widthFraction,
+                                        heightFraction,
+                                        centerXFraction,
+                                        centerYFraction,
+                                        pixels,
+                                        xs,
+                                        ys);
+    testRegionsOfInterestSelect(s.regions, s.params);
+}
+
+// ---------------------------------------------------------------------------
+// Property fuzz test
+// ---------------------------------------------------------------------------
+
+void fuzzOutputInvariants(int32_t maxSeparation,
+                          int32_t minDetection,
+                          int32_t imageWidth,
+                          int32_t imageHeight,
+                          int32_t widthFraction,
+                          int32_t heightFraction,
+                          int32_t centerXFraction,
+                          int32_t centerYFraction,
+                          const std::array<int32_t, MAX_NUMBER_REGIONS>& pixels,
+                          const std::array<int32_t, MAX_NUMBER_REGIONS>& xs,
+                          const std::array<int32_t, MAX_NUMBER_REGIONS>& ys) {
+    const FuzzScenario s = makeScenario(maxSeparation,
+                                        minDetection,
+                                        imageWidth,
+                                        imageHeight,
+                                        widthFraction,
+                                        heightFraction,
+                                        centerXFraction,
+                                        centerYFraction,
+                                        pixels,
+                                        xs,
+                                        ys);
+    const RegionOfInterest out = makeAlgorithm(s.params).update(s.regions);
+
+    // Empty output is all zeros
+    if (out.numberOfPixels == 0) {
+        EXPECT_EQ(out.timeTag, 0.0);
+        EXPECT_TRUE(out.centerOfBrightness.isZero());
+        EXPECT_TRUE(out.regionCenter.isZero());
+        EXPECT_TRUE(out.regionSize.isZero());
+        return;
+    }
+
+    // Window corners (exclusive); a zero center or size component selects the full image
+    const RefRegionsOfInterestSelectParams& p = s.params;
+    const bool fullImage = p.windowCenter.isZero() || p.windowSize.x() == 0 || p.windowSize.y() == 0;
+    const Eigen::Vector2i size = fullImage ? p.imageSize : p.windowSize;
+    const Eigen::Vector2i center = fullImage ? Eigen::Vector2i(p.imageSize / 2) : p.windowCenter;
+    const Eigen::Vector2i topLeft = center - size / 2;
+    const Eigen::Vector2i bottomRight = center + size / 2;
+
+    // Non-empty output lies strictly inside the window
+    EXPECT_GT(out.centerOfBrightness.x(), topLeft.x());
+    EXPECT_GT(out.centerOfBrightness.y(), topLeft.y());
+    EXPECT_LT(out.centerOfBrightness.x(), bottomRight.x());
+    EXPECT_LT(out.centerOfBrightness.y(), bottomRight.y());
+
+    // Pixel count never exceeds the total of the valid inputs
+    int64_t validPixels = 0;
+    for (const auto& region : s.regions) {
+        if (region.numberOfPixels > minDetection) {
+            validPixels += region.numberOfPixels;
+        }
+    }
+    EXPECT_GT(out.numberOfPixels, minDetection);
+    EXPECT_LE(out.numberOfPixels, validPixels);
+
+    // Region size is floor(maxSeparation / sqrt(2)): the largest n with 2 n^2 <= maxSeparation^2
+    const int64_t n = out.regionSize.x();
+    const int64_t sepSquared = static_cast<int64_t>(maxSeparation) * maxSeparation;
+    EXPECT_EQ(out.regionSize.x(), out.regionSize.y());
+    EXPECT_LE(2 * n * n, sepSquared);
+    EXPECT_GT(2 * (n + 1) * (n + 1), sepSquared);
+
+    // Output is either one input region passed through, or a merge at the barycenter
+    const bool merged = out.timeTag == 0.0 && out.regionCenter == out.centerOfBrightness;
+    bool passedThrough = false;
+    for (const auto& region : s.regions) {
+        passedThrough = passedThrough || (out.timeTag == region.timeTag && out.regionCenter == region.regionCenter &&
+                                          out.centerOfBrightness == region.centerOfBrightness &&
+                                          out.numberOfPixels == region.numberOfPixels);
+    }
+    EXPECT_TRUE(merged || passedThrough);
+}
+
+// ---------------------------------------------------------------------------
+// Domains
+// ---------------------------------------------------------------------------
+//
+// Coordinates extend past the largest image (including negatives) so regions outside the window and
+// image are exercised. Pixel counts cover the full int range to exercise the int64 barycenter sums.
+
+FUZZ_TEST(RegionsOfInterestSelectFuzz, fuzzMatchesReference)
+    .WithDomains(fuzztest::InRange(1, FUZZ_MAX_SEPARATION),                               // maxSeparation
+                 fuzztest::InRange(0, FUZZ_MAX_MIN_DETECTION),                            // minDetection
+                 fuzztest::InRange(FUZZ_MIN_IMAGE_SIZE, FUZZ_MAX_IMAGE_SIZE),             // imageWidth
+                 fuzztest::InRange(FUZZ_MIN_IMAGE_SIZE, FUZZ_MAX_IMAGE_SIZE),             // imageHeight
+                 fuzztest::InRange(0, FUZZ_FRACTION_SCALE),                               // widthFraction
+                 fuzztest::InRange(0, FUZZ_FRACTION_SCALE),                               // heightFraction
+                 fuzztest::InRange(0, FUZZ_FRACTION_SCALE),                               // centerXFraction
+                 fuzztest::InRange(0, FUZZ_FRACTION_SCALE),                               // centerYFraction
+                 fuzztest::ArrayOf<MAX_NUMBER_REGIONS>(fuzztest::InRange(0, INT32_MAX)),  // pixels
+                 fuzztest::ArrayOf<MAX_NUMBER_REGIONS>(fuzztest::InRange(-100, FUZZ_MAX_IMAGE_SIZE + 100)),   // xs
+                 fuzztest::ArrayOf<MAX_NUMBER_REGIONS>(fuzztest::InRange(-100, FUZZ_MAX_IMAGE_SIZE + 100)));  // ys
+
+FUZZ_TEST(RegionsOfInterestSelectFuzz, fuzzOutputInvariants)
+    .WithDomains(fuzztest::InRange(1, FUZZ_MAX_SEPARATION),                               // maxSeparation
+                 fuzztest::InRange(0, FUZZ_MAX_MIN_DETECTION),                            // minDetection
+                 fuzztest::InRange(FUZZ_MIN_IMAGE_SIZE, FUZZ_MAX_IMAGE_SIZE),             // imageWidth
+                 fuzztest::InRange(FUZZ_MIN_IMAGE_SIZE, FUZZ_MAX_IMAGE_SIZE),             // imageHeight
+                 fuzztest::InRange(0, FUZZ_FRACTION_SCALE),                               // widthFraction
+                 fuzztest::InRange(0, FUZZ_FRACTION_SCALE),                               // heightFraction
+                 fuzztest::InRange(0, FUZZ_FRACTION_SCALE),                               // centerXFraction
+                 fuzztest::InRange(0, FUZZ_FRACTION_SCALE),                               // centerYFraction
+                 fuzztest::ArrayOf<MAX_NUMBER_REGIONS>(fuzztest::InRange(0, INT32_MAX)),  // pixels
+                 fuzztest::ArrayOf<MAX_NUMBER_REGIONS>(fuzztest::InRange(-100, FUZZ_MAX_IMAGE_SIZE + 100)),   // xs
+                 fuzztest::ArrayOf<MAX_NUMBER_REGIONS>(fuzztest::InRange(-100, FUZZ_MAX_IMAGE_SIZE + 100)));  // ys
