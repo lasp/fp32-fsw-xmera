@@ -37,7 +37,7 @@ struct RegionOfInterest {
  * treating them as potentially the same object that has been split into multiple
  * detections.
  */
-class RegionsOfInterestSelectAlgorithm {
+class RegionsOfInterestSelectAlgorithm final {
    public:
     RegionsOfInterestSelectAlgorithm();
     ~RegionsOfInterestSelectAlgorithm();
