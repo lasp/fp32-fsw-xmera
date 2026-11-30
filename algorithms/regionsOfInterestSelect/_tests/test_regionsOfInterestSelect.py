@@ -1,11 +1,9 @@
-import inspect
-import os
-import pytest
-import numpy as np
 import matplotlib.pyplot as plt
+import numpy as np
+import pytest
 
 from xmera.architecture import messaging
-from xmera.fp32 import regionsOfInterestSelectF32 as regionsOfInterestSelect
+from xmera.fp32 import regionsOfInterestSelectF32
 from xmera.utilities import SimulationBaseClass
 from xmera.utilities import macros
 
@@ -13,16 +11,12 @@ pytestmark = pytest.mark.skipif(
     messaging.MAX_NUMBER_REGIONS < 3, reason="MAX_NUMBER_REGIONS is less than the 3 regions this test uses"
 )
 
-filename = inspect.getframeinfo(inspect.currentframe()).filename
-path = os.path.dirname(os.path.abspath(filename))
-
-# Test tolerances
-POSITION_TOLERANCE = 1  # pixel
-PIXEL_COUNT_TOLERANCE = 5  # number of pixels
+# Outputs are integer pixel values computed exactly, so all checks are exact.
+# The input payload has no center-of-brightness fields; the adapter uses centerX/centerY.
 
 @pytest.mark.parametrize('num_regions, use_windowing', [
     (1, False),
-    (2 , False),
+    (2, False),
     (3, False),
     (3, True),
 ])
@@ -31,9 +25,9 @@ def test_region_identification(show_plots, num_regions, use_windowing):
     region_identification(show_plots, num_regions, use_windowing)
 
 
-def test_setters_and_getters():
+def test_config_properties():
     """Back-and-forth test that each attribute returns the value assigned to it."""
-    roi_module = regionsOfInterestSelect.RegionsOfInterestSelect()
+    roi_module = regionsOfInterestSelectF32.RegionsOfInterestSelect()
 
     # Max ROI separation (scalar)
     roi_module.maxRoiSeparation = 123
@@ -75,7 +69,7 @@ def test_single_region_basic(show_plots):
     test_process.addTask(sim.CreateNewTask(task_name, macros.sec2nano(0.1)))
 
     # Create module
-    roi_module = regionsOfInterestSelect.RegionsOfInterestSelect()
+    roi_module = regionsOfInterestSelectF32.RegionsOfInterestSelect()
     roi_module.modelTag = "roi_module"
     sim.AddModelToTask(task_name, roi_module)
 
@@ -85,8 +79,6 @@ def test_single_region_basic(show_plots):
     # Create input message with single region (slot 1; slots 0 and 2 are empty)
     regions_msg_payload = messaging.RegionsIdentifiedMsgF32Payload()
     regions_msg_payload.numberOfPixels      = [0,   250, 0]
-    regions_msg_payload.centerOfBrightnessX = [0,   512, 0]
-    regions_msg_payload.centerOfBrightnessY = [0,   384, 0]
     regions_msg_payload.centerX             = [0,   512, 0]
     regions_msg_payload.centerY             = [0,   384, 0]
     regions_msg_payload.width               = [0,    20, 0]
@@ -110,12 +102,9 @@ def test_single_region_basic(show_plots):
     output_center_x = roi_log.centerX[-1]
     output_center_y = roi_log.centerY[-1]
 
-    np.testing.assert_allclose(output_pixels, 250, rtol=0, atol=PIXEL_COUNT_TOLERANCE,
-                               err_msg="Output pixel count incorrect")
-    np.testing.assert_allclose(output_center_x, 512, rtol=0, atol=POSITION_TOLERANCE,
-                               err_msg="Output center X incorrect")
-    np.testing.assert_allclose(output_center_y, 384, rtol=0, atol=POSITION_TOLERANCE,
-                               err_msg="Output center Y incorrect")
+    np.testing.assert_equal(output_pixels, 250, err_msg="Output pixel count incorrect")
+    np.testing.assert_equal(output_center_x, 512, err_msg="Output center X incorrect")
+    np.testing.assert_equal(output_center_y, 384, err_msg="Output center Y incorrect")
 
 
 def test_zero_regions(show_plots):
@@ -127,7 +116,7 @@ def test_zero_regions(show_plots):
     test_process = sim.CreateNewProcess(process_name)
     test_process.addTask(sim.CreateNewTask(task_name, macros.sec2nano(0.1)))
 
-    roi_module = regionsOfInterestSelect.RegionsOfInterestSelect()
+    roi_module = regionsOfInterestSelectF32.RegionsOfInterestSelect()
     roi_module.modelTag = "roi_module"
     sim.AddModelToTask(task_name, roi_module)
 
@@ -147,8 +136,7 @@ def test_zero_regions(show_plots):
 
     # Verify output is empty
     output_pixels = roi_log.numberOfPixels[-1]
-    np.testing.assert_allclose(output_pixels, 0, rtol=0, atol=1,
-                               err_msg="Output should be empty with no input regions")
+    np.testing.assert_equal(output_pixels, 0, err_msg="Output should be empty with no input regions")
 
 
 def test_region_merging(show_plots):
@@ -160,7 +148,7 @@ def test_region_merging(show_plots):
     test_process = sim.CreateNewProcess(process_name)
     test_process.addTask(sim.CreateNewTask(task_name, macros.sec2nano(0.1)))
 
-    roi_module = regionsOfInterestSelect.RegionsOfInterestSelect()
+    roi_module = regionsOfInterestSelectF32.RegionsOfInterestSelect()
     roi_module.modelTag = "roi_module"
     sim.AddModelToTask(task_name, roi_module)
 
@@ -170,8 +158,6 @@ def test_region_merging(show_plots):
     # Create two close regions
     regions_msg_payload = messaging.RegionsIdentifiedMsgF32Payload()
     regions_msg_payload.numberOfPixels      = [100, 80, 0]
-    regions_msg_payload.centerOfBrightnessX = [500, 510, 0]
-    regions_msg_payload.centerOfBrightnessY = [400, 405, 0]
     regions_msg_payload.centerX             = [500, 510, 0]
     regions_msg_payload.centerY             = [400, 405, 0]
 
@@ -187,20 +173,17 @@ def test_region_merging(show_plots):
 
     # Verify regions were merged (total pixel count = 180)
     output_pixels = roi_log.numberOfPixels[-1]
-    np.testing.assert_allclose(output_pixels, 180, rtol=0, atol=PIXEL_COUNT_TOLERANCE,
-                               err_msg="Regions should have been merged")
+    np.testing.assert_equal(output_pixels, 180, err_msg="Regions should have been merged")
 
-    # Verify center is weighted barycenter
-    expected_center_x = (100 * 500 + 80 * 510) / 180
-    expected_center_y = (100 * 400 + 80 * 405) / 180
+    # Verify center is the pixel-weighted barycenter (integer division, as in the algorithm)
+    expected_center_x = (100 * 500 + 80 * 510) // 180
+    expected_center_y = (100 * 400 + 80 * 405) // 180
 
     output_center_x = roi_log.centerOfBrightnessX[-1]
     output_center_y = roi_log.centerOfBrightnessY[-1]
 
-    np.testing.assert_allclose(output_center_x, expected_center_x, rtol=0, atol=POSITION_TOLERANCE,
-                               err_msg="Merged center X incorrect")
-    np.testing.assert_allclose(output_center_y, expected_center_y, rtol=0, atol=POSITION_TOLERANCE,
-                               err_msg="Merged center Y incorrect")
+    np.testing.assert_equal(output_center_x, expected_center_x, err_msg="Merged center X incorrect")
+    np.testing.assert_equal(output_center_y, expected_center_y, err_msg="Merged center Y incorrect")
 
 
 def test_windowing(show_plots):
@@ -212,7 +195,7 @@ def test_windowing(show_plots):
     test_process = sim.CreateNewProcess(process_name)
     test_process.addTask(sim.CreateNewTask(task_name, macros.sec2nano(0.1)))
 
-    roi_module = regionsOfInterestSelect.RegionsOfInterestSelect()
+    roi_module = regionsOfInterestSelectF32.RegionsOfInterestSelect()
     roi_module.modelTag = "roi_module"
     sim.AddModelToTask(task_name, roi_module)
 
@@ -223,8 +206,6 @@ def test_windowing(show_plots):
     # Create regions: one inside window, one outside
     regions_msg_payload = messaging.RegionsIdentifiedMsgF32Payload()
     regions_msg_payload.numberOfPixels      = [100, 200, 0]
-    regions_msg_payload.centerOfBrightnessX = [500, 100, 0]
-    regions_msg_payload.centerOfBrightnessY = [380, 100, 0]
     regions_msg_payload.centerX             = [500, 100, 0]
     regions_msg_payload.centerY             = [380, 100, 0]
 
@@ -242,10 +223,8 @@ def test_windowing(show_plots):
     output_pixels = roi_log.numberOfPixels[-1]
     output_center_x = roi_log.centerOfBrightnessX[-1]
 
-    np.testing.assert_allclose(output_pixels, 100, rtol=0, atol=PIXEL_COUNT_TOLERANCE,
-                               err_msg="Should only detect windowed region")
-    np.testing.assert_allclose(output_center_x, 500, rtol=0, atol=POSITION_TOLERANCE,
-                               err_msg="Should detect region inside window")
+    np.testing.assert_equal(output_pixels, 100, err_msg="Should only detect windowed region")
+    np.testing.assert_equal(output_center_x, 500, err_msg="Should detect region inside window")
 
 
 def region_identification(show_plots, num_regions, use_windowing):
@@ -261,7 +240,7 @@ def region_identification(show_plots, num_regions, use_windowing):
     test_process.addTask(sim.CreateNewTask(task_name, macros.sec2nano(log_rate)))
 
     # Create module
-    roi_module = regionsOfInterestSelect.RegionsOfInterestSelect()
+    roi_module = regionsOfInterestSelectF32.RegionsOfInterestSelect()
     roi_module.modelTag = "roi_module"
     sim.AddModelToTask(task_name, roi_module)
 
@@ -287,8 +266,6 @@ def region_identification(show_plots, num_regions, use_windowing):
 
     n = min(num_regions, len(test_regions))
     regions_msg_payload.numberOfPixels      = [test_regions[i]['pixels'] if i < n else 0   for i in range(3)]
-    regions_msg_payload.centerOfBrightnessX = [test_regions[i]['x']      if i < n else 0   for i in range(3)]
-    regions_msg_payload.centerOfBrightnessY = [test_regions[i]['y']      if i < n else 0   for i in range(3)]
     regions_msg_payload.centerX             = [test_regions[i]['x']      if i < n else 0   for i in range(3)]
     regions_msg_payload.centerY             = [test_regions[i]['y']      if i < n else 0   for i in range(3)]
     regions_msg_payload.width               = [15                         if i < n else 0   for i in range(3)]
@@ -321,14 +298,12 @@ def region_identification(show_plots, num_regions, use_windowing):
 
         if use_windowing:
             # With windowing, should prefer the centered region
-            np.testing.assert_allclose(output_center_x[-1], 512, rtol=0, atol=50,
-                                       err_msg="Windowing should prefer centered region")
+            np.testing.assert_equal(output_center_x[-1], 512, err_msg="Windowing should prefer centered region")
         else:
             regions = test_regions[:num_regions]
             max_pixels = max(regions, key=lambda x: x['pixels'])["pixels"]
             # Without windowing, should select brightest (250 pixels at 512, 384)
-            np.testing.assert_allclose(output_pixels[-1], max_pixels, rtol=0, atol=PIXEL_COUNT_TOLERANCE,
-                                       err_msg="Should select brightest region")
+            np.testing.assert_equal(output_pixels[-1], max_pixels, err_msg="Should select brightest region")
 
     # Plotting
     if show_plots:
