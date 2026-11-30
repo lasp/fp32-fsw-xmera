@@ -158,7 +158,6 @@ void RegionsOfInterestSelectAlgorithm::computeWindow() {
 RegionOfInterest RegionsOfInterestSelectAlgorithm::identifyRoi(
     const std::array<RegionOfInterest, MAX_NUMBER_REGIONS>& regions) const {
     RegionOfInterest keyRegion{};
-    Eigen::Vector2i cobBarycenter = Eigen::Vector2i::Zero();
     const auto threshold = this->cfg.getMinimumDetectionSize();
 
     // Check if all regions are below detection threshold
@@ -175,13 +174,14 @@ RegionOfInterest RegionsOfInterestSelectAlgorithm::identifyRoi(
             ++index;
         }
 
-        // Calculate weighted barycenter of all valid regions
-        auto totalPixels = 0;
+        // Calculate weighted barycenter of all valid regions (int64 sums avoid overflow)
+        int64_t totalPixels = 0;
+        Eigen::Matrix<int64_t, 2, 1> weightedCobSum = Eigen::Matrix<int64_t, 2, 1>::Zero();
         for (auto const& region : nonZeroRegions) {
-            cobBarycenter += region.numberOfPixels * region.centerOfBrightness;
+            weightedCobSum += static_cast<int64_t>(region.numberOfPixels) * region.centerOfBrightness.cast<int64_t>();
             totalPixels += region.numberOfPixels;
         }
-        cobBarycenter /= totalPixels;
+        const Eigen::Vector2i cobBarycenter = (weightedCobSum / totalPixels).cast<int32_t>();
 
         // Count valid regions close to barycenter (squared distances, exact in int64); empty slots don't count
         const int32_t maxSeparation = this->cfg.getMaxRoiSeparation();
@@ -203,7 +203,7 @@ RegionOfInterest RegionsOfInterestSelectAlgorithm::identifyRoi(
             // Multiple close regions - create merged region at barycenter
             keyRegion.centerOfBrightness = cobBarycenter;
             keyRegion.regionCenter = cobBarycenter;
-            keyRegion.numberOfPixels = totalPixels;
+            keyRegion.numberOfPixels = totalPixels > INT32_MAX ? INT32_MAX : static_cast<int32_t>(totalPixels);
         }
 
         // Set region size based on maxSeparation (square inscribed in separation circle)
