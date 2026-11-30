@@ -68,8 +68,12 @@ void RegionsOfInterestSelect::updateState(const uint64_t currentSimNanos) {
  * Delegates to the underlying algorithm.
  *
  * @param pixelSeparation Maximum separation distance in pixels
+ * @throws fsw::invalid_argument If pixelSeparation is not > 0
  */
 void RegionsOfInterestSelect::setMaxRoiSeparation(int32_t const pixelSeparation) {
+    if (pixelSeparation <= 0) {
+        FSW_THROW_INVALID_ARGUMENT("regionsOfInterestSelect: maxRoiSeparation must be > 0");
+    }
     this->algorithm.setMaxRoiSeparation(pixelSeparation);
 }
 
@@ -87,9 +91,13 @@ int32_t RegionsOfInterestSelect::getMaxRoiSeparation() const { return this->algo
  *
  * Delegates to the underlying algorithm.
  *
- * @param center Window center (x, y) in pixels
+ * @param center Window center (x, y) in pixels; zero selects the full-image window
+ * @throws fsw::invalid_argument If either component is negative
  */
 void RegionsOfInterestSelect::setWindowCenter(Eigen::Vector2i const &center) {
+    if (center.x() < 0 || center.y() < 0) {
+        FSW_THROW_INVALID_ARGUMENT("regionsOfInterestSelect: windowCenter components must be >= 0");
+    }
     Eigen::Vector2i const windowCenter = {center.x(), center.y()};
     this->algorithm.setWindowCenter(windowCenter);
 }
@@ -112,11 +120,14 @@ Eigen::Vector2i RegionsOfInterestSelect::getWindowCenter() const {
  *
  * Delegates to the underlying algorithm.
  *
- * @param width Window width in pixels
- * @param height Window height in pixels
+ * @param size Window size (width, height) in pixels; zero selects the full-image window
+ * @throws fsw::invalid_argument If either component is negative
  */
-void RegionsOfInterestSelect::setWindowSize(int32_t const width, int32_t const height) {
-    this->algorithm.setWindowSize(width, height);
+void RegionsOfInterestSelect::setWindowSize(const Eigen::Vector2i &size) {
+    if (size.x() < 0 || size.y() < 0) {
+        FSW_THROW_INVALID_ARGUMENT("regionsOfInterestSelect: windowSize components must be >= 0");
+    }
+    this->algorithm.setWindowSize(size.x(), size.y());
 }
 
 /**
@@ -137,11 +148,14 @@ Eigen::Vector2i RegionsOfInterestSelect::getWindowSize() const {
  *
  * The image size defines the total number of x and y pixels. Delegates to the underlying algorithm.
  *
- * @param width Image width (x) in pixels
- * @param height Image height (y) in pixels
+ * @param size Image size (width, height) in pixels
+ * @throws fsw::invalid_argument If either component is not > 0
  */
-void RegionsOfInterestSelect::setImageSize(int32_t const width, int32_t const height) {
-    this->algorithm.setImageSize(width, height);
+void RegionsOfInterestSelect::setImageSize(const Eigen::Vector2i &size) {
+    if (size.x() <= 0 || size.y() <= 0) {
+        FSW_THROW_INVALID_ARGUMENT("regionsOfInterestSelect: imageSize components must be > 0");
+    }
+    this->algorithm.setImageSize(size.x(), size.y());
 }
 
 /**
@@ -150,3 +164,25 @@ void RegionsOfInterestSelect::setImageSize(int32_t const width, int32_t const he
  * @return Eigen::Vector2i Image size as (x, y) in pixels
  */
 Eigen::Vector2i RegionsOfInterestSelect::getImageSize() const { return this->algorithm.getImageSize(); }
+
+/**
+ * @brief Sets the minimum detection size threshold
+ *
+ * Regions with this many pixels or fewer are ignored. Delegates to the underlying algorithm.
+ *
+ * @param pixels Pixel count a region must exceed to be a valid detection
+ * @throws fsw::invalid_argument If pixels is negative
+ */
+void RegionsOfInterestSelect::setMinimumDetectionSize(const int32_t pixels) {
+    if (pixels < 0) {
+        FSW_THROW_INVALID_ARGUMENT("regionsOfInterestSelect: minimumDetectionSize must be >= 0");
+    }
+    this->algorithm.setMinimumDetectionSize(pixels);
+}
+
+/**
+ * @brief Gets the minimum detection size threshold
+ *
+ * @return int32_t Pixel count a region must exceed to be a valid detection
+ */
+int32_t RegionsOfInterestSelect::getMinimumDetectionSize() const { return this->algorithm.getMinimumDetectionSize(); }

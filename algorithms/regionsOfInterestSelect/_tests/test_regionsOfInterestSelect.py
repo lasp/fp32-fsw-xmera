@@ -32,31 +32,36 @@ def test_region_identification(show_plots, num_regions, use_windowing):
 
 
 def test_setters_and_getters():
-    """Back-and-forth test that each setter stores the value reported by its matching getter."""
+    """Back-and-forth test that each attribute returns the value assigned to it."""
     roi_module = regionsOfInterestSelect.RegionsOfInterestSelect()
 
     # Max ROI separation (scalar)
-    roi_module.setMaxRoiSeparation(123)
-    np.testing.assert_equal(roi_module.getMaxRoiSeparation(), 123,
-                            err_msg="Max ROI separation getter did not return the value set")
+    roi_module.maxRoiSeparation = 123
+    np.testing.assert_equal(roi_module.maxRoiSeparation, 123,
+                            err_msg="Max ROI separation attribute did not return the value set")
 
     # Window center (Eigen::Vector2i)
-    roi_module.setWindowCenter([256, 128])
-    np.testing.assert_array_equal(np.array(roi_module.getWindowCenter()).reshape([2]),
+    roi_module.windowCenter = [256, 128]
+    np.testing.assert_array_equal(np.array(roi_module.windowCenter).reshape([2]),
                                   [256, 128],
-                                  err_msg="Window center getter did not return the value set")
+                                  err_msg="Window center attribute did not return the value set")
 
     # Window size (width, height)
-    roi_module.setWindowSize(640, 480)
-    np.testing.assert_array_equal(np.array(roi_module.getWindowSize()).reshape([2]),
+    roi_module.windowSize = [640, 480]
+    np.testing.assert_array_equal(np.array(roi_module.windowSize).reshape([2]),
                                   [640, 480],
-                                  err_msg="Window size getter did not return the value set")
+                                  err_msg="Window size attribute did not return the value set")
 
     # Image size (width, height)
-    roi_module.setImageSize(1920, 1080)
-    np.testing.assert_array_equal(np.array(roi_module.getImageSize()).reshape([2]),
+    roi_module.imageSize = [1920, 1080]
+    np.testing.assert_array_equal(np.array(roi_module.imageSize).reshape([2]),
                                   [1920, 1080],
-                                  err_msg="Image size getter did not return the value set")
+                                  err_msg="Image size attribute did not return the value set")
+
+    # Minimum detection size (scalar)
+    roi_module.minimumDetectionSize = 7
+    np.testing.assert_equal(roi_module.minimumDetectionSize, 7,
+                            err_msg="Minimum detection size attribute did not return the value set")
 
 
 def test_single_region_basic(show_plots):
@@ -75,7 +80,7 @@ def test_single_region_basic(show_plots):
     sim.AddModelToTask(task_name, roi_module)
 
     # Configure module
-    roi_module.setMaxRoiSeparation(100)
+    roi_module.maxRoiSeparation = 100
 
     # Create input message with single region (slot 1; slots 0 and 2 are empty)
     regions_msg_payload = messaging.RegionsIdentifiedMsgPayload()
@@ -160,7 +165,7 @@ def test_region_merging(show_plots):
     sim.AddModelToTask(task_name, roi_module)
 
     # Set small separation to force merging
-    roi_module.setMaxRoiSeparation(50)
+    roi_module.maxRoiSeparation = 50
 
     # Create two close regions
     regions_msg_payload = messaging.RegionsIdentifiedMsgPayload()
@@ -212,8 +217,8 @@ def test_windowing(show_plots):
     sim.AddModelToTask(task_name, roi_module)
 
     # Set up window centered at (512, 384) with size 400x300
-    roi_module.setWindowCenter([512, 384])
-    roi_module.setWindowSize(400, 300)
+    roi_module.windowCenter = [512, 384]
+    roi_module.windowSize = [400, 300]
 
     # Create regions: one inside window, one outside
     regions_msg_payload = messaging.RegionsIdentifiedMsgPayload()
@@ -261,12 +266,12 @@ def region_identification(show_plots, num_regions, use_windowing):
     sim.AddModelToTask(task_name, roi_module)
 
     # Configure module parameters
-    roi_module.setMaxRoiSeparation(100)
+    roi_module.maxRoiSeparation = 100
 
     if use_windowing:
         window_center = [512, 384]
-        roi_module.setWindowCenter(window_center)
-        roi_module.setWindowSize(600, 400)
+        roi_module.windowCenter = window_center
+        roi_module.windowSize = [600, 400]
 
     # Create input regions
     regions_msg_payload = messaging.RegionsIdentifiedMsgPayload()

@@ -24,10 +24,12 @@ class RegionsOfInterestSelect : public SysModel {
     int32_t getMaxRoiSeparation() const;
     void setWindowCenter(const Eigen::Vector2i& center);
     Eigen::Vector2i getWindowCenter() const;
-    void setWindowSize(int32_t width, int32_t height);
+    void setWindowSize(const Eigen::Vector2i& size);
     Eigen::Vector2i getWindowSize() const;
-    void setImageSize(int32_t width, int32_t height);
+    void setImageSize(const Eigen::Vector2i& size);
     Eigen::Vector2i getImageSize() const;
+    void setMinimumDetectionSize(int32_t pixels);
+    int32_t getMinimumDetectionSize() const;
 
     ReadFunctor<RegionsIdentifiedMsgPayload> roisInMsg;  //!< Input message containing detected regions
     Message<RegionOfInterestMsgPayload> regionOutMsg;    //!< Output message with identified ROI
