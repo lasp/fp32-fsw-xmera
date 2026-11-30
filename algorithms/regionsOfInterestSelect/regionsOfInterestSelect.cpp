@@ -9,9 +9,10 @@ RegionsOfInterestSelect::~RegionsOfInterestSelect() = default;
 /**
  * @brief Performs a complete reset of the module
  *
- * Resets the underlying algorithm to its initial state.
+ * Resets the underlying algorithm, which recomputes the window from the configured parameters.
  *
  * @param currentSimNanos The clock time at which the function was called (nanoseconds)
+ * @throws fsw::invalid_argument If the window extends outside the image
  */
 void RegionsOfInterestSelect::reset(uint64_t currentSimNanos) { this->algorithm.reset(); }
 
@@ -20,7 +21,8 @@ void RegionsOfInterestSelect::reset(uint64_t currentSimNanos) { this->algorithm.
  *
  * This method performs the complete processing workflow:
  * 1. Reads the input message containing an array of detected regions
- * 2. Converts the message payload format to RegionOfInterest structures
+ * 2. Converts the message payload format to RegionOfInterest structures (the center of
+ *    brightness is set to the region center, as the input payload carries no brightness centroid)
  * 3. Calls the algorithm's update method to identify the key ROI
  * 4. Converts the result back to message payload format
  * 5. Writes the output message with timing information
@@ -82,10 +84,9 @@ int32_t RegionsOfInterestSelect::getMaxRoiSeparation() const { return this->algo
 /**
  * @brief Sets the center point of the windowing mask
  *
- * Converts from generic Eigen::Vector2i to Eigen::Vector2i and delegates
- * to the underlying algorithm.
+ * Delegates to the underlying algorithm.
  *
- * @param center Center point coordinates as generic Eigen vector
+ * @param center Window center (x, y) in pixels
  */
 void RegionsOfInterestSelect::setWindowCenter(Eigen::Vector2i const &center) {
     Eigen::Vector2i const windowCenter = {center.x(), center.y()};
@@ -95,10 +96,9 @@ void RegionsOfInterestSelect::setWindowCenter(Eigen::Vector2i const &center) {
 /**
  * @brief Gets the current window center
  *
- * Retrieves from algorithm and converts from Eigen::Vector2i to generic
- * Eigen::Vector2i for SWIG compatibility.
+ * Delegates to the underlying algorithm.
  *
- * @return Eigen::Vector2i Window center coordinates
+ * @return Eigen::Vector2i Window center (x, y) in pixels
  */
 Eigen::Vector2i RegionsOfInterestSelect::getWindowCenter() const {
     auto windowCenter = this->algorithm.getWindowCenter();
@@ -121,10 +121,9 @@ void RegionsOfInterestSelect::setWindowSize(int32_t const width, int32_t const h
 /**
  * @brief Gets the current window dimensions
  *
- * Retrieves from algorithm and converts from Eigen::Vector2i to generic
- * Eigen::Vector2i for SWIG compatibility.
+ * Delegates to the underlying algorithm.
  *
- * @return Eigen::Vector2i Window size as vector (width, height)
+ * @return Eigen::Vector2i Window size (width, height) in pixels
  */
 Eigen::Vector2i RegionsOfInterestSelect::getWindowSize() const {
     auto windowSize = this->algorithm.getWindowSize();
@@ -135,10 +134,10 @@ Eigen::Vector2i RegionsOfInterestSelect::getWindowSize() const {
 /**
  * @brief Sets the image size
  *
- * The image size defines the total number of x and y pixels.
+ * The image size defines the total number of x and y pixels. Delegates to the underlying algorithm.
  *
- * @param width X pixels
- * @param height Y pixels
+ * @param width Image width (x) in pixels
+ * @param height Image height (y) in pixels
  */
 void RegionsOfInterestSelect::setImageSize(int32_t const width, int32_t const height) {
     this->algorithm.setImageSize(width, height);

@@ -1,7 +1,6 @@
 /**
- * This module implements visual object tracking using center of brightness detection
- * and region identification. It processes multiple detected regions and identifies
- * the most relevant region of interest based on pixel count and spatial proximity.
+ * This module selects the key region of interest from a set of detected image regions,
+ * based on pixel count and spatial proximity of their centers of brightness.
  */
 
 #ifndef F32XMERA_REGIONS_OF_INTEREST_SELECT_ALGORITHM_H
@@ -26,10 +25,9 @@ struct RegionOfInterest {
 };
 
 /**
- * @brief Visual object tracking algorithm using center of brightness detection
+ * @brief Selects the key region of interest from a set of detected regions
  *
- * This class implements a sophisticated region of interest identification algorithm
- * that can:
+ * This class implements a region of interest identification algorithm that can:
  * - Apply windowing to filter regions based on spatial constraints
  * - Order regions by pixel count
  * - Identify the most relevant region based on proximity and size
@@ -69,17 +67,16 @@ class RegionsOfInterestSelectAlgorithm {
     static std::array<RegionOfInterest, MAX_NUMBER_REGIONS> orderRegions(
         std::array<RegionOfInterest, MAX_NUMBER_REGIONS> const &regions);
 
-    RegionOfInterest regionOfInterest{};                         //!< [ROI] Final region of interest
-    Eigen::Vector2i imageSize = Eigen::Vector2i(1'024, 1'024);   //!< [bool] Size the incoming image
-    int32_t minDetectionPixel = 2;                               //!< [int] Minimum pixel detection size
-    int32_t maxSeparation{500};                                  //!< [px] width of mask to be used for windowing
+    RegionOfInterest regionOfInterest{};                         //!< [-] Final region of interest (unused)
+    Eigen::Vector2i imageSize = Eigen::Vector2i(1'024, 1'024);   //!< [px] Size of the incoming image (width, height)
+    int32_t minDetectionPixel = 2;                               //!< [-] Regions at or below this size are ignored
+    int32_t maxSeparation{500};                                  //!< [px] Max distance to barycenter for merging
     int32_t cameraId{};                                          //!< [-] Id of the camera imaging
     Eigen::Vector2i windowCenter = Eigen::Vector2i::Zero();      //!< [px] center of mask to be used for windowing
     int32_t windowWidth{};                                       //!< [px] width of mask to be used for windowing
     int32_t windowHeight{};                                      //!< [px] height of mask to be used for windowing
     Eigen::Vector2i windowPointTopLeft = Eigen::Vector2i(0, 0);  //!< [px] top left point of window
-    Eigen::Vector2i windowPointBottomRight = Eigen::Vector2i(1'024, 1'024);
-    ;  //!< [px] bottom right point of window
+    Eigen::Vector2i windowPointBottomRight = Eigen::Vector2i(1'024, 1'024);  //!< [px] bottom right point of window
 };
 
 #endif  // F32XMERA_REGIONS_OF_INTEREST_SELECT_ALGORITHM_H

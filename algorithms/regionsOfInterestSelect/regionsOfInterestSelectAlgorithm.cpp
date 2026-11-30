@@ -1,16 +1,18 @@
 #include "regionsOfInterestSelectAlgorithm.h"
 
-/*! Module constructor */
+/*! Algorithm constructor */
 RegionsOfInterestSelectAlgorithm::RegionsOfInterestSelectAlgorithm() = default;
 
-/*! Module destructor */
+/*! Algorithm destructor */
 RegionsOfInterestSelectAlgorithm::~RegionsOfInterestSelectAlgorithm() = default;
 
 /**
- * @brief Performs a complete reset of the module
+ * @brief Performs a complete reset of the algorithm
  *
- * Local module variables that retain time varying states between function calls
- * are reset to their default values. This method recomputes the window parameters.
+ * The algorithm holds no time varying state. This method recomputes the window
+ * corners from the configured window and image parameters.
+ *
+ * @throws fsw::invalid_argument If the window extends outside the image
  */
 void RegionsOfInterestSelectAlgorithm::reset() { this->computeWindow(); }
 
@@ -45,7 +47,8 @@ RegionOfInterest RegionsOfInterestSelectAlgorithm::update(
  * @brief Applies windowing filter to input regions
  *
  * This method checks each region to see if its center of brightness falls within
- * the defined window bounds. Only regions within the window are retained.
+ * the defined window bounds. Only regions within the window are retained, packed at
+ * the front of the array; the remaining slots are zero-initialized.
  *
  * @param regions Input array of regions to filter
  * @return std::array<RegionOfInterest, MAX_NUMBER_REGIONS> Filtered regions within window bounds
@@ -68,8 +71,9 @@ std::array<RegionOfInterest, MAX_NUMBER_REGIONS> RegionsOfInterestSelectAlgorith
 /**
  * @brief Orders regions by pixel count in descending order
  *
- * Uses std::sort with a lambda comparator to arrange regions from largest
- * to smallest based on numberOfPixels.
+ * Uses std::ranges::sort with a lambda comparator to arrange regions from largest
+ * to smallest based on numberOfPixels. Regions with equal pixel counts are in
+ * unspecified order.
  *
  * @param regions Input array of regions
  * @return std::array<RegionOfInterest, MAX_NUMBER_REGIONS> Sorted array with largest regions first
@@ -102,8 +106,9 @@ bool RegionsOfInterestSelectAlgorithm::regionInWindow(const RegionOfInterest& re
  * @brief Computes the corner points of the windowing rectangle
  *
  * This method calculates the top-left and bottom-right corners based on the
- * window center and dimensions. If no window is defined (center is zero or
- * dimensions are zero), the window defaults to the entire image.
+ * window center and dimensions. If no window is defined (center is zero or either
+ * dimension is zero), the window center and size are overwritten to cover the
+ * entire image.
  *
  * The method validates that the computed window stays within image boundaries
  * and throws exceptions if the window extends outside.
@@ -147,14 +152,14 @@ void RegionsOfInterestSelectAlgorithm::computeWindow() {
  *
  * This method implements the core region selection/merging logic:
  *
- * 1. If all regions are below the minimum detection threshold, returns empty region
- * 2. Calculates the barycenter (weighted center) of all valid regions
+ * 1. If all regions are at or below the minimum detection threshold, returns empty region
+ * 2. Calculates the pixel-weighted barycenter of the centers of brightness of all valid regions
  * 3. Counts how many regions are close to this barycenter (within maxSeparation)
- * 4. If only one region is close to barycenter: returns the largest region
+ * 4. If fewer than two regions are close to the barycenter: returns the largest region
  * 5. If multiple regions are close: merges them into a composite region
- *    - Center of brightness becomes the barycenter
- *    - Total pixel count is sum of all regions
- *    - Region size is based on maxSeparation distance
+ *    - Center of brightness and region center become the barycenter
+ *    - Total pixel count is sum of all valid regions
+ * 6. In both cases, the region size is set to the square inscribed in the maxSeparation circle
  *
  * The barycentric approach handles cases where a single object has been split
  * into multiple detected regions due to image processing artifacts.
@@ -182,7 +187,7 @@ RegionOfInterest RegionsOfInterestSelectAlgorithm::identifyRoi(
             ++index;
         }
 
-        // Calculate weighted barycenter of all regions
+        // Calculate weighted barycenter of all valid regions
         auto totalPixels = 0;
         for (auto const& region : nonZeroRegions) {
             cobBarycenter += region.numberOfPixels * region.centerOfBrightness;
@@ -221,8 +226,9 @@ RegionOfInterest RegionsOfInterestSelectAlgorithm::identifyRoi(
 /**
  * @brief Sets the maximum pixel separation for region merging
  *
- * Regions whose centers of brightness are within this distance are considered
- * potentially part of the same object and may be merged.
+ * Regions whose centers of brightness are within this distance of the pixel-weighted
+ * barycenter are considered potentially part of the same object and may be merged.
+ * Also sets the output region size.
  *
  * @param pixelSeparation Maximum separation distance in pixels
  */
@@ -254,17 +260,17 @@ int32_t RegionsOfInterestSelectAlgorithm::getCameraId() const { return this->cam
 /**
  * @brief Sets the minimum detection size threshold
  *
- * Regions with fewer pixels than this threshold will be considered invalid
+ * Regions with this many pixels or fewer will be considered invalid
  * and will be filtered out during processing.
  *
- * @param pixels Minimum number of pixels required for valid detection
+ * @param pixels Pixel count a region must exceed to be a valid detection
  */
 void RegionsOfInterestSelectAlgorithm::setMinimumDetectionSize(int32_t pixels) { this->minDetectionPixel = pixels; }
 
 /**
  * @brief Gets the current minimum detection size
  *
- * @return int32_t Minimum number of pixels for detection
+ * @return int32_t Pixel count a region must exceed to be a valid detection
  */
 int32_t RegionsOfInterestSelectAlgorithm::getMinimumDetectionSize() const { return this->minDetectionPixel; }
 
@@ -272,7 +278,8 @@ int32_t RegionsOfInterestSelectAlgorithm::getMinimumDetectionSize() const { retu
  * @brief Sets the center point of the windowing mask
  *
  * The window defines a rectangular region of the image where detections are
- * considered valid. Regions outside this window will be filtered out.
+ * considered valid. Regions outside this window will be filtered out. A zero
+ * center selects the full-image window at reset.
  *
  * @param center Center point coordinates (x, y) in pixels
  */
@@ -290,8 +297,8 @@ Eigen::Vector2i RegionsOfInterestSelectAlgorithm::getWindowCenter() const { retu
  *
  * The image size defines the total number of x and y pixels.
  *
- * @param width X pixels
- * @param height Y pixels
+ * @param width Image width (x) in pixels
+ * @param height Image height (y) in pixels
  */
 void RegionsOfInterestSelectAlgorithm::setImageSize(const int32_t width, const int32_t height) {
     this->imageSize << width, height;
@@ -307,7 +314,8 @@ Eigen::Vector2i RegionsOfInterestSelectAlgorithm::getImageSize() const { return 
 /**
  * @brief Sets the dimensions of the windowing mask
  *
- * The window is a rectangle centered at windowCenter with these dimensions.
+ * The window is a rectangle centered at windowCenter with these dimensions. A zero
+ * width or height selects the full-image window at reset.
  *
  * @param width Window width in pixels
  * @param height Window height in pixels

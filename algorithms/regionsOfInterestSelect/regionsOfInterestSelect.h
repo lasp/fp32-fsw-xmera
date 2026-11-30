@@ -11,7 +11,7 @@
 #include <architecture/msgPayloadDef/RegionOfInterestMsgPayload.h>
 #include <architecture/msgPayloadDef/RegionsIdentifiedMsgPayload.h>
 
-/*! @brief visual object tracking using center of brightness detection */
+/*! @brief Module adapter that selects the key region of interest from detected regions */
 class RegionsOfInterestSelect : public SysModel {
    public:
     RegionsOfInterestSelect();
