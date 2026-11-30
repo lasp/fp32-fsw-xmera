@@ -58,6 +58,46 @@ def test_config_properties():
                             err_msg="Minimum detection size attribute did not return the value set")
 
 
+def _make_module_sim(link_input=True):
+    """Build a one-task sim holding the module, optionally with its input message linked."""
+    sim = SimulationBaseClass.SimBaseClass()
+    test_process = sim.CreateNewProcess("TestProcess")
+    test_process.addTask(sim.CreateNewTask("unitTask", macros.sec2nano(0.1)))
+
+    roi_module = regionsOfInterestSelectF32.RegionsOfInterestSelect()
+    sim.AddModelToTask("unitTask", roi_module)
+    regions_input_msg = None
+    if link_input:
+        regions_input_msg = messaging.RegionsIdentifiedMsgF32().write(messaging.RegionsIdentifiedMsgF32Payload())
+        roi_module.roisInMsg.subscribeTo(regions_input_msg)
+    # Return the message too so it stays alive for the lifetime of the sim
+    return sim, roi_module, regions_input_msg
+
+
+def test_reset_requires_input_message():
+    """reset() rejects an unconnected roisInMsg."""
+    sim, _, _ = _make_module_sim(link_input=False)
+    with pytest.raises(RuntimeError, match="roisInMsg"):
+        sim.InitializeSimulation()
+
+
+@pytest.mark.parametrize("settings, message", [
+    ({"maxRoiSeparation": 0}, "maxRoiSeparation"),
+    ({"minimumDetectionSize": -1}, "minimumDetectionSize"),
+    ({"imageSize": [0, 1024]}, "imageSize"),
+    ({"windowCenter": [-1, 384]}, "windowCenter"),
+    ({"windowSize": [-10, 10]}, "windowSize"),
+    ({"windowCenter": [512, 384], "windowSize": [1200, 300]}, "window must lie inside the image"),
+])
+def test_reset_rejects_invalid_config(settings, message):
+    """reset() rejects configuration properties the Config validation does not accept."""
+    sim, roi_module, _input_msg = _make_module_sim()
+    for name, value in settings.items():
+        setattr(roi_module, name, value)
+    with pytest.raises(RuntimeError, match=message):
+        sim.InitializeSimulation()
+
+
 def test_single_region_basic(show_plots):
     """Test with a single bright region"""
     task_name = "unitTask"

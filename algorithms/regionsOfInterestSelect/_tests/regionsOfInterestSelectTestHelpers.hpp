@@ -174,6 +174,16 @@ inline void testRegionsOfInterestSelectSetup() {
     EXPECT_THROW((void)RegionsOfInterestSelectConfig::create(500, 2, image, V(512, 384), V(1'024, 770)),
                  fsw::invalid_argument);
 
+    // Invalid window extending past exactly one edge
+    EXPECT_THROW((void)RegionsOfInterestSelectConfig::create(500, 2, image, V(50, 384), V(200, 300)),
+                 fsw::invalid_argument);  // left
+    EXPECT_THROW((void)RegionsOfInterestSelectConfig::create(500, 2, image, V(512, 50), V(400, 200)),
+                 fsw::invalid_argument);  // top
+    EXPECT_THROW((void)RegionsOfInterestSelectConfig::create(500, 2, image, V(900, 384), V(400, 300)),
+                 fsw::invalid_argument);  // right
+    EXPECT_THROW((void)RegionsOfInterestSelectConfig::create(500, 2, image, V(512, 700), V(400, 300)),
+                 fsw::invalid_argument);  // bottom
+
     // Round trip
     const RegionsOfInterestSelectConfig cfg =
         RegionsOfInterestSelectConfig::create(250, 7, image, V(400, 300), V(200, 100));
