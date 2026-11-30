@@ -10,6 +10,19 @@
 constexpr int32_t FUZZ_MAX_IMAGE_SIZE = 4'096;
 constexpr int32_t FUZZ_MIN_IMAGE_SIZE = 64;
 constexpr int32_t FUZZ_MAX_PIXELS = 10'000;
+constexpr int32_t FUZZ_DEFAULT_IMAGE_SIZE = 1'024;
+
+/*! @brief Builds an algorithm with a full-image window on the default image size */
+RegionsOfInterestSelectAlgorithm makeAlgorithm(
+    int32_t maxSeparation,
+    int32_t minDetectionSize = RegionsOfInterestSelectConfig::kDefaultMinDetectionPixels) {
+    return RegionsOfInterestSelectAlgorithm{
+        RegionsOfInterestSelectConfig::create(maxSeparation,
+                                              minDetectionSize,
+                                              Eigen::Vector2i::Constant(FUZZ_DEFAULT_IMAGE_SIZE),
+                                              Eigen::Vector2i::Zero(),
+                                              Eigen::Vector2i::Zero())};
+}
 
 /*! @brief Main fuzz test for RegionsOfInterestSelectAlgorithm
  *
@@ -43,9 +56,7 @@ void fuzzRegionIdentification(int32_t numRegions,
         regions[1].regionSize << 10, 10;
     }
 
-    RegionsOfInterestSelectAlgorithm algorithm;
-    algorithm.setMaxRoiSeparation(maxSeparation);
-    algorithm.setMinimumDetectionSize(minDetectionSize);
+    RegionsOfInterestSelectAlgorithm const algorithm = makeAlgorithm(maxSeparation, minDetectionSize);
 
     // Algorithm should not crash regardless of input
     RegionOfInterest result = algorithm.update(regions);
@@ -82,24 +93,18 @@ void fuzzWindowingBehavior(int32_t window_center_x,
                            int32_t region_x,
                            int32_t region_y,
                            int32_t region_pixels) {
-    RegionsOfInterestSelectAlgorithm algorithm;
-    algorithm.setImageSize(FUZZ_MAX_IMAGE_SIZE, FUZZ_MAX_IMAGE_SIZE);
-    // Set window parameters
-    if (window_width > 0 && window_height > 0) {
-        Eigen::Vector2i windowCenter(window_center_x, window_center_y);
-        algorithm.setWindowCenter(windowCenter);
-        algorithm.setWindowSize(window_width, window_height);
-
-        EXPECT_NO_THROW(algorithm.reset());
-    } else {
-        EXPECT_NO_THROW(algorithm.reset());
-        Eigen::Vector2i windowCenter = algorithm.getWindowCenter();
-        Eigen::Vector2i windowSize = algorithm.getWindowSize();
-        EXPECT_EQ(windowCenter.x(), FUZZ_MAX_IMAGE_SIZE / 2);
-        EXPECT_EQ(windowCenter.y(), FUZZ_MAX_IMAGE_SIZE / 2);
-        EXPECT_EQ(windowSize.x(), FUZZ_MAX_IMAGE_SIZE);
-        EXPECT_EQ(windowSize.y(), FUZZ_MAX_IMAGE_SIZE);
-    }
+    // Set window parameters; the domains keep every defined window inside the image
+    const bool windowDefined = window_width > 0 && window_height > 0;
+    const Eigen::Vector2i windowCenter =
+        windowDefined ? Eigen::Vector2i(window_center_x, window_center_y) : Eigen::Vector2i::Zero();
+    const Eigen::Vector2i windowSize =
+        windowDefined ? Eigen::Vector2i(window_width, window_height) : Eigen::Vector2i::Zero();
+    RegionsOfInterestSelectAlgorithm const algorithm{
+        RegionsOfInterestSelectConfig::create(RegionsOfInterestSelectConfig::kDefaultMaxSeparationPx,
+                                              RegionsOfInterestSelectConfig::kDefaultMinDetectionPixels,
+                                              Eigen::Vector2i::Constant(FUZZ_MAX_IMAGE_SIZE),
+                                              windowCenter,
+                                              windowSize)};
 
     std::array<RegionOfInterest, MAX_NUMBER_REGIONS> regions{};
     regions[0].numberOfPixels = region_pixels;
@@ -108,6 +113,14 @@ void fuzzWindowingBehavior(int32_t window_center_x,
 
     RegionOfInterest result = algorithm.update(regions);
     EXPECT_GE(result.numberOfPixels, 0);
+
+    // Without a window, a region is kept iff it is strictly inside the image and above threshold
+    if (!windowDefined) {
+        const bool insideImage =
+            region_x > 0 && region_x < FUZZ_MAX_IMAGE_SIZE && region_y > 0 && region_y < FUZZ_MAX_IMAGE_SIZE;
+        const bool aboveThreshold = region_pixels > RegionsOfInterestSelectConfig::kDefaultMinDetectionPixels;
+        EXPECT_EQ(insideImage && aboveThreshold ? region_pixels : 0, result.numberOfPixels);
+    }
 }
 
 FUZZ_TEST(RegionsOfInterestSelectFuzz, fuzzWindowingBehavior)
@@ -153,8 +166,7 @@ void fuzzRegionMerging(int32_t maxSeparation,
     regions[2].regionCenter << region3_x, region3_y;
     regions[2].regionSize << 10, 10;
 
-    RegionsOfInterestSelectAlgorithm algorithm;
-    algorithm.setMaxRoiSeparation(maxSeparation);
+    RegionsOfInterestSelectAlgorithm const algorithm = makeAlgorithm(maxSeparation);
 
     RegionOfInterest result = algorithm.update(regions);
 
@@ -193,11 +205,8 @@ void fuzzEdgeCases(int32_t maxSeparation, int32_t minDetectionSize) {
     if constexpr (MAX_NUMBER_REGIONS < 2) {
         return;
     }
-    RegionsOfInterestSelectAlgorithm algorithm;
-
     // Test with extreme parameter values
-    algorithm.setMaxRoiSeparation(maxSeparation);
-    algorithm.setMinimumDetectionSize(minDetectionSize);
+    RegionsOfInterestSelectAlgorithm const algorithm = makeAlgorithm(maxSeparation, minDetectionSize);
 
     // Create regions at extreme positions
     std::array<RegionOfInterest, MAX_NUMBER_REGIONS> regions{};
@@ -239,8 +248,7 @@ void fuzzFullRegionArray(int32_t maxSeparation, int32_t basePixelCount, int32_t 
         regions[i].regionSize << 10, 10;
     }
 
-    RegionsOfInterestSelectAlgorithm algorithm;
-    algorithm.setMaxRoiSeparation(maxSeparation);
+    RegionsOfInterestSelectAlgorithm const algorithm = makeAlgorithm(maxSeparation);
 
     RegionOfInterest result = algorithm.update(regions);
     EXPECT_GE(result.numberOfPixels, 0);

@@ -7,21 +7,25 @@
 // Minimum number of regions near the barycenter for them to be merged
 static constexpr int32_t kMinRegionsToMerge = 2;
 
-/*! Algorithm constructor */
-RegionsOfInterestSelectAlgorithm::RegionsOfInterestSelectAlgorithm() = default;
-
-/*! Algorithm destructor */
-RegionsOfInterestSelectAlgorithm::~RegionsOfInterestSelectAlgorithm() = default;
+/**
+ * @brief Constructs the algorithm from a validated configuration
+ *
+ * @param config Validated configuration
+ */
+RegionsOfInterestSelectAlgorithm::RegionsOfInterestSelectAlgorithm(const RegionsOfInterestSelectConfig& config)
+    : cfg(config) {
+    this->computeWindow();
+}
 
 /**
- * @brief Performs a complete reset of the algorithm
+ * @brief Replaces the configuration and recomputes the window corners
  *
- * The algorithm holds no time varying state. This method recomputes the window
- * corners from the configured window and image parameters.
- *
- * @throws fsw::invalid_argument If the window extends outside the image
+ * @param config Validated configuration
  */
-void RegionsOfInterestSelectAlgorithm::reset() { this->computeWindow(); }
+void RegionsOfInterestSelectAlgorithm::setConfig(const RegionsOfInterestSelectConfig& config) {
+    this->cfg = config;
+    this->computeWindow();
+}
 
 /**
  * @brief Main update method that processes regions and identifies the key ROI
@@ -110,46 +114,25 @@ bool RegionsOfInterestSelectAlgorithm::regionInWindow(const RegionOfInterest& re
 /**
  * @brief Computes the corner points of the windowing rectangle
  *
- * This method calculates the top-left and bottom-right corners based on the
- * window center and dimensions. If no window is defined (center is zero or either
- * dimension is zero), the window center and size are overwritten to cover the
- * entire image.
- *
- * The method validates that the computed window stays within image boundaries
- * and throws exceptions if the window extends outside.
- *
- * @throws fsw::invalid_argument If window extends beyond left edge
- * @throws fsw::invalid_argument If window extends beyond top edge
- * @throws fsw::invalid_argument If window extends beyond right edge
- * @throws fsw::invalid_argument If window extends beyond bottom edge
+ * This method calculates the top-left and bottom-right corners from the configured
+ * window center and size. If no window is defined (center is zero or either
+ * dimension is zero), the window covers the entire image. The Config guarantees
+ * the window lies inside the image.
  */
 void RegionsOfInterestSelectAlgorithm::computeWindow() {
-    // If no window is defined, use entire image
-    if (this->windowCenter.isZero() || this->windowWidth == 0 || this->windowHeight == 0) {
-        this->windowCenter.x() = this->imageSize.x() / 2;
-        this->windowCenter.y() = this->imageSize.y() / 2;
-        this->windowWidth = this->imageSize.x();
-        this->windowHeight = this->imageSize.y();
-    }
-    // Compute window corners from center and size
-    this->windowPointTopLeft.x() = this->windowCenter.x() - this->windowWidth / 2;
-    this->windowPointTopLeft.y() = this->windowCenter.y() - this->windowHeight / 2;
-    this->windowPointBottomRight.x() = this->windowCenter.x() + this->windowWidth / 2;
-    this->windowPointBottomRight.y() = this->windowCenter.y() + this->windowHeight / 2;
+    Eigen::Vector2i center = this->cfg.getWindowCenter();
+    Eigen::Vector2i size = this->cfg.getWindowSize();
 
-    // Validate window boundaries
-    if (windowPointTopLeft.x() < 0) {
-        FSW_THROW_INVALID_ARGUMENT("Window went outside of the image to the left");
+    // If no window is defined, use entire image
+    if (center.isZero() || size.x() == 0 || size.y() == 0) {
+        size = this->cfg.getImageSize();
+        center = size / 2;
     }
-    if (windowPointTopLeft.y() < 0) {
-        FSW_THROW_INVALID_ARGUMENT("Window went outside of the image to the top");
-    }
-    if (windowPointBottomRight.x() > this->imageSize.x()) {
-        FSW_THROW_INVALID_ARGUMENT("Window went outside of the image to the right");
-    }
-    if (windowPointBottomRight.y() > this->imageSize.y()) {
-        FSW_THROW_INVALID_ARGUMENT("Window went outside of the image to the bottom");
-    }
+
+    // Compute window corners from center and size
+    const Eigen::Vector2i halfSize = size / 2;
+    this->windowPointTopLeft = center - halfSize;
+    this->windowPointBottomRight = center + halfSize;
 }
 
 /**
@@ -176,7 +159,7 @@ RegionOfInterest RegionsOfInterestSelectAlgorithm::identifyRoi(
     const std::array<RegionOfInterest, MAX_NUMBER_REGIONS>& regions) const {
     RegionOfInterest keyRegion{};
     Eigen::Vector2i cobBarycenter = Eigen::Vector2i::Zero();
-    const auto threshold = this->minDetectionPixel;
+    const auto threshold = this->cfg.getMinimumDetectionSize();
 
     // Check if all regions are below detection threshold
     const auto all_zero = std::ranges::all_of(
@@ -201,7 +184,8 @@ RegionOfInterest RegionsOfInterestSelectAlgorithm::identifyRoi(
         cobBarycenter /= totalPixels;
 
         // Count regions close to barycenter (squared distances, exact in int64)
-        const int64_t maxSeparationSq = static_cast<int64_t>(this->maxSeparation) * this->maxSeparation;
+        const int32_t maxSeparation = this->cfg.getMaxRoiSeparation();
+        const int64_t maxSeparationSq = static_cast<int64_t>(maxSeparation) * maxSeparation;
         auto numberOfRegionsCloseToBarycenter = 0;
         for (auto const& region : nonZeroRegions) {
             if (const Eigen::Vector2i distanceToBarycenter = region.centerOfBrightness - cobBarycenter;
@@ -223,32 +207,12 @@ RegionOfInterest RegionsOfInterestSelectAlgorithm::identifyRoi(
 
         // Set region size based on maxSeparation (square inscribed in separation circle)
         const auto sizePx =
-            static_cast<int32_t>(floorf(static_cast<float>(this->maxSeparation) / std::numbers::sqrt2_v<float>));
+            static_cast<int32_t>(floorf(static_cast<float>(maxSeparation) / std::numbers::sqrt2_v<float>));
         keyRegion.regionSize = Eigen::Vector2i(sizePx, sizePx);
     }
 
     return keyRegion;
 }
-
-/**
- * @brief Sets the maximum pixel separation for region merging
- *
- * Regions whose centers of brightness are within this distance of the pixel-weighted
- * barycenter are considered potentially part of the same object and may be merged.
- * Also sets the output region size.
- *
- * @param pixelSeparation Maximum separation distance in pixels
- */
-void RegionsOfInterestSelectAlgorithm::setMaxRoiSeparation(const int32_t pixelSeparation) {
-    this->maxSeparation = pixelSeparation;
-}
-
-/**
- * @brief Gets the current maximum ROI separation setting
- *
- * @return int32_t Maximum separation in pixels
- */
-int32_t RegionsOfInterestSelectAlgorithm::getMaxRoiSeparation() const { return this->maxSeparation; }
 
 /**
  * @brief Sets the camera ID for this algorithm instance
@@ -263,83 +227,3 @@ void RegionsOfInterestSelectAlgorithm::setCameraId(const int32_t id) { this->cam
  * @return int32_t Camera identifier
  */
 int32_t RegionsOfInterestSelectAlgorithm::getCameraId() const { return this->cameraId; }
-
-/**
- * @brief Sets the minimum detection size threshold
- *
- * Regions with this many pixels or fewer will be considered invalid
- * and will be filtered out during processing.
- *
- * @param pixels Pixel count a region must exceed to be a valid detection
- */
-void RegionsOfInterestSelectAlgorithm::setMinimumDetectionSize(const int32_t pixels) {
-    this->minDetectionPixel = pixels;
-}
-
-/**
- * @brief Gets the current minimum detection size
- *
- * @return int32_t Pixel count a region must exceed to be a valid detection
- */
-int32_t RegionsOfInterestSelectAlgorithm::getMinimumDetectionSize() const { return this->minDetectionPixel; }
-
-/**
- * @brief Sets the center point of the windowing mask
- *
- * The window defines a rectangular region of the image where detections are
- * considered valid. Regions outside this window will be filtered out. A zero
- * center selects the full-image window at reset.
- *
- * @param center Center point coordinates (x, y) in pixels
- */
-void RegionsOfInterestSelectAlgorithm::setWindowCenter(const Eigen::Vector2i& center) { this->windowCenter = center; }
-
-/**
- * @brief Gets the current window center coordinates
- *
- * @return Eigen::Vector2i Window center as (x, y) in pixels
- */
-Eigen::Vector2i RegionsOfInterestSelectAlgorithm::getWindowCenter() const { return this->windowCenter; }
-
-/**
- * @brief Sets the image size
- *
- * The image size defines the total number of x and y pixels.
- *
- * @param width Image width (x) in pixels
- * @param height Image height (y) in pixels
- */
-void RegionsOfInterestSelectAlgorithm::setImageSize(const int32_t width, const int32_t height) {
-    this->imageSize << width, height;
-}
-
-/**
- * @brief Gets the image size
- *
- * @return Eigen::Vector2i Image size as (x, y) in pixels
- */
-Eigen::Vector2i RegionsOfInterestSelectAlgorithm::getImageSize() const { return this->imageSize; }
-
-/**
- * @brief Sets the dimensions of the windowing mask
- *
- * The window is a rectangle centered at windowCenter with these dimensions. A zero
- * width or height selects the full-image window at reset.
- *
- * @param width Window width in pixels
- * @param height Window height in pixels
- */
-void RegionsOfInterestSelectAlgorithm::setWindowSize(const int32_t width, const int32_t height) {
-    this->windowWidth = width;
-    this->windowHeight = height;
-}
-
-/**
- * @brief Gets the current window dimensions
- *
- * @return Eigen::Vector2i Window size as (width, height) in pixels
- */
-Eigen::Vector2i RegionsOfInterestSelectAlgorithm::getWindowSize() const {
-    const Eigen::Vector2i size = {this->windowWidth, this->windowHeight};
-    return size;
-}

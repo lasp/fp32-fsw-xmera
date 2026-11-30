@@ -31,6 +31,10 @@ struct RegionOfInterest {
  */
 class RegionsOfInterestSelectConfig final {
    public:
+    static constexpr int32_t kDefaultImageSizePx = 1'024;     //!< [px] Default image width and height
+    static constexpr int32_t kDefaultMinDetectionPixels = 2;  //!< [-] Default minimum detection pixel count
+    static constexpr int32_t kDefaultMaxSeparationPx = 500;   //!< [px] Default max distance to barycenter
+
     static RegionsOfInterestSelectConfig create(int32_t maxRoiSeparation,
                                                 int32_t minimumDetectionSize,
                                                 const Eigen::Vector2i& imageSize,
@@ -119,24 +123,14 @@ class RegionsOfInterestSelectConfig final {
  */
 class RegionsOfInterestSelectAlgorithm final {
    public:
-    RegionsOfInterestSelectAlgorithm();
-    ~RegionsOfInterestSelectAlgorithm();
+    explicit RegionsOfInterestSelectAlgorithm(const RegionsOfInterestSelectConfig& config);
+
+    void setConfig(const RegionsOfInterestSelectConfig& config);
 
     RegionOfInterest update(std::array<RegionOfInterest, MAX_NUMBER_REGIONS> const& regions) const;
-    void reset();
 
-    void setMaxRoiSeparation(int32_t pixelSeparation);
-    int32_t getMaxRoiSeparation() const;
     void setCameraId(int32_t id);
     int32_t getCameraId() const;
-    void setMinimumDetectionSize(int32_t pixels);
-    int32_t getMinimumDetectionSize() const;
-    void setWindowCenter(Eigen::Vector2i const& center);
-    Eigen::Vector2i getWindowCenter() const;
-    void setWindowSize(int32_t width, int32_t height);
-    Eigen::Vector2i getWindowSize() const;
-    void setImageSize(int32_t width, int32_t height);
-    Eigen::Vector2i getImageSize() const;
 
    private:
     void computeWindow();
@@ -147,22 +141,11 @@ class RegionsOfInterestSelectAlgorithm final {
     static std::array<RegionOfInterest, MAX_NUMBER_REGIONS> orderRegions(
         std::array<RegionOfInterest, MAX_NUMBER_REGIONS> const& regions);
 
-    static constexpr int32_t kDefaultImageSizePx = 1'024;     //!< [px] Default image width and height
-    static constexpr int32_t kDefaultMinDetectionPixels = 2;  //!< [-] Default minimum detection pixel count
-    static constexpr int32_t kDefaultMaxSeparationPx = 500;   //!< [px] Default max distance to barycenter
-
-    RegionOfInterest regionOfInterest{};  //!< [-] Final region of interest (unused)
-    Eigen::Vector2i imageSize =
-        Eigen::Vector2i(kDefaultImageSizePx, kDefaultImageSizePx);  //!< [px] Size of the incoming image (width, height)
-    int32_t minDetectionPixel = kDefaultMinDetectionPixels;         //!< [-] Regions at or below this size are ignored
-    int32_t maxSeparation{kDefaultMaxSeparationPx};                 //!< [px] Max distance to barycenter for merging
-    int32_t cameraId{};                                             //!< [-] Id of the camera imaging
-    Eigen::Vector2i windowCenter = Eigen::Vector2i::Zero();         //!< [px] center of mask to be used for windowing
-    int32_t windowWidth{};                                          //!< [px] width of mask to be used for windowing
-    int32_t windowHeight{};                                         //!< [px] height of mask to be used for windowing
-    Eigen::Vector2i windowPointTopLeft = Eigen::Vector2i(0, 0);     //!< [px] top left point of window
-    Eigen::Vector2i windowPointBottomRight =
-        Eigen::Vector2i(kDefaultImageSizePx, kDefaultImageSizePx);  //!< [px] bottom right point of window
+    RegionsOfInterestSelectConfig cfg;                                 //!< Validated configuration
+    RegionOfInterest regionOfInterest{};                               //!< [-] Final region of interest (unused)
+    int32_t cameraId{};                                                //!< [-] Id of the camera imaging
+    Eigen::Vector2i windowPointTopLeft = Eigen::Vector2i::Zero();      //!< [px] top left point of window
+    Eigen::Vector2i windowPointBottomRight = Eigen::Vector2i::Zero();  //!< [px] bottom right point of window
 };
 
 #endif  // F32XMERA_REGIONS_OF_INTEREST_SELECT_ALGORITHM_H

@@ -1,20 +1,27 @@
 #include "regionsOfInterestSelect.h"
 
-/*! Module constructor */
-RegionsOfInterestSelect::RegionsOfInterestSelect() = default;
+#include "utilities/xmera/xmeraLifecycleException.h"
 
-/*! Module destructor */
-RegionsOfInterestSelect::~RegionsOfInterestSelect() = default;
+#include <stdexcept>
 
 /**
  * @brief Performs a complete reset of the module
  *
- * Resets the underlying algorithm, which recomputes the window from the configured parameters.
+ * Validates the input message connection and builds the algorithm from the
+ * configuration properties.
  *
- * @param currentSimNanos The clock time at which the function was called (nanoseconds)
- * @throws fsw::invalid_argument If the window extends outside the image
+ * @param currentSimNanos The clock time at which the function was called (nanoseconds, unused)
+ * @throws std::invalid_argument If roisInMsg is not connected
+ * @throws fsw::invalid_argument If a configuration property is invalid
  */
-void RegionsOfInterestSelect::reset(const uint64_t currentSimNanos) { this->algorithm.reset(); }
+void RegionsOfInterestSelect::reset(uint64_t /*currentSimNanos*/) {
+    if (!this->roisInMsg.isLinked()) {
+        throw std::invalid_argument("RegionsOfInterestSelect.roisInMsg wasn't connected.");
+    }
+    const RegionsOfInterestSelectConfig config = RegionsOfInterestSelectConfig::create(
+        this->maxRoiSeparation, this->minimumDetectionSize, this->imageSize, this->windowCenter, this->windowSize);
+    this->algorithm = std::make_unique<RegionsOfInterestSelectAlgorithm>(config);
+}
 
 /**
  * @brief Updates the module state and processes detected regions
@@ -28,8 +35,13 @@ void RegionsOfInterestSelect::reset(const uint64_t currentSimNanos) { this->algo
  * 5. Writes the output message with timing information
  *
  * @param currentSimNanos The clock time at which the function was called (nanoseconds)
+ * @throws XmeraLifecycleException If reset() has not been called
  */
 void RegionsOfInterestSelect::updateState(const uint64_t currentSimNanos) {
+    if (!this->algorithm) {
+        throw XmeraLifecycleException("RegionsOfInterestSelect reset() has not been called.");
+    }
+
     // Read input message containing detected regions
     const auto regionsMsgPayload = this->roisInMsg();
 
@@ -47,7 +59,7 @@ void RegionsOfInterestSelect::updateState(const uint64_t currentSimNanos) {
 
     // Process regions through algorithm
     const auto [timeTag, regionCenter, regionSize, centerOfBrightness, numberOfPixels] =
-        this->algorithm.update(regionsInput);
+        this->algorithm->update(regionsInput);
     // Convert result back to message payload format
     const RegionOfInterestMsgF32Payload regionOutMsgPayload{.timeTag = timeTag,
                                                             .centerX = regionCenter.x(),
@@ -61,128 +73,3 @@ void RegionsOfInterestSelect::updateState(const uint64_t currentSimNanos) {
     // Write output message
     this->regionOutMsg.write(regionOutMsgPayload, this->moduleID, currentSimNanos);
 }
-
-/**
- * @brief Sets the maximum pixel separation for region merging
- *
- * Delegates to the underlying algorithm.
- *
- * @param pixelSeparation Maximum separation distance in pixels
- * @throws fsw::invalid_argument If pixelSeparation is not > 0
- */
-void RegionsOfInterestSelect::setMaxRoiSeparation(int32_t const pixelSeparation) {
-    if (pixelSeparation <= 0) {
-        FSW_THROW_INVALID_ARGUMENT("regionsOfInterestSelect: maxRoiSeparation must be > 0");
-    }
-    this->algorithm.setMaxRoiSeparation(pixelSeparation);
-}
-
-/**
- * @brief Gets the current maximum ROI separation
- *
- * Delegates to the underlying algorithm.
- *
- * @return int32_t Maximum separation in pixels
- */
-int32_t RegionsOfInterestSelect::getMaxRoiSeparation() const { return this->algorithm.getMaxRoiSeparation(); }
-
-/**
- * @brief Sets the center point of the windowing mask
- *
- * Delegates to the underlying algorithm.
- *
- * @param center Window center (x, y) in pixels; zero selects the full-image window
- * @throws fsw::invalid_argument If either component is negative
- */
-void RegionsOfInterestSelect::setWindowCenter(Eigen::Vector2i const &center) {
-    if (center.x() < 0 || center.y() < 0) {
-        FSW_THROW_INVALID_ARGUMENT("regionsOfInterestSelect: windowCenter components must be >= 0");
-    }
-    Eigen::Vector2i const windowCenter = {center.x(), center.y()};
-    this->algorithm.setWindowCenter(windowCenter);
-}
-
-/**
- * @brief Gets the current window center
- *
- * Delegates to the underlying algorithm.
- *
- * @return Eigen::Vector2i Window center (x, y) in pixels
- */
-Eigen::Vector2i RegionsOfInterestSelect::getWindowCenter() const {
-    const auto windowCenter = this->algorithm.getWindowCenter();
-    const Eigen::Vector2i center = {windowCenter.x(), windowCenter.y()};
-    return center;
-}
-
-/**
- * @brief Sets the dimensions of the windowing mask
- *
- * Delegates to the underlying algorithm.
- *
- * @param size Window size (width, height) in pixels; zero selects the full-image window
- * @throws fsw::invalid_argument If either component is negative
- */
-void RegionsOfInterestSelect::setWindowSize(const Eigen::Vector2i &size) {
-    if (size.x() < 0 || size.y() < 0) {
-        FSW_THROW_INVALID_ARGUMENT("regionsOfInterestSelect: windowSize components must be >= 0");
-    }
-    this->algorithm.setWindowSize(size.x(), size.y());
-}
-
-/**
- * @brief Gets the current window dimensions
- *
- * Delegates to the underlying algorithm.
- *
- * @return Eigen::Vector2i Window size (width, height) in pixels
- */
-Eigen::Vector2i RegionsOfInterestSelect::getWindowSize() const {
-    const auto windowSize = this->algorithm.getWindowSize();
-    const Eigen::Vector2i size = {windowSize.x(), windowSize.y()};
-    return size;
-}
-
-/**
- * @brief Sets the image size
- *
- * The image size defines the total number of x and y pixels. Delegates to the underlying algorithm.
- *
- * @param size Image size (width, height) in pixels
- * @throws fsw::invalid_argument If either component is not > 0
- */
-void RegionsOfInterestSelect::setImageSize(const Eigen::Vector2i &size) {
-    if (size.x() <= 0 || size.y() <= 0) {
-        FSW_THROW_INVALID_ARGUMENT("regionsOfInterestSelect: imageSize components must be > 0");
-    }
-    this->algorithm.setImageSize(size.x(), size.y());
-}
-
-/**
- * @brief Gets the image size
- *
- * @return Eigen::Vector2i Image size as (x, y) in pixels
- */
-Eigen::Vector2i RegionsOfInterestSelect::getImageSize() const { return this->algorithm.getImageSize(); }
-
-/**
- * @brief Sets the minimum detection size threshold
- *
- * Regions with this many pixels or fewer are ignored. Delegates to the underlying algorithm.
- *
- * @param pixels Pixel count a region must exceed to be a valid detection
- * @throws fsw::invalid_argument If pixels is negative
- */
-void RegionsOfInterestSelect::setMinimumDetectionSize(const int32_t pixels) {
-    if (pixels < 0) {
-        FSW_THROW_INVALID_ARGUMENT("regionsOfInterestSelect: minimumDetectionSize must be >= 0");
-    }
-    this->algorithm.setMinimumDetectionSize(pixels);
-}
-
-/**
- * @brief Gets the minimum detection size threshold
- *
- * @return int32_t Pixel count a region must exceed to be a valid detection
- */
-int32_t RegionsOfInterestSelect::getMinimumDetectionSize() const { return this->algorithm.getMinimumDetectionSize(); }
