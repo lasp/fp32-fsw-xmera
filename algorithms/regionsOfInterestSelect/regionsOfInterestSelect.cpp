@@ -14,7 +14,7 @@ RegionsOfInterestSelect::~RegionsOfInterestSelect() = default;
  * @param currentSimNanos The clock time at which the function was called (nanoseconds)
  * @throws fsw::invalid_argument If the window extends outside the image
  */
-void RegionsOfInterestSelect::reset(uint64_t currentSimNanos) { this->algorithm.reset(); }
+void RegionsOfInterestSelect::reset(const uint64_t currentSimNanos) { this->algorithm.reset(); }
 
 /**
  * @brief Updates the module state and processes detected regions
@@ -29,9 +29,9 @@ void RegionsOfInterestSelect::reset(uint64_t currentSimNanos) { this->algorithm.
  *
  * @param currentSimNanos The clock time at which the function was called (nanoseconds)
  */
-void RegionsOfInterestSelect::updateState(uint64_t currentSimNanos) {
+void RegionsOfInterestSelect::updateState(const uint64_t currentSimNanos) {
     // Read input message containing detected regions
-    auto regionsMsgPayload = this->roisInMsg();
+    const auto regionsMsgPayload = this->roisInMsg();
 
     // Convert message payload to algorithm structures
     std::array<RegionOfInterest, MAX_NUMBER_REGIONS> regionsInput{};
@@ -46,16 +46,17 @@ void RegionsOfInterestSelect::updateState(uint64_t currentSimNanos) {
     }
 
     // Process regions through algorithm
-    auto [timeTag, regionCenter, regionSize, centerOfBrightness, numberOfPixels] = this->algorithm.update(regionsInput);
+    const auto [timeTag, regionCenter, regionSize, centerOfBrightness, numberOfPixels] =
+        this->algorithm.update(regionsInput);
     // Convert result back to message payload format
-    RegionOfInterestMsgPayload regionOutMsgPayload{.timeTag = timeTag,
-                                                   .centerX = regionCenter.x(),
-                                                   .centerY = regionCenter.y(),
-                                                   .width = regionSize.x(),
-                                                   .height = regionSize.y(),
-                                                   .numberOfPixels = numberOfPixels,
-                                                   .centerOfBrightnessX = centerOfBrightness.x(),
-                                                   .centerOfBrightnessY = centerOfBrightness.y()};
+    const RegionOfInterestMsgPayload regionOutMsgPayload{.timeTag = timeTag,
+                                                         .centerX = regionCenter.x(),
+                                                         .centerY = regionCenter.y(),
+                                                         .width = regionSize.x(),
+                                                         .height = regionSize.y(),
+                                                         .numberOfPixels = numberOfPixels,
+                                                         .centerOfBrightnessX = centerOfBrightness.x(),
+                                                         .centerOfBrightnessY = centerOfBrightness.y()};
 
     // Write output message
     this->regionOutMsg.write(regionOutMsgPayload, this->moduleID, currentSimNanos);
@@ -101,8 +102,8 @@ void RegionsOfInterestSelect::setWindowCenter(Eigen::Vector2i const &center) {
  * @return Eigen::Vector2i Window center (x, y) in pixels
  */
 Eigen::Vector2i RegionsOfInterestSelect::getWindowCenter() const {
-    auto windowCenter = this->algorithm.getWindowCenter();
-    Eigen::Vector2i center = {windowCenter.x(), windowCenter.y()};
+    const auto windowCenter = this->algorithm.getWindowCenter();
+    const Eigen::Vector2i center = {windowCenter.x(), windowCenter.y()};
     return center;
 }
 
@@ -126,8 +127,8 @@ void RegionsOfInterestSelect::setWindowSize(int32_t const width, int32_t const h
  * @return Eigen::Vector2i Window size (width, height) in pixels
  */
 Eigen::Vector2i RegionsOfInterestSelect::getWindowSize() const {
-    auto windowSize = this->algorithm.getWindowSize();
-    Eigen::Vector2i size = {windowSize.x(), windowSize.y()};
+    const auto windowSize = this->algorithm.getWindowSize();
+    const Eigen::Vector2i size = {windowSize.x(), windowSize.y()};
     return size;
 }
 

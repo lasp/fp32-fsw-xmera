@@ -29,8 +29,6 @@ void RegionsOfInterestSelectAlgorithm::reset() { this->computeWindow(); }
  */
 RegionOfInterest RegionsOfInterestSelectAlgorithm::update(
     const std::array<RegionOfInterest, MAX_NUMBER_REGIONS>& regions) const {
-    RegionOfInterest outputRegion{};
-
     // Apply spatial windowing to filter regions
     auto const regionsWindowed = this->applyWindow(regions);
 
@@ -38,7 +36,7 @@ RegionOfInterest RegionsOfInterestSelectAlgorithm::update(
     auto const windowedAndOrderedRegions = RegionsOfInterestSelectAlgorithm::orderRegions(regionsWindowed);
 
     // Identify the key region of interest
-    outputRegion = this->identifyRoi(windowedAndOrderedRegions);
+    const RegionOfInterest outputRegion = this->identifyRoi(windowedAndOrderedRegions);
 
     return outputRegion;
 }
@@ -97,7 +95,7 @@ std::array<RegionOfInterest, MAX_NUMBER_REGIONS> RegionsOfInterestSelectAlgorith
  * @return bool True if center of brightness is within window bounds, false otherwise
  */
 bool RegionsOfInterestSelectAlgorithm::regionInWindow(const RegionOfInterest& region) const {
-    Eigen::Vector2i centerOfBrightness = region.centerOfBrightness;
+    const Eigen::Vector2i centerOfBrightness = region.centerOfBrightness;
     return (windowPointTopLeft.x() < centerOfBrightness.x() && windowPointTopLeft.y() < centerOfBrightness.y() &&
             windowPointBottomRight.x() > centerOfBrightness.x() && windowPointBottomRight.y() > centerOfBrightness.y());
 }
@@ -171,7 +169,7 @@ RegionOfInterest RegionsOfInterestSelectAlgorithm::identifyRoi(
     const std::array<RegionOfInterest, MAX_NUMBER_REGIONS>& regions) const {
     RegionOfInterest keyRegion{};
     Eigen::Vector2i cobBarycenter = Eigen::Vector2i::Zero();
-    auto threshold = this->minDetectionPixel;
+    const auto threshold = this->minDetectionPixel;
 
     // Check if all regions are below detection threshold
     const auto all_zero = std::ranges::all_of(
@@ -198,7 +196,7 @@ RegionOfInterest RegionsOfInterestSelectAlgorithm::identifyRoi(
         // Count regions close to barycenter
         auto numberOfRegionsCloseToBarycenter = 0;
         for (auto const& region : nonZeroRegions) {
-            if (auto distanceToBarycenter = region.centerOfBrightness - cobBarycenter;
+            if (const Eigen::Vector2i distanceToBarycenter = region.centerOfBrightness - cobBarycenter;
                 distanceToBarycenter.norm() < this->maxSeparation) {
                 ++numberOfRegionsCloseToBarycenter;
             }
@@ -248,7 +246,7 @@ int32_t RegionsOfInterestSelectAlgorithm::getMaxRoiSeparation() const { return t
  *
  * @param id Camera identifier
  */
-void RegionsOfInterestSelectAlgorithm::setCameraId(int32_t id) { this->cameraId = id; }
+void RegionsOfInterestSelectAlgorithm::setCameraId(const int32_t id) { this->cameraId = id; }
 
 /**
  * @brief Gets the current camera ID
@@ -265,7 +263,9 @@ int32_t RegionsOfInterestSelectAlgorithm::getCameraId() const { return this->cam
  *
  * @param pixels Pixel count a region must exceed to be a valid detection
  */
-void RegionsOfInterestSelectAlgorithm::setMinimumDetectionSize(int32_t pixels) { this->minDetectionPixel = pixels; }
+void RegionsOfInterestSelectAlgorithm::setMinimumDetectionSize(const int32_t pixels) {
+    this->minDetectionPixel = pixels;
+}
 
 /**
  * @brief Gets the current minimum detection size
@@ -331,6 +331,6 @@ void RegionsOfInterestSelectAlgorithm::setWindowSize(const int32_t width, const 
  * @return Eigen::Vector2i Window size as (width, height) in pixels
  */
 Eigen::Vector2i RegionsOfInterestSelectAlgorithm::getWindowSize() const {
-    Eigen::Vector2i center = {this->windowWidth, this->windowHeight};
-    return center;
+    const Eigen::Vector2i size = {this->windowWidth, this->windowHeight};
+    return size;
 }
