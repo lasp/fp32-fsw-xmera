@@ -49,7 +49,7 @@ void RegionsOfInterestSelect::updateState(uint64_t currentSimNanos) {
     RegionOfInterestMsgPayload regionOutMsgPayload{.timeTag = timeTag,
                                                    .centerX = regionCenter.x(),
                                                    .centerY = regionCenter.y(),
-                                                   .width = regionCenter.y(),
+                                                   .width = regionSize.x(),
                                                    .height = regionSize.y(),
                                                    .numberOfPixels = numberOfPixels,
                                                    .centerOfBrightnessX = centerOfBrightness.x(),
