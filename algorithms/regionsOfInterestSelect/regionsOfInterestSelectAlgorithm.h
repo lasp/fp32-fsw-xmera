@@ -67,16 +67,22 @@ class RegionsOfInterestSelectAlgorithm {
     static std::array<RegionOfInterest, MAX_NUMBER_REGIONS> orderRegions(
         std::array<RegionOfInterest, MAX_NUMBER_REGIONS> const &regions);
 
-    RegionOfInterest regionOfInterest{};                         //!< [-] Final region of interest (unused)
-    Eigen::Vector2i imageSize = Eigen::Vector2i(1'024, 1'024);   //!< [px] Size of the incoming image (width, height)
-    int32_t minDetectionPixel = 2;                               //!< [-] Regions at or below this size are ignored
-    int32_t maxSeparation{500};                                  //!< [px] Max distance to barycenter for merging
-    int32_t cameraId{};                                          //!< [-] Id of the camera imaging
-    Eigen::Vector2i windowCenter = Eigen::Vector2i::Zero();      //!< [px] center of mask to be used for windowing
-    int32_t windowWidth{};                                       //!< [px] width of mask to be used for windowing
-    int32_t windowHeight{};                                      //!< [px] height of mask to be used for windowing
-    Eigen::Vector2i windowPointTopLeft = Eigen::Vector2i(0, 0);  //!< [px] top left point of window
-    Eigen::Vector2i windowPointBottomRight = Eigen::Vector2i(1'024, 1'024);  //!< [px] bottom right point of window
+    static constexpr int32_t kDefaultImageSizePx = 1'024;     //!< [px] Default image width and height
+    static constexpr int32_t kDefaultMinDetectionPixels = 2;  //!< [-] Default minimum detection pixel count
+    static constexpr int32_t kDefaultMaxSeparationPx = 500;   //!< [px] Default max distance to barycenter
+
+    RegionOfInterest regionOfInterest{};  //!< [-] Final region of interest (unused)
+    Eigen::Vector2i imageSize =
+        Eigen::Vector2i(kDefaultImageSizePx, kDefaultImageSizePx);  //!< [px] Size of the incoming image (width, height)
+    int32_t minDetectionPixel = kDefaultMinDetectionPixels;         //!< [-] Regions at or below this size are ignored
+    int32_t maxSeparation{kDefaultMaxSeparationPx};                 //!< [px] Max distance to barycenter for merging
+    int32_t cameraId{};                                             //!< [-] Id of the camera imaging
+    Eigen::Vector2i windowCenter = Eigen::Vector2i::Zero();         //!< [px] center of mask to be used for windowing
+    int32_t windowWidth{};                                          //!< [px] width of mask to be used for windowing
+    int32_t windowHeight{};                                         //!< [px] height of mask to be used for windowing
+    Eigen::Vector2i windowPointTopLeft = Eigen::Vector2i(0, 0);     //!< [px] top left point of window
+    Eigen::Vector2i windowPointBottomRight =
+        Eigen::Vector2i(kDefaultImageSizePx, kDefaultImageSizePx);  //!< [px] bottom right point of window
 };
 
 #endif  // F32XMERA_REGIONS_OF_INTEREST_SELECT_ALGORITHM_H

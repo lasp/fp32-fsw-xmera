@@ -1,5 +1,10 @@
 #include "regionsOfInterestSelectAlgorithm.h"
 
+#include <numbers>
+
+// Minimum number of regions near the barycenter for them to be merged
+static constexpr int32_t kMinRegionsToMerge = 2;
+
 /*! Algorithm constructor */
 RegionsOfInterestSelectAlgorithm::RegionsOfInterestSelectAlgorithm() = default;
 
@@ -203,7 +208,7 @@ RegionOfInterest RegionsOfInterestSelectAlgorithm::identifyRoi(
         }
 
         // Decide whether to use single region or merged composite
-        if (numberOfRegionsCloseToBarycenter < 2) {
+        if (numberOfRegionsCloseToBarycenter < kMinRegionsToMerge) {
             // Only one significant region - use it directly
             keyRegion = regions.at(0);
         } else {
@@ -214,8 +219,8 @@ RegionOfInterest RegionsOfInterestSelectAlgorithm::identifyRoi(
         }
 
         // Set region size based on maxSeparation (square inscribed in separation circle)
-        keyRegion.regionSize = Eigen::Vector2i(std::floor(this->maxSeparation / std::sqrt(2)),
-                                               std::floor(this->maxSeparation / std::sqrt(2)));
+        keyRegion.regionSize = Eigen::Vector2i(std::floor(this->maxSeparation / std::numbers::sqrt2),
+                                               std::floor(this->maxSeparation / std::numbers::sqrt2));
     }
 
     return keyRegion;
