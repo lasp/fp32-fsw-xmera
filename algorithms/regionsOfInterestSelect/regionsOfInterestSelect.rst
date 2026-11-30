@@ -1,3 +1,7 @@
+.. raw:: latex
+
+    {\LARGE \textbf{regionsOfInterestSelect}}
+
 Executive Summary
 -----------------
 
@@ -14,6 +18,10 @@ fragmented across multiple detections due to saturation or image processing arti
 This module is designed for visual object tracking applications including star tracking, orbital debris detection,
 and autonomous spacecraft navigation systems where robust target identification is required despite varying image
 quality and detection fragmentation.
+
+This is an FP32 module. The selection is integer pixel arithmetic, with barycenter sums accumulated in ``int64_t``.
+The only floating-point operation, the output region size, runs in ``float``. Time tags stay ``double`` in the
+F32 messages and pass through unchanged.
 
 
 Message Connection Descriptions
@@ -37,7 +45,97 @@ provides information on what this message is used for.
     * - roisInMsg
       - :ref:`RegionsIdentifiedMsgF32Payload`
       - Input message containing an array of detected regions from image processing, each with center coordinates,
-        dimensions, pixel count, and center of brightness.
+        dimensions, pixel count, and time tag. It has no center-of-brightness fields: the adapter uses each region's
+        center as its center of brightness.
+
+Module Parameters
+-----------------
+.. list-table:: Module Parameters
+    :widths: 25 15 10 15 40 30
+    :header-rows: 1
+
+    * - Parameter Name
+      - Type
+      - Units
+      - Default
+      - Description
+      - Bounds
+    * - maxRoiSeparation
+      - int32_t
+      - [px]
+      - 500
+      - Maximum distance from the barycenter for a region to count as close. It also sets the output region size.
+      - Must be more than zero
+    * - minimumDetectionSize
+      - int32_t
+      - [-]
+      - 2
+      - Regions with this many pixels or fewer are ignored.
+      - Must be zero or more
+    * - imageSize
+      - Eigen::Vector2i
+      - [px]
+      - (1024, 1024)
+      - Image width and height.
+      - Both components more than zero
+    * - windowCenter
+      - Eigen::Vector2i
+      - [px]
+      - (0, 0)
+      - Window center. Zero selects the full-image window.
+      - Both components zero or more
+    * - windowSize
+      - Eigen::Vector2i
+      - [px]
+      - (0, 0)
+      - Window width and height. A zero component selects the full-image window.
+      - Both components zero or more; the window must lie inside the image
+
+``RegionsOfInterestSelectConfig::create`` applies these limits at ``reset()``. If a parameter is not in its
+limits, ``create`` throws ``fsw::invalid_argument``.
+
+Module Assumptions and Limitations
+-----------------------------------
+
+**Algorithm Assumptions:**
+
+The module implementation relies on the following assumptions regarding input data and operating conditions:
+
+#. Region pixel count provides a monotonic relationship with target brightness or significance within each frame
+#. Input region centers of brightness are expressed in a consistent image coordinate frame
+
+**Operational Limitations:**
+
+#. **Input Capacity:** Processing is constrained to ``MAX_NUMBER_REGIONS`` input regions per execution cycle. Excess
+   detections are not processed.
+#. **Temporal Independence:** Each module execution is stateless with respect to previous frames. No temporal
+   correlation or tracking is performed across successive updates.
+#. **Window Validation:** A window extending beyond the image bounds is rejected by
+   ``RegionsOfInterestSelectConfig::create`` at ``reset()``.
+#. **Merging Includes Every Valid Region:** Once two valid regions are close to the barycenter, the merged region
+   includes all valid regions, even one farther than :math:`d_{\mathrm{max}}`, such as a star or a hot pixel. A strong
+   distant detection pulls the barycenter, and therefore the output window, away from the target. Distinct objects are
+   only discriminated when no merge occurs.
+#. **Center of Brightness:** The input message has no center-of-brightness fields, so the adapter uses each region's
+   center. Windowing and the barycenter therefore act on region centers.
+#. **Edge Pixels:** Window bounds are exclusive, so the full-image window always excludes the first column and row
+   (``x = 0``, ``y = 0``). For an odd image width or height, integer halving also excludes the last column or row.
+#. **Output Size Precision:** The region size is computed in ``float``. For ``maxRoiSeparation >= 4756`` it can be 1 px
+   smaller than the exact :math:`\lfloor d_{\mathrm{max}} / \sqrt{2} \rfloor`.
+#. **Merged Time Tag:** A merged region has a zero time tag. A passed-through region keeps its own.
+
+Module Architecture
+-------------------
+The module has two layers:
+
+- **Adapter (``regionsOfInterestSelect.h/.cpp``, ``class RegionsOfInterestSelect : SysModel``).** It reads the
+  input message and converts each region to a ``RegionOfInterest``, using the region center as the center of
+  brightness. Then it uses the algorithm and writes the output message. The adapter holds the algorithm in a
+  ``std::unique_ptr``. It constructs the algorithm in ``reset()``, after it makes sure that ``roisInMsg`` is
+  linked.
+- **Algorithm (``regionsOfInterestSelectAlgorithm.h/.cpp``, ``class RegionsOfInterestSelectAlgorithm``).** Pure
+  algorithm: no SysModel and no messages. Its validated ``RegionsOfInterestSelectConfig`` holds the parameters.
+  ``update()`` gets an array of ``MAX_NUMBER_REGIONS`` regions and gives the selected region.
 
 Detailed Module Description
 ---------------------------
@@ -90,7 +188,8 @@ Region Ordering and Selection
 
 Following spatial windowing, valid regions are sorted in descending order by pixel count. This ordering assumes
 that pixel count serves as a reliable proxy for target brightness or significance, with larger detected regions
-corresponding to more prominent objects in the scene.
+corresponding to more prominent objects in the scene. Regions with equal pixel counts keep their input order, so
+the earlier input slot wins a tie.
 
 Prior to sorting, regions are filtered against a minimum detection threshold to eliminate noise and spurious
 detections. The set of valid regions is defined as:
@@ -137,10 +236,11 @@ norm. This count determines the subsequent merging behavior:
     * - :math:`N_{\mathrm{close}} < 2`
       - Return the largest region without modification, as only one significant region exists
     * - :math:`N_{\mathrm{close}} \geq 2`
-      - Merge all regions into a composite region centered at the barycenter
+      - Merge all valid regions into a composite region centered at the barycenter
 
-This approach provides robustness against detection fragmentation while maintaining the ability to discriminate
-between genuinely distinct objects separated by distances exceeding :math:`d_{\mathrm{max}}`.
+This approach provides robustness against detection fragmentation. Distinct objects separated by distances exceeding
+:math:`d_{\mathrm{max}}` are discriminated only when no merge occurs: a merge includes every valid region (see
+Module Assumptions and Limitations).
 
 Merged Region Properties
 ^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -167,7 +267,8 @@ The total pixel count represents the sum across all valid input regions:
 
     N_{\mathrm{ROI,pixels}} = \sum_{r \in \mathcal{R}_{\mathrm{valid}}} N_{\mathrm{pixels}}(r)
 
-This aggregation preserves the total detected brightness information.
+This aggregation preserves the total detected brightness information. The sum is accumulated in ``int64_t`` and
+clamped to the ``int`` range. The merged region's time tag is zero.
 
 **Bounding Dimensions:**
 
@@ -192,9 +293,8 @@ processing modules that no valid target was identified in the current frame.
 
 **Single Region Case:**
 
-When exactly one region exceeds the detection threshold, it is returned directly without barycentric computation.
-This optimization reduces computational overhead while maintaining algorithmic correctness for the common
-single-target scenario.
+When exactly one region exceeds the detection threshold, the barycenter equals its center of brightness, so it is
+the only close region and is returned unchanged except for its size.
 
 **Windowing Priority:**
 
@@ -219,19 +319,19 @@ software simulation. The following steps demonstrate the standard configuration 
 
 .. code-block:: python
 
-    from Basilisk.fswAlgorithms import regionsOfInterestSelect
+    from xmera.fp32 import regionsOfInterestSelectF32
 
 #. Create an instantiation of the RegionsOfInterestSelect module::
 
-    roiModule = regionsOfInterestSelect.RegionsOfInterestSelect()
-    roiModule.ModelTag = "roiModule"
+    roiModule = regionsOfInterestSelectF32.RegionsOfInterestSelect()
+    roiModule.modelTag = "roiModule"
 
 #. Configure the maximum separation distance for region merging. This parameter defines the spatial threshold
    for determining whether multiple detected regions should be merged into a single composite target:
 
 .. code-block:: python
 
-    roiModule.setMaxRoiSeparation(100)  # pixels
+    roiModule.maxRoiSeparation = 100  # pixels
 
    Regions with centers of brightness separated by less than this distance from the barycenter may be merged,
    depending on the proximity analysis outcome.
@@ -240,11 +340,9 @@ software simulation. The following steps demonstrate the standard configuration 
 
 .. code-block:: python
 
-    import numpy as np
-    windowCenter = np.array([512, 384], dtype=int)  # pixels
-    roiModule.setWindowCenter(windowCenter)
-    roiModule.setWindowSize(640, 480)  # width, height in pixels
-    roiModule.setImageSize(1250, 1000)  # width, height in pixels
+    roiModule.windowCenter = [512, 384]  # pixels
+    roiModule.windowSize = [640, 480]  # width, height in pixels
+    roiModule.imageSize = [1250, 1000]  # width, height in pixels
 
    Windowing restricts processing to a rectangular subregion of the image frame. Regions with centers of
    brightness outside this window are excluded regardless of their brightness. Omit this configuration to
@@ -255,9 +353,10 @@ software simulation. The following steps demonstrate the standard configuration 
     roiModule.roisInMsg.subscribeTo(regionsInMsg)
 
    The input message must contain an array of detected regions, each characterized by center coordinates,
-   dimensions, pixel count, and center of brightness position.
+   dimensions, and pixel count.
 
-#. Register the module with the simulation task manager::
+#. Register the module with the simulation task manager. ``reset()`` runs at ``InitializeSimulation()``. It
+   raises ``RuntimeError`` if ``roisInMsg`` is not linked or a parameter is not in its limits::
 
     sim.AddModelToTask(taskName, roiModule)
 
@@ -281,7 +380,7 @@ excluded as noise or spurious detections:
 
 .. code-block:: python
 
-    roiModule.setMinimumDetectionSize(10)  # pixels
+    roiModule.minimumDetectionSize = 10  # pixels
 
 This parameter should be tuned based on the expected signal-to-noise characteristics of the imaging system
 and the anticipated size of valid targets. Conservative (larger) values reduce false positive detections at
@@ -290,7 +389,7 @@ the cost of potentially missing dim or small targets.
 Module Verification
 -------------------
 
-A comprehensive verification suite is provided in the ``tests`` directory to validate module functionality
+A comprehensive verification suite is provided in the ``_tests`` directory to validate module functionality
 across a range of operating conditions:
 
 .. list-table:: Test Suite Components
@@ -305,19 +404,3 @@ across a range of operating conditions:
       - Fuzz testing for robustness validation with randomized inputs
     * - ``test_regionsOfInterestSelect.py``
       - Integration tests within full simulation framework
-
-Module Assumptions and Limitations
------------------------------------
-
-**Algorithm Assumptions:**
-
-The module implementation relies on the following assumptions regarding input data and operating conditions:
-
-#. Region pixel count provides a monotonic relationship with target brightness or significance within each frame
-#. Input region centers of brightness are expressed in a consistent image coordinate frame
-
-**Operational Limitations:**
-
-#. **Input Capacity:** Processing is constrained to ``MAX_NUMBER_REGIONS`` input regions per execution cycle. Excess detections are not processed.
-#. **Temporal Independence:** Each module execution is stateless with respect to previous frames. No temporal correlation or tracking is performed across successive updates.
-#. **Window Validation:** Spatial window boundary checking assumes standard image dimensions. User-specified windows extending beyond image bounds will trigger validation errors during initialization.

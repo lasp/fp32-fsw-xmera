@@ -1,0 +1,45 @@
+// RegionsOfInterestSelectAlgorithm::update() flow chart.
+// Render: dot -Tpng -Gdpi=150 regionsOfInterestSelectUpdate.dot -o regionsOfInterestSelectUpdate.png
+digraph regionsOfInterestSelectUpdate {
+    rankdir=TB;
+    nodesep=0.4;
+    ranksep=0.35;
+    node [fontname="Helvetica", fontsize=11, shape=box, style="rounded,filled", fillcolor="#ffffff"];
+    edge [fontname="Helvetica", fontsize=10];
+
+    label="RegionsOfInterestSelectAlgorithm::update";
+    labelloc=t;
+    fontname="Helvetica-Bold"; fontsize=12;
+
+    start [label="Detected regions (up to MAX_NUMBER_REGIONS)\neach with center of brightness pᵢ and pixel count Nᵢ", style="filled", fillcolor="#dde8f5"];
+
+    window [label="Keep only regions inside the search window\ntopLeft < pᵢ < bottomRight"];
+    order [label="Sort regions by size, largest first\nN₁ ≥ N₂ ≥ …  (tie: earlier input first)"];
+
+    anyValid [label="Any region larger than\nthe detection threshold?\nNᵢ > N_min", shape=diamond, style="filled", fillcolor="#fff4cc"];
+    empty [label="No target found\nreturn an empty region (all zeros)", fillcolor="#f6d5d5"];
+
+    barycenter [label="Find the pixel-weighted center of the valid regions\np̄ = Σ Nᵢ pᵢ / Σ Nᵢ"];
+    close [label="Count the valid regions near that center\nN_close = #{ ‖pᵢ − p̄‖ < d_max }"];
+    merge [label="Two or more regions\nnear the center?\nN_close ≥ 2", shape=diamond, style="filled", fillcolor="#fff4cc"];
+
+    passThrough [label="Regions are far apart\nreturn the largest region as is", fillcolor="#e6f2e6"];
+    merged [label="Nearby regions are pieces of one target\nmerge all valid regions at the center\np = p̄,  N = Σ Nᵢ,  timeTag = 0", fillcolor="#e6f2e6"];
+
+    size [label="Set the output box size\nw = h = ⌊d_max / √2⌋"];
+    publish [label="Return the selected region", fillcolor="#d5ecd5"];
+
+    start -> window;
+    window -> order;
+    order -> anyValid;
+    anyValid -> empty [label=" no"];
+    anyValid -> barycenter [label=" yes"];
+    barycenter -> close;
+    close -> merge;
+    merge -> passThrough [label=" no"];
+    merge -> merged [label=" yes"];
+    passThrough -> size;
+    merged -> size;
+    size -> publish;
+    empty -> publish;
+}
