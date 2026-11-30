@@ -1,5 +1,5 @@
-#ifndef _IMAGE_PROC_REGIONS_H_
-#define _IMAGE_PROC_REGIONS_H_
+#ifndef F32XMERA_REGIONS_OF_INTEREST_SELECT_H
+#define F32XMERA_REGIONS_OF_INTEREST_SELECT_H
 
 #include "regionsOfInterestSelectAlgorithm.h"
 
@@ -36,4 +36,4 @@ class RegionsOfInterestSelect : public SysModel {
     RegionsOfInterestSelectAlgorithm algorithm{};  //!< Core algorithm instance
 };
 
-#endif
+#endif  // F32XMERA_REGIONS_OF_INTEREST_SELECT_H

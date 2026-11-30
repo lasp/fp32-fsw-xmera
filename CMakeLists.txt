@@ -114,6 +114,7 @@ add_subdirectory(algorithms/utilities/fsw)
 # "rwMotorVoltage" "stepperMotorController"
 set(algorithms
     "regionsOfInterestPrune"
+    "regionsOfInterestSelect"
     "cobConverter"
     "attTrackingError"
     "axisToGimbalAngles"

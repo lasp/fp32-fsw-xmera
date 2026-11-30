@@ -1,4 +1,4 @@
-set(module "fswAlgorithms.imageProcessing.regionsOfInterestSelect")
+set(module "fp32.regionsOfInterestSelectF32")
 xmera_is_module_enabled("${module}" _is_enabled)
 if(NOT _is_enabled)
   return()
@@ -10,8 +10,10 @@ target_sources("${module}" PRIVATE
         regionsOfInterestSelect.cpp
 )
 
+target_include_directories("${module}" PUBLIC "..")
+
 target_link_libraries("${module}" PRIVATE
   Eigen3::Eigen
 )
 
-add_subdirectory(tests)
+add_subdirectory(_tests)

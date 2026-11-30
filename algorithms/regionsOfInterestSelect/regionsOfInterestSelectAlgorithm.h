@@ -4,8 +4,8 @@
  * the most relevant region of interest based on pixel count and spatial proximity.
  */
 
-#ifndef _IMAGE_PROC_REGIONS_ALGORITHM_H_
-#define _IMAGE_PROC_REGIONS_ALGORITHM_H_
+#ifndef F32XMERA_REGIONS_OF_INTEREST_SELECT_ALGORITHM_H
+#define F32XMERA_REGIONS_OF_INTEREST_SELECT_ALGORITHM_H
 
 #include <mission/parameters.h>
 #include <stdint.h>
@@ -80,4 +80,4 @@ class RegionsOfInterestSelectAlgorithm {
     ;  //!< [px] bottom right point of window
 };
 
-#endif
+#endif  // F32XMERA_REGIONS_OF_INTEREST_SELECT_ALGORITHM_H

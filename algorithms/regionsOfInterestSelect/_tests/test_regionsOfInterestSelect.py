@@ -5,7 +5,7 @@ import numpy as np
 import matplotlib.pyplot as plt
 
 from xmera.architecture import messaging
-from xmera.fswAlgorithms import regionsOfInterestSelect
+from xmera.fp32 import regionsOfInterestSelectF32 as regionsOfInterestSelect
 from xmera.utilities import SimulationBaseClass
 from xmera.utilities import macros
 

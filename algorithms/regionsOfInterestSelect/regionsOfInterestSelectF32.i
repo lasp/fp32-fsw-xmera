@@ -1,4 +1,4 @@
-%module regionsOfInterestSelect
+%module regionsOfInterestSelectF32
 %{
    #include "regionsOfInterestSelect.h"
 %}
