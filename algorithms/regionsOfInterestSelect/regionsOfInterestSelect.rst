@@ -31,11 +31,11 @@ provides information on what this message is used for.
       - Msg Type
       - Description
     * - regionOutMsg
-      - :ref:`RegionOfInterestMsgPayload`
+      - :ref:`RegionOfInterestMsgF32Payload`
       - Output message containing the identified region of interest with its center of brightness, region center,
         size, number of pixels, and time tag.
     * - roisInMsg
-      - :ref:`RegionsIdentifiedMsgPayload`
+      - :ref:`RegionsIdentifiedMsgF32Payload`
       - Input message containing an array of detected regions from image processing, each with center coordinates,
         dimensions, pixel count, and center of brightness.
 

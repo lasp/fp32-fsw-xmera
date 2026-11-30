@@ -1,5 +1,7 @@
 #include "regionsOfInterestSelectAlgorithm.h"
 
+#include <math.h>
+
 #include <numbers>
 
 // Minimum number of regions near the barycenter for them to be merged
@@ -198,11 +200,12 @@ RegionOfInterest RegionsOfInterestSelectAlgorithm::identifyRoi(
         }
         cobBarycenter /= totalPixels;
 
-        // Count regions close to barycenter
+        // Count regions close to barycenter (squared distances, exact in int64)
+        const int64_t maxSeparationSq = static_cast<int64_t>(this->maxSeparation) * this->maxSeparation;
         auto numberOfRegionsCloseToBarycenter = 0;
         for (auto const& region : nonZeroRegions) {
             if (const Eigen::Vector2i distanceToBarycenter = region.centerOfBrightness - cobBarycenter;
-                distanceToBarycenter.norm() < this->maxSeparation) {
+                distanceToBarycenter.cast<int64_t>().squaredNorm() < maxSeparationSq) {
                 ++numberOfRegionsCloseToBarycenter;
             }
         }
@@ -219,8 +222,9 @@ RegionOfInterest RegionsOfInterestSelectAlgorithm::identifyRoi(
         }
 
         // Set region size based on maxSeparation (square inscribed in separation circle)
-        keyRegion.regionSize = Eigen::Vector2i(std::floor(this->maxSeparation / std::numbers::sqrt2),
-                                               std::floor(this->maxSeparation / std::numbers::sqrt2));
+        const auto sizePx =
+            static_cast<int32_t>(floorf(static_cast<float>(this->maxSeparation) / std::numbers::sqrt2_v<float>));
+        keyRegion.regionSize = Eigen::Vector2i(sizePx, sizePx);
     }
 
     return keyRegion;

@@ -49,14 +49,14 @@ void RegionsOfInterestSelect::updateState(const uint64_t currentSimNanos) {
     const auto [timeTag, regionCenter, regionSize, centerOfBrightness, numberOfPixels] =
         this->algorithm.update(regionsInput);
     // Convert result back to message payload format
-    const RegionOfInterestMsgPayload regionOutMsgPayload{.timeTag = timeTag,
-                                                         .centerX = regionCenter.x(),
-                                                         .centerY = regionCenter.y(),
-                                                         .width = regionSize.x(),
-                                                         .height = regionSize.y(),
-                                                         .numberOfPixels = numberOfPixels,
-                                                         .centerOfBrightnessX = centerOfBrightness.x(),
-                                                         .centerOfBrightnessY = centerOfBrightness.y()};
+    const RegionOfInterestMsgF32Payload regionOutMsgPayload{.timeTag = timeTag,
+                                                            .centerX = regionCenter.x(),
+                                                            .centerY = regionCenter.y(),
+                                                            .width = regionSize.x(),
+                                                            .height = regionSize.y(),
+                                                            .numberOfPixels = numberOfPixels,
+                                                            .centerOfBrightnessX = centerOfBrightness.x(),
+                                                            .centerOfBrightnessY = centerOfBrightness.y()};
 
     // Write output message
     this->regionOutMsg.write(regionOutMsgPayload, this->moduleID, currentSimNanos);

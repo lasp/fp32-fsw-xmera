@@ -83,7 +83,7 @@ def test_single_region_basic(show_plots):
     roi_module.maxRoiSeparation = 100
 
     # Create input message with single region (slot 1; slots 0 and 2 are empty)
-    regions_msg_payload = messaging.RegionsIdentifiedMsgPayload()
+    regions_msg_payload = messaging.RegionsIdentifiedMsgF32Payload()
     regions_msg_payload.numberOfPixels      = [0,   250, 0]
     regions_msg_payload.centerOfBrightnessX = [0,   512, 0]
     regions_msg_payload.centerOfBrightnessY = [0,   384, 0]
@@ -93,7 +93,7 @@ def test_single_region_basic(show_plots):
     regions_msg_payload.height              = [0,    20, 0]
     regions_msg_payload.timeTag             = [0.0, 0.0, 0.0]
 
-    regions_input_msg = messaging.RegionsIdentifiedMsg().write(regions_msg_payload)
+    regions_input_msg = messaging.RegionsIdentifiedMsgF32().write(regions_msg_payload)
     roi_module.roisInMsg.subscribeTo(regions_input_msg)
 
     # Set up logging
@@ -132,10 +132,10 @@ def test_zero_regions(show_plots):
     sim.AddModelToTask(task_name, roi_module)
 
     # Create empty input message
-    regions_msg = messaging.RegionsIdentifiedMsgPayload()
+    regions_msg = messaging.RegionsIdentifiedMsgF32Payload()
     # All regions have zero pixels (default initialization)
 
-    regions_input_msg = messaging.RegionsIdentifiedMsg().write(regions_msg)
+    regions_input_msg = messaging.RegionsIdentifiedMsgF32().write(regions_msg)
     roi_module.roisInMsg.subscribeTo(regions_input_msg)
 
     roi_log = roi_module.regionOutMsg.recorder()
@@ -168,14 +168,14 @@ def test_region_merging(show_plots):
     roi_module.maxRoiSeparation = 50
 
     # Create two close regions
-    regions_msg_payload = messaging.RegionsIdentifiedMsgPayload()
+    regions_msg_payload = messaging.RegionsIdentifiedMsgF32Payload()
     regions_msg_payload.numberOfPixels      = [100, 80, 0]
     regions_msg_payload.centerOfBrightnessX = [500, 510, 0]
     regions_msg_payload.centerOfBrightnessY = [400, 405, 0]
     regions_msg_payload.centerX             = [500, 510, 0]
     regions_msg_payload.centerY             = [400, 405, 0]
 
-    regions_input_msg = messaging.RegionsIdentifiedMsg().write(regions_msg_payload)
+    regions_input_msg = messaging.RegionsIdentifiedMsgF32().write(regions_msg_payload)
     roi_module.roisInMsg.subscribeTo(regions_input_msg)
 
     roi_log = roi_module.regionOutMsg.recorder()
@@ -221,14 +221,14 @@ def test_windowing(show_plots):
     roi_module.windowSize = [400, 300]
 
     # Create regions: one inside window, one outside
-    regions_msg_payload = messaging.RegionsIdentifiedMsgPayload()
+    regions_msg_payload = messaging.RegionsIdentifiedMsgF32Payload()
     regions_msg_payload.numberOfPixels      = [100, 200, 0]
     regions_msg_payload.centerOfBrightnessX = [500, 100, 0]
     regions_msg_payload.centerOfBrightnessY = [380, 100, 0]
     regions_msg_payload.centerX             = [500, 100, 0]
     regions_msg_payload.centerY             = [380, 100, 0]
 
-    regions_input_msg = messaging.RegionsIdentifiedMsg().write(regions_msg_payload)
+    regions_input_msg = messaging.RegionsIdentifiedMsgF32().write(regions_msg_payload)
     roi_module.roisInMsg.subscribeTo(regions_input_msg)
 
     roi_log = roi_module.regionOutMsg.recorder()
@@ -274,7 +274,7 @@ def region_identification(show_plots, num_regions, use_windowing):
         roi_module.windowSize = [600, 400]
 
     # Create input regions
-    regions_msg_payload = messaging.RegionsIdentifiedMsgPayload()
+    regions_msg_payload = messaging.RegionsIdentifiedMsgF32Payload()
 
     # Define test regions with varying properties
     test_regions = [
@@ -294,7 +294,7 @@ def region_identification(show_plots, num_regions, use_windowing):
     regions_msg_payload.width               = [15                         if i < n else 0   for i in range(3)]
     regions_msg_payload.height              = [15                         if i < n else 0   for i in range(3)]
     regions_msg_payload.timeTag             = [i * 0.1                   if i < n else 0.0 for i in range(3)]
-    regions_input_msg = messaging.RegionsIdentifiedMsg().write(regions_msg_payload)
+    regions_input_msg = messaging.RegionsIdentifiedMsgF32().write(regions_msg_payload)
     roi_module.roisInMsg.subscribeTo(regions_input_msg)
 
     # Set up logging

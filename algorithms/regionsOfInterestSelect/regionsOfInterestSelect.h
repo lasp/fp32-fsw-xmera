@@ -7,9 +7,9 @@
 #include <stdint.h>
 #include <Eigen/Core>
 
+#include "msgPayloadDef/RegionOfInterestMsgF32Payload.h"
+#include "msgPayloadDef/RegionsIdentifiedMsgF32Payload.h"
 #include <architecture/_GeneralModuleFiles/sys_model.h>
-#include <architecture/msgPayloadDef/RegionOfInterestMsgPayload.h>
-#include <architecture/msgPayloadDef/RegionsIdentifiedMsgPayload.h>
 
 /*! @brief Module adapter that selects the key region of interest from detected regions */
 class RegionsOfInterestSelect : public SysModel {
@@ -31,8 +31,8 @@ class RegionsOfInterestSelect : public SysModel {
     void setMinimumDetectionSize(int32_t pixels);
     int32_t getMinimumDetectionSize() const;
 
-    ReadFunctor<RegionsIdentifiedMsgPayload> roisInMsg;  //!< Input message containing detected regions
-    Message<RegionOfInterestMsgPayload> regionOutMsg;    //!< Output message with identified ROI
+    ReadFunctor<RegionsIdentifiedMsgF32Payload> roisInMsg;  //!< Input message containing detected regions
+    Message<RegionOfInterestMsgF32Payload> regionOutMsg;    //!< Output message with identified ROI
 
    private:
     RegionsOfInterestSelectAlgorithm algorithm{};  //!< Core algorithm instance

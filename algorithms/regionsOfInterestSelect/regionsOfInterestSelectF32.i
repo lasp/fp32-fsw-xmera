@@ -18,5 +18,5 @@
 
 %include "regionsOfInterestSelect.h"
 
-%include <architecture/msgPayloadDef/RegionsIdentifiedMsgPayload.h>
-%include <architecture/msgPayloadDef/RegionOfInterestMsgPayload.h>
+%include "msgPayloadDef/RegionsIdentifiedMsgF32Payload.h"
+%include "msgPayloadDef/RegionOfInterestMsgF32Payload.h"
