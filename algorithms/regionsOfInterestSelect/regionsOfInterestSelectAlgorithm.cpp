@@ -14,7 +14,7 @@ static constexpr int32_t kMinRegionsToMerge = 2;
  */
 RegionsOfInterestSelectAlgorithm::RegionsOfInterestSelectAlgorithm(const RegionsOfInterestSelectConfig& config)
     : cfg(config) {
-    this->computeWindow();
+    this->setConfig(config);
 }
 
 /**
@@ -193,7 +193,7 @@ RegionOfInterest RegionsOfInterestSelectAlgorithm::identifyRoi(
             weightedCobSum += static_cast<int64_t>(region.numberOfPixels) * region.centerOfBrightness.cast<int64_t>();
             totalPixels += region.numberOfPixels;
         }
-        const Eigen::Vector2i cobBarycenter = (weightedCobSum / totalPixels).cast<int32_t>();
+        const Eigen::Vector2i cobBarycenter = (weightedCobSum / totalPixels).cast<Eigen::Vector2i::Scalar>();
 
         // Count valid regions close to barycenter (squared distances, exact in int64); empty slots don't count
         const int32_t maxSeparation = this->cfg.getMaxRoiSeparation();
