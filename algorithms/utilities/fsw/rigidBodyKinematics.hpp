@@ -37,21 +37,6 @@ Eigen::Vector3<ScalarT> mrpSwitch(const Eigen::Vector3<ScalarT>& mrp, const Scal
 }
 
 /**
- * Return the matrix which relates the derivative of Euler parameter vector to the body angular
- * velocity vector omega = 2 [B(Q)]^(-1) dQ/dt
- * @param ep const Eigen::Vector4
- * @return Eigen::Matrix<double, 3, 4>
- */
-template <typename ScalarT>
-Eigen::Matrix<ScalarT, 3, 4> binvEp(const Eigen::Vector4<ScalarT>& ep) {
-    Eigen::Matrix<ScalarT, 3, 4> Binv;
-
-    Binv << -ep(1), ep(0), ep(3), -ep(2), -ep(2), -ep(3), ep(0), ep(1), -ep(3), ep(2), -ep(1), ep(0);
-
-    return Binv;
-}
-
-/**
  * Return the matrix which relates the derivative of mrp vector Q to the body angular velocity vector
  * omega = 4 [B(Q)]^(-1) dQ/dt
  * @param mrp Eigen::Vector3d
@@ -75,82 +60,6 @@ Eigen::Matrix3<ScalarT> binvMrp(const Eigen::Vector3<ScalarT>& mrp) {
     Binv(2, 2) = 1 - dotProd + 2 * mrp(2) * mrp(2);
 
     return Binv / denom;
-}
-
-/**
- * Return the matrix which relates the derivative of principal rotation vector to the body angular velocity vector
- * omega = [B(Q)]^(-1) dQ/dt
- * @param prv Eigen::Vector3
- * @return Eigen::Matrix3d
- */
-template <typename ScalarT>
-Eigen::Matrix3<ScalarT> binvPrv(const Eigen::Vector3<ScalarT>& prv) {
-    ScalarT norm = prv.stableNorm();
-    ScalarT norm2 = norm * norm;
-    ScalarT norm3 = norm2 * norm;
-
-    ScalarT c1 = (1.0 - std::cos(norm)) / norm2;
-    ScalarT c2 = (norm - std::sin(norm)) / norm3;
-
-    Eigen::Matrix3<ScalarT> Binv;
-    Binv(0, 0) = 1.0 - c2 * (prv(1) * prv(1) + prv(2) * prv(2));
-    Binv(0, 1) = c1 * prv(2) + c2 * prv(0) * prv(1);
-    Binv(0, 2) = -c1 * prv(1) + c2 * prv(0) * prv(2);
-
-    Binv(1, 0) = -c1 * prv(2) + c2 * prv(0) * prv(1);
-    Binv(1, 1) = 1.0 - c2 * (prv(0) * prv(0) + prv(2) * prv(2));
-    Binv(1, 2) = c1 * prv(0) + c2 * prv(1) * prv(2);
-
-    Binv(2, 0) = c1 * prv(1) + c2 * prv(2) * prv(0);
-    Binv(2, 1) = -c1 * prv(0) + c2 * prv(2) * prv(1);
-    Binv(2, 2) = 1.0 - c2 * (prv(0) * prv(0) + prv(1) * prv(1));
-
-    return Binv;
-}
-
-/**
- * Return the matrix which relates the derivative of a 321 Euler angle vector to the body angular velocity vector.
- * omega = [B(euler321)]^(-1) dQ/dt
- * @param euler321 Eigen::Vector3d
- * @return Eigen::Matrix3d
- */
-template <typename ScalarT>
-Eigen::Matrix3<ScalarT> binvEulerAngles321(const Eigen::Vector3<ScalarT>& euler321) {
-    ScalarT sin2 = std::sin(euler321(1));
-    ScalarT cos2 = std::cos(euler321(1));
-    ScalarT sin3 = std::sin(euler321(2));
-    ScalarT cos3 = std::cos(euler321(2));
-
-    Eigen::Matrix3<ScalarT> Binv;
-    Binv << -sin2, ScalarT(0), ScalarT(1), cos2 * sin3, cos3, ScalarT(0), cos2 * cos3, -sin3, ScalarT(0);
-
-    return Binv;
-}
-
-/**
- * Return the matrix which relates the body angular velocity vector to the derivative of Euler parameter vector
- * dQ/dt = 1/2 [B(Q)] omega
- * @param ep Eigen::Vector4d
- * @return Eigen::Matrix<double, 4, 3>
- */
-template <typename ScalarT>
-Eigen::Matrix<ScalarT, 4, 3> bmatEp(const Eigen::Vector4<ScalarT>& ep) {
-    Eigen::Matrix<ScalarT, 4, 3> B;
-
-    B(0, 0) = -ep(1);
-    B(0, 1) = -ep(2);
-    B(0, 2) = -ep(3);
-    B(1, 0) = ep(0);
-    B(1, 1) = -ep(3);
-    B(1, 2) = ep(2);
-    B(2, 0) = ep(3);
-    B(2, 1) = ep(0);
-    B(2, 2) = -ep(1);
-    B(3, 0) = -ep(2);
-    B(3, 1) = ep(1);
-    B(3, 2) = ep(0);
-
-    return B;
 }
 
 /**
@@ -203,103 +112,6 @@ Eigen::Matrix3<ScalarT> bmatDotMrp(const Eigen::Vector3<ScalarT>& mrp, const Eig
     B(2, 2) = -2 * mrp.dot(dmrp) + 4 * (mrp(2) * dmrp(2));
 
     return B;
-}
-
-/**
- * Return the matrix which relates the  body angular velocity vector to the derivative of principal
- * rotation vector dQ/dt = [B(Q)] omega
- * @param prv
- * @return Eigen::Matrix3d
- */
-template <typename ScalarT>
-Eigen::Matrix3<ScalarT> bmatPrv(const Eigen::Vector3<ScalarT>& prv) {
-    ScalarT normPrv = prv.stableNorm();
-    ScalarT c = 1.0 / (normPrv * normPrv) * (1.0 - normPrv / 2.0 / std::tan(normPrv / 2.0));
-
-    Eigen::Matrix3<ScalarT> B;
-    B(0, 0) = 1.0 - c * (prv(1) * prv(1) + prv(2) * prv(2));
-    B(0, 1) = -prv(2) / 2.0 + c * (prv(0) * prv(1));
-    B(0, 2) = prv(1) / 2.0 + c * (prv(0) * prv(2));
-    B(1, 0) = prv(2) / 2.0 + c * (prv(0) * prv(1));
-    B(1, 1) = 1.0 - c * (prv(0) * prv(0) + prv(2) * prv(2));
-    B(1, 2) = -prv(0) / 2.0 + c * (prv(1) * prv(2));
-    B(2, 0) = -prv(1) / 2.0 + c * (prv(0) * prv(2));
-    B(2, 1) = prv(0) / 2.0 + c * (prv(1) * prv(2));
-    B(2, 2) = 1.0 - c * (prv(0) * prv(0) + prv(1) * prv(1));
-
-    return B;
-}
-
-/**
- * Return the matrix which relates the body angular velocity vector to the derivative of 321 Euler angle vector.
- * dQ/dt = [B(Q)] omega
- * @param euler321
- * @return Eigen::Matrix3d
- */
-template <typename ScalarT>
-Eigen::Matrix3<ScalarT> bmatEulerAngles321(const Eigen::Vector3<ScalarT>& euler321) {
-    ScalarT sin2 = std::sin(euler321(1));
-    ScalarT cos2 = std::cos(euler321(1));
-    ScalarT sin3 = std::sin(euler321(2));
-    ScalarT cos3 = std::cos(euler321(2));
-
-    Eigen::Matrix3<ScalarT> B;
-    B << 0.0, sin3, cos3, 0.0, cos2 * cos3, -cos2 * sin3, cos2, sin2 * sin3, sin2 * cos3;
-
-    return B / cos2;
-}
-
-/**
- * Translate the direction cosine matrix into the corresponding Euler parameter vector,
- * where the first component of is the non-dimensional Euler parameter >= 0. Transformation is done
- * using the Stanley method.
- * @param dcm
- * @return Eigen::Vector4d
- */
-template <typename ScalarT>
-Eigen::Vector4<ScalarT> dcmToEp(const Eigen::Matrix3<ScalarT>& dcm) {
-    Eigen::Vector4<ScalarT> ep;
-
-    ep(0) = (1.0 + dcm.trace()) / 4.0;
-    ep(1) = (1.0 + 2.0 * dcm(0, 0) - dcm.trace()) / 4.0;
-    ep(2) = (1.0 + 2.0 * dcm(1, 1) - dcm.trace()) / 4.0;
-    ep(3) = (1.0 + 2.0 * dcm(2, 2) - dcm.trace()) / 4.0;
-
-    if (ScalarT maxVal = ep.maxCoeff(); maxVal == ep(0)) {
-        ep(0) = std::sqrt(ep(0));
-        ep(1) = (dcm(1, 2) - dcm(2, 1)) / (4.0 * ep(0));
-        ep(2) = (dcm(2, 0) - dcm(0, 2)) / (4.0 * ep(0));
-        ep(3) = (dcm(0, 1) - dcm(1, 0)) / (4.0 * ep(0));
-    } else if (maxVal == ep(1)) {
-        ep(1) = std::sqrt(ep(1));
-        ep(0) = (dcm(1, 2) - dcm(2, 1)) / (4.0 * ep(1));
-        if (ep(0) < 0.0) {
-            ep(1) = -ep(1);
-            ep(0) = -ep(0);
-        }
-        ep(2) = (dcm(0, 1) + dcm(1, 0)) / (4.0 * ep(1));
-        ep(3) = (dcm(2, 0) + dcm(0, 2)) / (4.0 * ep(1));
-    } else if (maxVal == ep(2)) {
-        ep(2) = std::sqrt(ep(2));
-        ep(0) = (dcm(2, 0) - dcm(0, 2)) / (4.0 * ep(2));
-        if (ep(0) < 0.0) {
-            ep(2) = -ep(2);
-            ep(0) = -ep(0);
-        }
-        ep(1) = (dcm(0, 1) + dcm(1, 0)) / (4.0 * ep(2));
-        ep(3) = (dcm(1, 2) + dcm(2, 1)) / (4.0 * ep(2));
-    } else if (maxVal == ep(3)) {
-        ep(3) = std::sqrt(ep(3));
-        ep(0) = (dcm(0, 1) - dcm(1, 0)) / (4.0 * ep(3));
-        if (ep(0) < 0.0) {
-            ep(3) = -ep(3);
-            ep(0) = -ep(0);
-        }
-        ep(1) = (dcm(2, 0) + dcm(0, 2)) / (4.0 * ep(3));
-        ep(2) = (dcm(1, 2) + dcm(2, 1)) / (4.0 * ep(3));
-    }
-
-    return ep;
 }
 
 /**
@@ -360,43 +172,6 @@ template <typename ScalarT>
 Eigen::Vector3<ScalarT> dcmToPrv(const Eigen::Matrix3<ScalarT>& dcm) {
     const Eigen::AngleAxis<ScalarT> angleAxis(dcm.transpose());
     return angleAxis.angle() * angleAxis.axis();
-}
-
-/**
- * Translate a direction cosine matrix into the corresponding 321 Euler angle set.
- *
- * The function calculates the pitch with atan2(sin(pitch), cos(pitch)). It does not use
- * asin(sin(pitch)). The cosine comes from the norm of the two other entries of row 0. This keeps
- * more precision when the pitch is almost +/-90 degrees. Also, the argument stays in the domain of
- * the function. If the direction cosine matrix has rounding error, -dcm(0, 2) can be more than 1,
- * and asin gives NaN.
- *
- * @param dcm
- * @return Eigen::Vector3d
- */
-template <typename ScalarT>
-Eigen::Vector3<ScalarT> dcmToEulerAngles321(const Eigen::Matrix3<ScalarT>& dcm) {
-    Eigen::Vector3<ScalarT> euler321;
-
-    euler321[0] = std::atan2(dcm(0, 1), dcm(0, 0));
-    euler321[1] = std::atan2(-dcm(0, 2), std::sqrt(dcm(0, 0) * dcm(0, 0) + dcm(0, 1) * dcm(0, 1)));
-    euler321[2] = std::atan2(dcm(1, 2), dcm(2, 2));
-
-    return euler321;
-}
-
-/**
- * Return the Euler parameter derivative for a given Euler parameter vector and body
- * angular velocity vector omega, dQ/dt = 1/2 [B(Q)] omega
- * @param ep
- * @param omega
- * @return Eigen::Vector4d
- */
-template <typename ScalarT>
-Eigen::Vector4<ScalarT> dep(const Eigen::Vector4<ScalarT>& ep, const Eigen::Vector3<ScalarT>& omega) {
-    Eigen::Matrix<ScalarT, 4, 3> B = bmatEp(ep);
-    Eigen::Vector4<ScalarT> dep = B * omega;
-    return dep / 2.0;
 }
 
 /**
@@ -464,53 +239,6 @@ Eigen::Vector3<ScalarT> ddmrpTodOmega(const Eigen::Vector3<ScalarT>& mrp,
     Eigen::Matrix3<ScalarT> Bdot = bmatDotMrp(mrp, dmrp);
     Eigen::Vector3<ScalarT> diff = ddmrp - Bdot * Binv * dmrp;
     return 4.0 * Binv * diff;
-}
-
-/**Return the PRV derivative for a given PRV vector and body angular velocity vector.
- * dQ/dt =  [B(Q)] omega
- * @param prv
- * @param omega
- * @return Eigen::Vector3d
- */
-template <typename ScalarT>
-Eigen::Vector3<ScalarT> dprv(const Eigen::Vector3<ScalarT>& prv, const Eigen::Vector3<ScalarT>& omega) {
-    return bmatPrv(prv) * omega;
-}
-
-/**
- * Return the 321 Euler angle derivative vector for a given 321 Euler angle vector and body
- * angular velocity vector.
- * dQ/dt =  [B(Q)] omega
- * @param euler321
- * @param omega
- * @return Eigen::Vector3d
- */
-template <typename ScalarT>
-Eigen::Vector3<ScalarT> deuler321(const Eigen::Vector3<ScalarT>& euler321, const Eigen::Vector3<ScalarT>& omega) {
-    return bmatEulerAngles321(euler321) * omega;
-}
-
-/**
- * Return the direction cosine matrix in terms of the Euler parameter vector. The first element is the
- * non-dimensional Euler parameter, while the remain three elements form the Euler parameter vector.
- * @param ep
- * @return Eigen::Matrix3d
- */
-template <typename ScalarT>
-Eigen::Matrix3<ScalarT> epToDcm(const Eigen::Vector4<ScalarT>& ep) {
-    Eigen::Matrix3<ScalarT> dcm;
-
-    dcm(0, 0) = ep(0) * ep(0) + ep(1) * ep(1) - ep(2) * ep(2) - ep(3) * ep(3);
-    dcm(0, 1) = 2.0 * (ep(1) * ep(2) + ep(0) * ep(3));
-    dcm(0, 2) = 2.0 * (ep(1) * ep(3) - ep(0) * ep(2));
-    dcm(1, 0) = 2.0 * (ep(1) * ep(2) - ep(0) * ep(3));
-    dcm(1, 1) = ep(0) * ep(0) - ep(1) * ep(1) + ep(2) * ep(2) - ep(3) * ep(3);
-    dcm(1, 2) = 2.0 * (ep(2) * ep(3) + ep(0) * ep(1));
-    dcm(2, 0) = 2.0 * (ep(1) * ep(3) + ep(0) * ep(2));
-    dcm(2, 1) = 2.0 * (ep(2) * ep(3) - ep(0) * ep(1));
-    dcm(2, 2) = ep(0) * ep(0) - ep(1) * ep(1) - ep(2) * ep(2) + ep(3) * ep(3);
-
-    return dcm;
 }
 
 /**
@@ -669,30 +397,6 @@ Eigen::Matrix3<ScalarT> prvToDcm(const Eigen::Vector3<ScalarT>& prv) {
 }
 
 /**
- * Translate a principal rotation vector into an Euler parameter vector.
- * @param prv
- * @return Eigen::Vector4d
- */
-template <typename ScalarT>
-Eigen::Vector4<ScalarT> prvToEp(const Eigen::Vector3<ScalarT>& prv) {
-    ScalarT angle = prv.stableNorm();
-    Eigen::Vector<ScalarT, 4> ep;
-
-    if (constexpr ScalarT localEps = ScalarT(1e-12); angle < localEps) {
-        ep << ScalarT(1), ScalarT(0), ScalarT(0), ScalarT(0);
-        return ep;
-    }
-
-    Eigen::Vector<ScalarT, 3> axis = prv / angle;
-    ScalarT half_angle = angle / ScalarT(2);
-
-    ep(0) = std::cos(half_angle);
-    ep.template tail<3>() = axis * std::sin(half_angle);
-
-    return ep;
-}
-
-/**
  * Translate the principal rotation vector into the mrp vector.
  * @param prv
  * @return Eigen::Vector3d
@@ -704,58 +408,6 @@ Eigen::Vector3<ScalarT> prvToMrp(const Eigen::Vector3<ScalarT>& prv) {
         return prv.stableNormalized() * std::tan(norm / ScalarT(4));
     }
     return Eigen::Vector3<ScalarT>::Zero();
-}
-
-/**
- * Translate a principal rotation vector into a 321 Euler angle vector.
- * @param prv
- * @return Eigen::Vector3d
- */
-template <typename ScalarT>
-Eigen::Vector3<ScalarT> prvToEulerAngles321(const Eigen::Vector3<ScalarT>& prv) {
-    return epToEulerAngles321(prvToEp(prv));
-}
-
-/**
- * Return the direction cosine matrix corresponding to a 321 Euler angle rotation.
- * @param euler321
- * @return Eigen::Matrix3d
- */
-template <typename ScalarT>
-Eigen::Matrix3<ScalarT> eulerAngles321ToDcm(const Eigen::Vector3<ScalarT>& euler321) {
-    ScalarT sin1 = std::sin(euler321(0));
-    ScalarT sin2 = std::sin(euler321(1));
-    ScalarT sin3 = std::sin(euler321(2));
-    ScalarT cos1 = std::cos(euler321(0));
-    ScalarT cos2 = std::cos(euler321(1));
-    ScalarT cos3 = std::cos(euler321(2));
-
-    Eigen::Matrix3<ScalarT> dcm;
-    dcm << cos2 * cos1, cos2 * sin1, -sin2, sin3 * sin2 * cos1 - cos3 * sin1, sin3 * sin2 * sin1 + cos3 * cos1,
-        sin3 * cos2, cos3 * sin2 * cos1 + sin3 * sin1, cos3 * sin2 * sin1 - sin3 * cos1, cos3 * cos2;
-
-    return dcm;
-}
-
-/**
- * Return the direction cosine matrix corresponding to a 123 Euler angle rotation.
- * @param euler123
- * @return Eigen::Matrix3d
- */
-template <typename ScalarT>
-Eigen::Matrix3<ScalarT> eulerAngles123ToDcm(const Eigen::Vector3<ScalarT>& euler123) {
-    ScalarT sin1 = std::sin(euler123(0));
-    ScalarT sin2 = std::sin(euler123(1));
-    ScalarT sin3 = std::sin(euler123(2));
-    ScalarT cos1 = std::cos(euler123(0));
-    ScalarT cos2 = std::cos(euler123(1));
-    ScalarT cos3 = std::cos(euler123(2));
-
-    Eigen::Matrix3<ScalarT> dcm;
-    dcm << cos2 * cos3, cos3 * sin1 * sin2 + cos1 * sin3, sin1 * sin3 - cos1 * cos3 * sin2, -cos2 * sin3,
-        cos1 * cos3 - sin1 * sin2 * sin3, cos3 * sin1 + cos1 * sin2 * sin3, sin2, -cos2 * sin1, cos1 * cos2;
-
-    return dcm;
 }
 
 /**
@@ -793,46 +445,6 @@ Eigen::Vector4<ScalarT> eulerAngles321ToEp(const Eigen::Vector3<ScalarT>& euler3
 template <typename ScalarT>
 Eigen::Vector3<ScalarT> eulerAngles321ToMrp(const Eigen::Vector3<ScalarT>& euler321) {
     return epToMrp(eulerAngles321ToEp(euler321));
-}
-
-/**
- * Translate a 321 Euler angle vector into a principal rotation vector.
- * @param euler321
- * @return Eigen::Vector3d
- */
-template <typename ScalarT>
-Eigen::Vector3<ScalarT> eulerAngles321ToPrv(const Eigen::Vector3<ScalarT>& euler321) {
-    return epToPrv(eulerAngles321ToEp(euler321));
-}
-
-/**
- * Provide the Euler parameter vector which corresponds to performing to successive rotations B1 and B2
- * @param ep1 Eigen::Vector4d
- * @param ep2 Eigen::Vector4d
- * @return Eigen::Vector4d
- */
-template <typename ScalarT>
-Eigen::Vector4<ScalarT> addEp(const Eigen::Vector4<ScalarT>& ep1, const Eigen::Vector4<ScalarT>& ep2) {
-    Eigen::Vector4<ScalarT> ep;
-
-    ep(0) = ep2(0) * ep1(0) - ep2(1) * ep1(1) - ep2(2) * ep1(2) - ep2(3) * ep1(3);
-    ep(1) = ep2(1) * ep1(0) + ep2(0) * ep1(1) + ep2(3) * ep1(2) - ep2(2) * ep1(3);
-    ep(2) = ep2(2) * ep1(0) - ep2(3) * ep1(1) + ep2(0) * ep1(2) + ep2(1) * ep1(3);
-    ep(3) = ep2(3) * ep1(0) + ep2(2) * ep1(1) - ep2(1) * ep1(2) + ep2(0) * ep1(3);
-
-    return ep;
-}
-
-/**
- * Compute the overall 321 Euler angle vector corresponding to two successive 321) rotations.
- * @param euler3211 Eigen::Vector3d
- * @param euler3212 Eigen::Vector3d
- * @return Eigen::Vector3d
- */
-template <typename ScalarT>
-Eigen::Vector3<ScalarT> addEulerAngles321(const Eigen::Vector3<ScalarT>& euler3211,
-                                          const Eigen::Vector3<ScalarT>& euler3212) {
-    return dcmToEulerAngles321((eulerAngles321ToDcm(euler3212) * eulerAngles321ToDcm(euler3211)).eval());
 }
 
 /**
@@ -891,24 +503,6 @@ Eigen::Vector3<ScalarT> addMrp(const Eigen::Vector3<ScalarT>& mrp1, const Eigen:
 }
 
 /**
- * Provide the Euler parameter vector which corresponds to relative rotation from B2 to B1.
- * @param ep1
- * @param ep2
- * @return Eigen::Vector4d
- */
-template <typename ScalarT>
-Eigen::Vector4<ScalarT> subEp(const Eigen::Vector4<ScalarT>& ep1, const Eigen::Vector4<ScalarT>& ep2) {
-    Eigen::Vector4<ScalarT> ep;
-
-    ep(0) = ep2(0) * ep1(0) + ep2(1) * ep1(1) + ep2(2) * ep1(2) + ep2(3) * ep1(3);
-    ep(1) = -ep2(1) * ep1(0) + ep2(0) * ep1(1) + ep2(3) * ep1(2) - ep2(2) * ep1(3);
-    ep(2) = -ep2(2) * ep1(0) - ep2(3) * ep1(1) + ep2(0) * ep1(2) + ep2(1) * ep1(3);
-    ep(3) = -ep2(3) * ep1(0) + ep2(2) * ep1(1) - ep2(1) * ep1(2) + ep2(0) * ep1(3);
-
-    return ep;
-}
-
-/**
  * Compute the MRP set of the relative rotation from frame 2 to frame 1, given the MRP sets of both
  * frames relative to a common reference frame. For example, sigma_BR = subMrp(sigma_BN, sigma_RN).
  * If the denominator is near zero, the shadow set of mrp1 is used instead.
@@ -934,100 +528,6 @@ Eigen::Vector3<ScalarT> subMrp(const Eigen::Vector3<ScalarT>& mrp1, const Eigen:
                                               ScalarT(2) * mrp1Shadow.cross(mrp2);
     // Return the principal MRP set (norm <= 1).
     return mrpSwitch(Eigen::Vector3<ScalarT>(numerator / denominator), ScalarT(1));
-}
-
-/**
- * Provide the principal rotation vector which corresponds to relative principal rotation from Q2
- * to Q1.
- *
- * The function calculates the angle as 2*atan2(|prv|, realPart) and not 2*acos(realPart). The code
- * calculates the vector part of the relative quaternion first, because atan2 must have its norm,
- * which is equal to sin(angle/2).
- *
- * This has the most effect when the function measures a small attitude error. When the two rotations
- * are almost the same, realPart becomes equal to 1 and acos gives 0. The previous code thus gave a
- * zero result for a relative rotation of less than a few times 1e-8 radians. Rounding can also make
- * realPart more than 1. Then acos gives NaN, and the previous assert on its argument stopped the
- * program.
- *
- * The result is a zero vector only when the vector part of the relative quaternion is exactly zero,
- * which is a relative rotation equal to identity.
- *
- * @param prv1
- * @param prv2
- * @return Eigen::Vector3d
- */
-template <typename ScalarT>
-Eigen::Vector3<ScalarT> subPrv(const Eigen::Vector3<ScalarT>& prv1, const Eigen::Vector3<ScalarT>& prv2) {
-    if (constexpr ScalarT threshold = ScalarT(1.0E-7); prv1.stableNorm() < threshold || prv2.stableNorm() < threshold) {
-        return prv1 - prv2;
-    }
-
-    ScalarT norm1 = prv1.stableNorm();
-    ScalarT norm2 = prv2.stableNorm();
-
-    ScalarT cosPhi1 = std::cos(norm1 / ScalarT(2));
-    ScalarT cosPhi2 = std::cos(norm2 / ScalarT(2));
-    ScalarT sinPhi1 = std::sin(norm1 / ScalarT(2));
-    ScalarT sinPhi2 = std::sin(norm2 / ScalarT(2));
-
-    Eigen::Vector3<ScalarT> unitVector1 = prv1 / norm1;
-    Eigen::Vector3<ScalarT> unitVector2 = prv2 / norm2;
-
-    ScalarT dotUV = unitVector1.dot(unitVector2);
-    ScalarT realPart = cosPhi1 * cosPhi2 + sinPhi1 * sinPhi2 * dotUV;
-
-    Eigen::Vector3<ScalarT> prv = cosPhi2 * sinPhi1 * unitVector1 - cosPhi1 * sinPhi2 * unitVector2 +
-                                  sinPhi1 * sinPhi2 * unitVector1.cross(unitVector2);
-
-    ScalarT vectorNorm = prv.stableNorm();
-    if (vectorNorm == ScalarT(0)) {
-        return Eigen::Vector3<ScalarT>::Zero();
-    }
-    ScalarT angle = ScalarT(2) * std::atan2(vectorNorm, realPart);
-
-    return prv * angle / vectorNorm;
-}
-
-/**
- * Compute the relative 321 Euler angle vector from E1 to E.
- * @param euler3211
- * @param euler3212
- * @return Eigen::Vector3d
- */
-template <typename ScalarT>
-Eigen::Vector3<ScalarT> subEulerAngles321(const Eigen::Vector3<ScalarT>& euler3211,
-                                          const Eigen::Vector3<ScalarT>& euler3212) {
-    Eigen::Matrix3<ScalarT> dcm1 = eulerAngles321ToDcm(euler3211);
-    Eigen::Matrix3<ScalarT> dcm2 = eulerAngles321ToDcm(euler3212);
-    Eigen::Matrix3<ScalarT> dcmDiff = dcm1 * dcm2.transpose();
-
-    return dcmToEulerAngles321(dcmDiff);
-}
-
-/**
- * Return the rotation matrix corresponding to a single axis rotation about axis a by the angle theta
- * @param angle
- * @param axis_number
- * @return Eigen::Matrix3d
- */
-template <typename ScalarT>
-Eigen::Matrix3<ScalarT> rotationMatrix(const ScalarT angle, const int axis_number) {
-    assert(axis_number > 0 && axis_number < 4);
-    Eigen::Matrix3<ScalarT> dcm;
-
-    if (axis_number == 1) {
-        dcm << ScalarT(1), ScalarT(0), ScalarT(0), ScalarT(0), std::cos(angle), std::sin(angle), ScalarT(0),
-            -std::sin(angle), std::cos(angle);
-    } else if (axis_number == 2) {
-        dcm << std::cos(angle), ScalarT(0), -std::sin(angle), ScalarT(0), ScalarT(1), ScalarT(0), std::sin(angle),
-            ScalarT(0), std::cos(angle);
-    } else {  // axis_number == 3
-        dcm << std::cos(angle), std::sin(angle), ScalarT(0), -std::sin(angle), std::cos(angle), ScalarT(0), ScalarT(0),
-            ScalarT(0), ScalarT(1);
-    }
-
-    return dcm;
 }
 
 #endif  // RIGIDBODYKINEMATICS_HPP
