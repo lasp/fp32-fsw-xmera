@@ -13,8 +13,8 @@ void RegionsOfInterestPruneAlgorithm::setConfig(const RegionsOfInterestPruneConf
 
 /*! Update method for the regions-of-interest pruning algorithm.  Orchestrates
  *  the pipeline steps and returns a fully populated RoiCandidates.
- @return RoiCandidates  At most ROI_CANDIDATES_OUT_MAX candidates, sorted by scaledIntensity (descending), ties
-                        broken by distance from the box center to the reference point (ascending). When
+ @return RoiCandidates  At most ROI_CANDIDATES_OUT_MAX candidates, sorted by cost (scaledIntensity, descending),
+                        ties broken by distance from the box center to the reference point (ascending). When
                         alphaAreaPruneScaling < 0 bypasses the cost function: sorted by distance (ascending), ties
                         kept in formation order.
  @param imageSize       [px] Image the arrays describe: x() = numCols (width), y() = numRows (height).
@@ -45,8 +45,9 @@ RoiCandidates RegionsOfInterestPruneAlgorithm::update(const Eigen::Vector2<uint3
     const ColClosestSpans colSpans = findClosestSpans<COL_SPANS_MAX>(
         std::span<const uint16_t>(colSums, numCols), std::span<const uint32_t>(colIntensities, numCols), referenceCol);
 
-    // Step 2: form bounding boxes from the cross-product of the kept spans.
-    const RoiCandidates candidates = buildCandidates(rowSpans, colSpans);
+    // Step 2: form bounding boxes from the cross-product of the kept spans; with 2 row x 2 col spans each box gets
+    // the mismatch factor M of its row and col span, which lowers the cost of ghost boxes in Step 4.
+    const RoiCandidates allCandidates = buildCandidates(rowSpans, colSpans);
 
     // Step 3: keep only boxes that overlap at least one lit tile, setting each box's litPixelCount to the lit
     // pixels of the tiles it covers. A grid that does not cover this image cannot confirm any box, so it
@@ -54,17 +55,17 @@ RoiCandidates RegionsOfInterestPruneAlgorithm::update(const Eigen::Vector2<uint3
     if (!isBinGridUsable(binGrid, imageSize)) {
         return RoiCandidates{};
     }
-    RoiCandidates rankedCandidates = filterByLitTiles(candidates, binGrid);
+    RoiCandidates rankedCandidates = filterByLitTiles(allCandidates, binGrid);
 
-    // Step 4: scale each box's intensity by area^(alpha - 1), unless alpha < 0 bypasses the cost function.
+    // Step 4: cost = intensity / (area^(alpha - 1) * M), unless alpha < 0 bypasses the cost function.
     const float alpha = this->cfg.getAlphaAreaPruneScaling();
     const bool bypassCost = isCostFunctionBypassed(alpha);
     if (!bypassCost) {
         scaleIntensityByArea(rankedCandidates, alpha);
     }
 
-    // Step 5: sort by scaledIntensity descending, ties by distance to the reference point; in bypass by distance,
-    // ties kept in formation order.
+    // Step 5: sort by cost descending, ties by distance to the reference point; in bypass by distance, ties kept in
+    // formation order.
     rankCandidates(rankedCandidates, referenceRow, referenceCol, bypassCost);
 
     // Step 6: keep only the top ROI_CANDIDATES_OUT_MAX ranked candidates; clear the slots that are cut.
@@ -76,6 +77,20 @@ RoiCandidates RegionsOfInterestPruneAlgorithm::update(const Eigen::Vector2<uint3
 }
 
 namespace {
+/*! Relative mismatch |a - b| / max(a, b) in [0, 1]; 0 when both are zero.
+ @return Relative mismatch of a and b.
+ @param a  First non-negative value.
+ @param b  Second non-negative value.
+*/
+float relativeMismatch(uint64_t a, uint64_t b) {
+    const uint64_t larger = std::max(a, b);
+    if (larger == 0U) {
+        return 0.0F;
+    }
+    const uint64_t difference = (a > b) ? (a - b) : (b - a);
+    return static_cast<float>(difference) / static_cast<float>(larger);
+}
+
 /*! Squared Euclidean distance from a candidate box's center to the reference point;
  *  only the ordering matters here, so the sqrt is skipped.
  @return Squared distance from the candidate's box center to (referenceRow, referenceCol).
@@ -120,15 +135,18 @@ RegionsOfInterestPruneAlgorithm::ClosestSpans<Capacity> RegionsOfInterestPruneAl
         }
 
         const uint32_t spanStart = pos;
+        uint64_t litPixels = 0;
         uint64_t intensity = 0;  // 64-bit: a span of many rows can exceed uint32_t
         while (pos < n && counts[pos] != 0) {
+            litPixels += counts[pos];
             intensity += intensities[pos];
             ++pos;
         }
         const uint32_t length = pos - spanStart;
         const float midpoint = static_cast<float>(spanStart) + (static_cast<float>(length) / 2.0F);
         const float distance = fabsf(midpoint - reference);
-        const SpanEntry span{.start = spanStart, .length = length, .intensity = intensity, .distance = distance};
+        const SpanEntry span{
+            .start = spanStart, .length = length, .litPixels = litPixels, .intensity = intensity, .distance = distance};
 
         // Append if there is room, otherwise overwrite the farthest kept span if this one is closer.
         uint32_t slot = 0;
@@ -153,6 +171,16 @@ RegionsOfInterestPruneAlgorithm::ClosestSpans<Capacity> RegionsOfInterestPruneAl
  *  The estimated intensity for each box is min(row-span intensity, col-span intensity) — the tightest
  *  upper bound obtainable from 1-D projections alone. litPixelCount is set later by filterByLitTiles
  *  and scaledIntensity by scaleIntensityByArea.
+ *
+ *  Each box also gets a mismatch factor M. Two objects A and B whose rows and columns do not overlap give
+ *  2 row spans and 2 col spans, and the cross-product forms 4 boxes: the 2 real ones plus 2 "ghosts" that pair
+ *  A's rows with B's columns and vice versa. A real box's row span and col span project the same object, so
+ *  their above-threshold pixel counts agree, and so do their intensity sums; a ghost box pairs two different
+ *  objects. With 2 x 2 spans each box therefore gets
+ *      M = 1 + |P_r - P_c| / max(P_r, P_c) + |I_r - I_c| / max(I_r, I_c)   in [1, 3],
+ *  which divides the box's cost in Step 4: a perfect match keeps its cost, a ghost loses up to 2/3 of it. No box
+ *  is removed. With any other span layout (1 x 1, 1 x 2, 2 x 1) no ghost can form, and a span holding two objects
+ *  would mismatch a real box, so M = 1.
  @return RoiCandidates with one entry per (row span × col span) pair.
  @param rowSpans  Closest row spans selected by findClosestSpans (Step 1).
  @param colSpans  Closest col spans selected by findClosestSpans (Step 1).
@@ -160,16 +188,21 @@ RegionsOfInterestPruneAlgorithm::ClosestSpans<Capacity> RegionsOfInterestPruneAl
 RoiCandidates RegionsOfInterestPruneAlgorithm::buildCandidates(const RowClosestSpans& rowSpans,
                                                                const ColClosestSpans& colSpans) {
     RoiCandidates candidates;
+    const bool canFormGhosts = (rowSpans.count == 2U) && (colSpans.count == 2U);
     for (uint32_t rowIdx = 0; rowIdx < rowSpans.count; ++rowIdx) {
         const SpanEntry& rowSpan = rowSpans.data[rowIdx];
         for (uint32_t colIdx = 0; colIdx < colSpans.count; ++colIdx) {
             const SpanEntry& colSpan = colSpans.data[colIdx];
+            const float mismatch = canFormGhosts ? relativeMismatch(rowSpan.litPixels, colSpan.litPixels) +
+                                                       relativeMismatch(rowSpan.intensity, colSpan.intensity)
+                                                 : 0.0F;
             candidates.candidates[candidates.numCandidates++] = {
                 .row = rowSpan.start,
                 .col = colSpan.start,
                 .height = rowSpan.length,
                 .width = colSpan.length,
-                .intensity = std::min(rowSpan.intensity, colSpan.intensity)};
+                .intensity = std::min(rowSpan.intensity, colSpan.intensity),
+                .mismatchFactor = 1.0F + mismatch};
         }
     }
     return candidates;
@@ -236,9 +269,10 @@ RoiCandidates RegionsOfInterestPruneAlgorithm::filterByLitTiles(const RoiCandida
     return kept;
 }
 
-/*! Sets each candidate's scaledIntensity = intensity / area^(alpha - 1), with area = width * height (always >= 1,
- *  since every span has at least one entry). The exponent alpha - 1 lies in [-1, 1]: alpha = 1 leaves
- *  scaledIntensity equal to the intensity, 2 divides by the area, 0 multiplies by it. Not called when alpha < 0.
+/*! Sets each candidate's cost scaledIntensity = intensity / (area^(alpha - 1) * M), with area = width * height
+ *  (always >= 1, since every span has at least one entry) and M the mismatch factor from buildCandidates (>= 1).
+ *  The exponent alpha - 1 lies in [-1, 1]: alpha = 1 ignores the area, 2 divides by it, 0 multiplies by it.
+ *  Not called when alpha < 0.
  @param candidates             Candidates to update in place.
  @param alphaAreaPruneScaling  [-] In [0, MAX_ALPHA_AREA_PRUNE_SCALING].
 */
@@ -246,11 +280,12 @@ void RegionsOfInterestPruneAlgorithm::scaleIntensityByArea(RoiCandidates& candid
     for (uint32_t i = 0; i < candidates.numCandidates; ++i) {
         RoiCandidateEntry& candidate = candidates.candidates[i];
         const auto area = static_cast<float>(candidate.width) * static_cast<float>(candidate.height);
-        candidate.scaledIntensity = static_cast<float>(candidate.intensity) / powf(area, alphaAreaPruneScaling - 1.0F);
+        candidate.scaledIntensity = static_cast<float>(candidate.intensity) /
+                                    (powf(area, alphaAreaPruneScaling - 1.0F) * candidate.mismatchFactor);
     }
 }
 
-/*! Sorts candidates in place by scaledIntensity (descending — higher wins). Candidates with equal scaledIntensity
+/*! Sorts candidates in place by cost scaledIntensity (descending — higher cost wins). Candidates with equal cost
  *  are ordered by squared distance from the box center to the reference point (ascending — closer wins). When the
  *  cost function is bypassed, candidates are sorted by distance alone. The sort is a stable insertion sort, so
  *  candidates equal on every key keep the order buildCandidates formed them in (closer row span first, then

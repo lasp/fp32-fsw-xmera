@@ -183,7 +183,7 @@ def test_unlinked_input_raises(missing):
     ("alphaAreaPruneScaling", float("nan"), "alphaAreaPruneScaling"),
 ])
 def test_invalid_config_raises(field, value, message):
-    """reset() rejects a reference point outside the full image (negative included), or an alpha above 2 or NaN (any negative alpha
+    """reset() rejects a reference point outside the full image (negative included), an alpha above 2 or NaN (any negative alpha
     is valid: it bypasses the cost function)."""
     pruner = make_pruner()
     setattr(pruner, field, value)

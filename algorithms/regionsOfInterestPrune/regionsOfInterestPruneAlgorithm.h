@@ -29,11 +29,11 @@ static constexpr int32_t DEFAULT_CENTRAL_POINT_X = static_cast<int32_t>(MAX_IMAG
 static constexpr int32_t DEFAULT_CENTRAL_POINT_Y = static_cast<int32_t>(MAX_IMAGE_ROWS / 2U);
 
 //!< alphaAreaPruneScaling: any value below 0 bypasses the cost function (rank by distance only); a value in [0, 2]
-//!< uses the area exponent (alpha - 1), which lies in [-1, 1]. Values above 2 and NaN are rejected.
+//!< uses the area exponent (alpha - 1) in the cost, which lies in [-1, 1]. Values above 2 and NaN are rejected.
 static constexpr float MAX_ALPHA_AREA_PRUNE_SCALING = 2.0F;      //!< [-] Highest accepted value (exponent +1)
 static constexpr float DEFAULT_ALPHA_AREA_PRUNE_SCALING = 1.0F;  //!< [-] Default: exponent 0, area ignored
 
-/*! @brief Bounding-box candidate: corner, size, lit pixel count, intensity and scaled intensity. */
+/*! @brief Bounding-box candidate: corner, size, lit pixel count, intensity, mismatch factor and cost. */
 struct RoiCandidateEntry {
     uint32_t row{};            //!< [px] Top-left row of the bounding box
     uint32_t col{};            //!< [px] Top-left column of the bounding box
@@ -41,7 +41,8 @@ struct RoiCandidateEntry {
     uint32_t width{};          //!< [px] Width of the bounding box
     uint32_t litPixelCount{};  //!< [-] Sum of litPixelCount over the bin-grid tiles the box overlaps
     uint64_t intensity{};      //!< [-] Estimated intensity: min(row-span intensity sum, col-span intensity sum)
-    float scaledIntensity{};   //!< [-] intensity / (width * height)^(alphaAreaPruneScaling - 1); 0 in bypass
+    float mismatchFactor{};    //!< [-] M = 1 + m(row span, col span) in [1, 3] with 2 x 2 spans; 1 otherwise
+    float scaledIntensity{};  //!< [-] Cost: intensity / ((width * height)^(alphaAreaPruneScaling - 1) * M); 0 in bypass
 };
 
 /*! @brief Bin grid of ROI tiles covering the image, used to drop candidates that touch no lit tile.
@@ -62,8 +63,8 @@ struct RoiBinGrid {
 
 /*! @brief Fixed-capacity candidate list: candidates[0..numCandidates) are valid.
  *
- *  Used through the whole pipeline (built, tile-filtered, scaled, ranked in place, then cut).
- *  update() returns at most ROI_CANDIDATES_OUT_MAX, with the cut slots zeroed, sorted by scaledIntensity
+ *  Used through the whole pipeline (built, tile-filtered, costed, ranked in place, then cut).
+ *  update() returns at most ROI_CANDIDATES_OUT_MAX, with the cut slots zeroed, sorted by cost (scaledIntensity)
  *  descending, ties broken by distance to the reference point ascending (in bypass, alpha < 0: by distance
  *  ascending, ties keeping the order the boxes were formed in).
  */
@@ -82,8 +83,8 @@ struct RoiCandidates {
  *  alphaAreaPruneScaling selects how boxes are ranked:
  *    - below 0: the cost function is bypassed. Boxes are ranked by distance alone, equally close boxes keep
  *      the order they were formed in (closer row span first, then closer col span), and scaledIntensity is 0.
- *    - in [0, 2]: boxes are ranked by scaledIntensity = intensity / area^(alpha - 1), the exponent
- *      alpha - 1 lying in [-1, 1]; equal values are ordered by distance. alpha 1 ignores the area, 2 divides by it
+ *    - in [0, 2]: boxes are ranked by the cost scaledIntensity = intensity / (area^(alpha - 1) * M), the exponent
+ *      alpha - 1 lying in [-1, 1]; equal costs are ordered by distance. alpha 1 ignores the area, 2 divides by it
  *      (favors smaller boxes), 0 multiplies by it (larger).
  *
  *  An instance can only exist if centralPoint.x() is in [0, MAX_IMAGE_COLS], centralPoint.y() is in
@@ -131,12 +132,14 @@ class RegionsOfInterestPruneConfig final {
  *  Accepts the row/col above-threshold pixel sums, the row/col intensity sums and the bin grid of one image,
  *  and returns a RoiCandidates.  Pipeline stages:
  *    1. Single pass over rowSums / colSums: find contiguous non-zero spans, accumulate per-span
- *       intensities, and keep the ROW_SPANS_MAX / COL_SPANS_MAX spans whose
+ *       pixel counts and intensities, and keep the ROW_SPANS_MAX / COL_SPANS_MAX spans whose
  *       midpoints are closest to the reference row / col.
- *    2. Cross-product of the kept spans → bounding boxes with intensity = min(row, col span intensity).
+ *    2. Cross-product of the kept spans → bounding boxes with intensity = min(row, col span intensity) and,
+ *       with 2 row and 2 col spans, mismatch factor M = 1 + m(row span, col span), so a ghost box whose spans
+ *       disagree gets a larger M (see buildCandidates); M = 1 for any other span layout.
  *    3. Drop boxes that overlap no lit bin-grid tile.
- *    4. scaledIntensity = intensity / area^(alpha - 1); skipped (0) when alpha < 0 (bypass).
- *    5. Sort by scaledIntensity descending; ties by distance to the reference point ascending. In bypass, sort by
+ *    4. Cost scaledIntensity = intensity / (area^(alpha - 1) * M); skipped (0) when alpha < 0 (bypass).
+ *    5. Sort by cost descending; ties by distance to the reference point ascending. In bypass, sort by
  *       distance ascending, ties keeping the order the boxes were formed in.
  *    6. Return the first ROI_CANDIDATES_OUT_MAX.
  */
@@ -161,6 +164,7 @@ class RegionsOfInterestPruneAlgorithm final {
     struct SpanEntry {
         uint32_t start{};      //!< [px] First index of the span
         uint32_t length{};     //!< [px] Number of entries in the span
+        uint64_t litPixels{};  //!< [-] Accumulated above-threshold pixel count over the span
         uint64_t intensity{};  //!< [-] Accumulated intensity over the span
         float distance{};      //!< [px] |span midpoint - reference coordinate|
     };
@@ -180,7 +184,7 @@ class RegionsOfInterestPruneAlgorithm final {
                                                    std::span<const uint32_t> intensities,
                                                    float reference);
 
-    // Step 2: cross-product of closest row/col spans → bounding-box candidates.
+    // Step 2: cross-product of closest row/col spans → bounding-box candidates with their mismatch factor M.
     static RoiCandidates buildCandidates(const RowClosestSpans& rowSpans, const ColClosestSpans& colSpans);
 
     // Step 3: drop candidates that overlap no lit tile of the bin grid; set litPixelCount from the covered tiles.
@@ -188,12 +192,12 @@ class RegionsOfInterestPruneAlgorithm final {
     static bool isBinGridUsable(const RoiBinGrid& binGrid, const Eigen::Vector2<uint32_t>& imageSize);
     static uint32_t sumLitTiles(const RoiCandidateEntry& candidate, const RoiBinGrid& binGrid);
 
-    // Step 4: set each candidate's scaledIntensity = intensity / area^(alpha - 1).
+    // Step 4: set each candidate's cost scaledIntensity = intensity / (area^(alpha - 1) * M).
     static void scaleIntensityByArea(RoiCandidates& candidates, float alphaAreaPruneScaling);
     static bool isCostFunctionBypassed(float alphaAreaPruneScaling) { return alphaAreaPruneScaling < 0.0F; }
 
-    // Step 5: sort candidates in place by scaledIntensity descending, ties by distance to the reference point
-    // ascending; in bypass by distance ascending, ties kept in formation order.
+    // Step 5: sort candidates in place by cost descending, ties by distance to the reference point ascending; in
+    // bypass by distance ascending, ties kept in formation order.
     static void rankCandidates(RoiCandidates& candidates, float referenceRow, float referenceCol, bool bypassCost);
 };
 

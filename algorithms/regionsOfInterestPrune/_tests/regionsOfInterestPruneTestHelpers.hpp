@@ -109,22 +109,25 @@ inline RoiCandidates runAlgorithm(const Frame& f, const Eigen::Vector2i& central
 //
 // Independently reimplements the six pipeline steps with std::vector and stable sorts, sharing no
 // code with the algorithm under test:
-//   1. contiguous non-zero count spans, each summing its intensities; keep the
+//   1. contiguous non-zero count spans, each summing its counts (pixels) and intensities; keep the
 //      ROW_SPANS_MAX / COL_SPANS_MAX whose midpoints are closest to the reference row / col, centralPoint.y() /
 //      centralPoint.x() (stable: an earlier span wins a distance tie),
-//   2. row x col cross-product, intensity = min(row-span intensity, col-span intensity),
+//   2. row x col cross-product, intensity = min(row-span intensity, col-span intensity); with 2 row and
+//      2 col spans, mismatchFactor M = 1 + relative mismatch of the box's row/col span pixels + intensities,
+//      otherwise M = 1,
 //   3. drop boxes whose covered tiles sum to 0 lit pixels (litPixelCount = that sum, saturated);
 //      an unusable grid yields nothing,
-//   4. scaledIntensity = intensity / area^(alpha - 1); left at 0 when alpha < 0 (cost function bypassed),
+//   4. scaledIntensity = intensity / (area^(alpha - 1) * M); left at 0 when alpha < 0 (cost function bypassed),
 //   5. stable sort by scaledIntensity descending, then box-center distance to centralPoint ascending (bypass:
 //      distance only, so equally close boxes keep the order they were formed in: row span, then col span),
 //   6. keep the first ROI_CANDIDATES_OUT_MAX.
-// The distance and scaledIntensity expressions use the same float operations as the
+// The distance, mismatch and scaledIntensity expressions use the same float operations as the
 // algorithm so comparisons can be exact. The reference returns the full ranked list before step 6.
 
 struct RefSpan {
     uint32_t start{};
     uint32_t length{};
+    uint64_t pixels{};
     uint64_t intensity{};
     float distance{};
 };
@@ -142,6 +145,7 @@ inline std::vector<RefSpan> referenceClosestSpans(const std::vector<uint16_t>& c
         }
         RefSpan s{.start = i};
         while (i < counts.size() && counts[i] != 0) {
+            s.pixels += counts[i];
             s.intensity += intensities[i];
             ++i;
         }
@@ -155,6 +159,18 @@ inline std::vector<RefSpan> referenceClosestSpans(const std::vector<uint16_t>& c
         spans.resize(keep);
     }
     return spans;
+}
+
+inline float referenceRelativeMismatch(uint64_t a, uint64_t b) {
+    const uint64_t larger = std::max(a, b);
+    if (larger == 0U) {
+        return 0.0F;
+    }
+    return static_cast<float>(a > b ? a - b : b - a) / static_cast<float>(larger);
+}
+
+inline float referencePairMismatch(const RefSpan& row, const RefSpan& col) {
+    return referenceRelativeMismatch(row.pixels, col.pixels) + referenceRelativeMismatch(row.intensity, col.intensity);
 }
 
 inline float referenceSquaredDistance(const RoiCandidateEntry& e, float referenceRow, float referenceCol) {
@@ -198,6 +214,8 @@ inline std::vector<RoiCandidateEntry> referenceRegionsOfInterestPrune(const Fram
 
     const bool bypassCost = alpha < 0.0F;
 
+    const bool canFormGhosts = rowSpans.size() == 2U && colSpans.size() == 2U;
+
     std::vector<RoiCandidateEntry> out;
     for (size_t a = 0; a < rowSpans.size(); ++a) {
         for (size_t b = 0; b < colSpans.size(); ++b) {
@@ -209,9 +227,10 @@ inline std::vector<RoiCandidateEntry> referenceRegionsOfInterestPrune(const Fram
                 continue;
             }
             e.intensity = std::min(r.intensity, c.intensity);
+            e.mismatchFactor = 1.0F + (canFormGhosts ? referencePairMismatch(r, c) : 0.0F);
             if (!bypassCost) {
                 const auto area = static_cast<float>(e.width) * static_cast<float>(e.height);
-                e.scaledIntensity = static_cast<float>(e.intensity) / powf(area, alpha - 1.0F);
+                e.scaledIntensity = static_cast<float>(e.intensity) / (powf(area, alpha - 1.0F) * e.mismatchFactor);
             }
             out.push_back(e);
         }
@@ -232,7 +251,8 @@ inline std::vector<RoiCandidateEntry> referenceRegionsOfInterestPrune(const Fram
 
 inline bool sameCandidate(const RoiCandidateEntry& a, const RoiCandidateEntry& b) {
     return a.row == b.row && a.col == b.col && a.height == b.height && a.width == b.width &&
-           a.litPixelCount == b.litPixelCount && a.intensity == b.intensity && a.scaledIntensity == b.scaledIntensity;
+           a.litPixelCount == b.litPixelCount && a.intensity == b.intensity && a.mismatchFactor == b.mismatchFactor &&
+           a.scaledIntensity == b.scaledIntensity;
 }
 
 //! The output must be exactly the reference's first ROI_CANDIDATES_OUT_MAX candidates, in the same order (both
@@ -312,9 +332,9 @@ inline uint64_t rangeSum(const std::vector<uint32_t>& v, uint32_t start, uint32_
 
 //! Output is well-formed: at most ROI_CANDIDATES_OUT_MAX boxes, each non-empty and inside the image, each
 //! touching a lit tile with litPixelCount equal to its covered-tile sum, intensity equal to
-//! min(row-span, col-span) intensity, a finite non-negative scaledIntensity (0 when alpha < 0 bypasses the
-//! cost), sorted by scaledIntensity descending then distance ascending (bypass: distance only), and every
-//! slot after numCandidates zero.
+//! min(row-span, col-span) intensity, a mismatchFactor in [1, 3], a finite non-negative scaledIntensity (0 when
+//! alpha < 0 bypasses the cost), sorted by scaledIntensity descending then distance ascending (bypass: distance
+//! only), and every slot after numCandidates zero.
 inline void propertyRegionsOfInterestPruneOutputIsWellFormed(const Frame& f,
                                                              const Eigen::Vector2i& centralPoint,
                                                              float alpha) {
@@ -338,6 +358,8 @@ inline void propertyRegionsOfInterestPruneOutputIsWellFormed(const Frame& f,
         EXPECT_EQ(c.intensity,
                   std::min(rangeSum(f.rowIntensities, c.row, c.height), rangeSum(f.colIntensities, c.col, c.width)))
             << "candidate " << i;
+        EXPECT_GE(c.mismatchFactor, 1.0F) << "candidate " << i;
+        EXPECT_LE(c.mismatchFactor, 3.0F) << "candidate " << i;
         EXPECT_TRUE(std::isfinite(c.scaledIntensity)) << "candidate " << i;
         EXPECT_GE(c.scaledIntensity, 0.0F) << "candidate " << i;
         if (alpha < 0.0F) {
