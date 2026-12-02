@@ -46,19 +46,56 @@ TEST(MrpRotationConfigTest, RejectsNonFiniteSigma_RpR0) {
     }
 }
 
-TEST(MrpRotationConfigTest, RejectsNonFiniteOrNonUnitSpinAxis) {
+TEST(MrpRotationConfigTest, RejectsNonFiniteSpinAxis) {
     const Eigen::Vector3f good = Eigen::Vector3f::Zero();
     const Eigen::Vector3f badAxes[] = {
-        Eigen::Vector3f::Zero(),
-        1.002F * Eigen::Vector3f::UnitY(),
-        0.998F * Eigen::Vector3f::UnitY(),
         Eigen::Vector3f{std::nanf(""), 0.0F, 0.0F},
         Eigen::Vector3f{0.0F, std::numeric_limits<float>::infinity(), 0.0F},
     };
     for (const Eigen::Vector3f& bad : badAxes) {
         EXPECT_THROW(MrpRotationConfig::create(good, bad, /* spinRate = */ 0.0F, /* controlPeriod = */ 0.5F),
                      fsw::invalid_argument);
+        EXPECT_THROW(MrpRotationConfig::create(good, bad, /* spinRate = */ 0.01F, /* controlPeriod = */ 0.5F),
+                     fsw::invalid_argument);
     }
+}
+
+TEST(MrpRotationConfigTest, RejectsNonUnitSpinAxisWhenRateIsNonzero) {
+    const Eigen::Vector3f good = Eigen::Vector3f::Zero();
+    const Eigen::Vector3f badAxes[] = {
+        Eigen::Vector3f::Zero(),
+        1.002F * Eigen::Vector3f::UnitY(),
+        0.998F * Eigen::Vector3f::UnitY(),
+    };
+    for (const Eigen::Vector3f& bad : badAxes) {
+        EXPECT_THROW(MrpRotationConfig::create(good, bad, /* spinRate = */ 0.01F, /* controlPeriod = */ 0.5F),
+                     fsw::invalid_argument);
+        EXPECT_THROW(MrpRotationConfig::create(good, bad, /* spinRate = */ -0.01F, /* controlPeriod = */ 0.5F),
+                     fsw::invalid_argument);
+    }
+}
+
+// With zero rate, the spin axis has no effect: create() accepts a zero or non-unit axis and stores a zero axis.
+TEST(MrpRotationConfigTest, AcceptsZeroOrNonUnitSpinAxisWhenRateIsZero) {
+    const Eigen::Vector3f good = Eigen::Vector3f::Zero();
+    const Eigen::Vector3f axes[] = {
+        Eigen::Vector3f::Zero(),
+        1.002F * Eigen::Vector3f::UnitY(),
+        Eigen::Vector3f{3.0F, -4.0F, 12.0F},
+        Eigen::Vector3f::UnitZ(),
+    };
+    for (const Eigen::Vector3f& axis : axes) {
+        const auto cfg = MrpRotationConfig::create(good, axis, /* spinRate = */ 0.0F, /* controlPeriod = */ 0.5F);
+        EXPECT_TRUE(cfg.getSpinAxis_Rp().isZero(/* prec = */ 0.0F));
+    }
+}
+
+// A zero spin axis with zero rate gives a finite output that holds the offset input reference.
+TEST(MrpRotationTest, ZeroRateWithZeroSpinAxisGivesFiniteOutput) {
+    propertyZeroRateAcceptsAnyFiniteSpinAxis(/* sigma_RpR0 = */ {0.3F, -0.4F, 0.2F},
+                                             /* spinAxis_Rp = */ {0.0F, 0.0F, 0.0F},
+                                             /* sigma_R0N = */ {0.1F, 0.2F, -0.3F},
+                                             /* omega_R0N_N = */ {0.05F, -0.02F, 0.01F});
 }
 
 TEST(MrpRotationConfigTest, RejectsNonFiniteSpinRate) {
@@ -157,15 +194,18 @@ TEST(MrpRotationConfigTest, IsValidValidatorsHonorContracts) {
     EXPECT_FALSE(
         MrpRotationConfig::isValidSigma_RpR0(Eigen::Vector3f{0.0F, 0.0F, -std::numeric_limits<float>::infinity()}));
 
-    EXPECT_TRUE(MrpRotationConfig::isValidSpinAxis_Rp(Eigen::Vector3f::UnitZ()));
-    EXPECT_TRUE(MrpRotationConfig::isValidSpinAxis_Rp(1.0009F * Eigen::Vector3f::UnitZ()));
-    EXPECT_TRUE(MrpRotationConfig::isValidSpinAxis_Rp(0.9991F * Eigen::Vector3f::UnitZ()));
-    EXPECT_FALSE(MrpRotationConfig::isValidSpinAxis_Rp(1.0011F * Eigen::Vector3f::UnitZ()));
-    EXPECT_FALSE(MrpRotationConfig::isValidSpinAxis_Rp(0.9989F * Eigen::Vector3f::UnitZ()));
-    EXPECT_FALSE(MrpRotationConfig::isValidSpinAxis_Rp(Eigen::Vector3f::Zero()));
-    EXPECT_FALSE(MrpRotationConfig::isValidSpinAxis_Rp(Eigen::Vector3f{std::nanf(""), 0.0F, 0.0F}));
+    EXPECT_TRUE(MrpRotationConfig::isValidSpinAxis_Rp(Eigen::Vector3f::UnitZ(), /* spinRate = */ 0.1F));
+    EXPECT_TRUE(MrpRotationConfig::isValidSpinAxis_Rp(1.0009F * Eigen::Vector3f::UnitZ(), /* spinRate = */ 0.1F));
+    EXPECT_TRUE(MrpRotationConfig::isValidSpinAxis_Rp(0.9991F * Eigen::Vector3f::UnitZ(), /* spinRate = */ -0.1F));
+    EXPECT_FALSE(MrpRotationConfig::isValidSpinAxis_Rp(1.0011F * Eigen::Vector3f::UnitZ(), /* spinRate = */ 0.1F));
+    EXPECT_FALSE(MrpRotationConfig::isValidSpinAxis_Rp(0.9989F * Eigen::Vector3f::UnitZ(), /* spinRate = */ -0.1F));
+    EXPECT_FALSE(MrpRotationConfig::isValidSpinAxis_Rp(Eigen::Vector3f::Zero(), /* spinRate = */ 0.1F));
+    EXPECT_TRUE(MrpRotationConfig::isValidSpinAxis_Rp(Eigen::Vector3f::Zero(), /* spinRate = */ 0.0F));
+    EXPECT_TRUE(MrpRotationConfig::isValidSpinAxis_Rp(1.0011F * Eigen::Vector3f::UnitZ(), /* spinRate = */ 0.0F));
     EXPECT_FALSE(
-        MrpRotationConfig::isValidSpinAxis_Rp(Eigen::Vector3f{0.0F, 0.0F, std::numeric_limits<float>::infinity()}));
+        MrpRotationConfig::isValidSpinAxis_Rp(Eigen::Vector3f{std::nanf(""), 0.0F, 0.0F}, /* spinRate = */ 0.0F));
+    EXPECT_FALSE(MrpRotationConfig::isValidSpinAxis_Rp(
+        Eigen::Vector3f{0.0F, 0.0F, std::numeric_limits<float>::infinity()}, /* spinRate = */ 0.1F));
 
     EXPECT_TRUE(MrpRotationConfig::isValidSpinRate(0.0F));
     EXPECT_TRUE(MrpRotationConfig::isValidSpinRate(0.5F));

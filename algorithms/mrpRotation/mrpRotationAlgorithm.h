@@ -36,22 +36,28 @@ class MrpRotationConfig final {
         if (!isValidSigma_RpR0(sigma_RpR0)) {
             FSW_THROW_INVALID_ARGUMENT("mrpRotation: sigma_RpR0 must be finite");
         }
-        if (!isValidSpinAxis_Rp(spinAxis_Rp)) {
-            FSW_THROW_INVALID_ARGUMENT("mrpRotation: spinAxis_Rp must be finite with norm within 1e-3 of 1.0");
-        }
         if (!isValidSpinRate(spinRate)) {
             FSW_THROW_INVALID_ARGUMENT("mrpRotation: spinRate must be finite");
+        }
+        if (!isValidSpinAxis_Rp(spinAxis_Rp, spinRate)) {
+            FSW_THROW_INVALID_ARGUMENT(
+                "mrpRotation: spinAxis_Rp must be finite, with norm within 1e-3 of 1.0 when spinRate is nonzero");
         }
         if (!isValidControlPeriod(controlPeriod)) {
             FSW_THROW_INVALID_ARGUMENT("mrpRotation: controlPeriod must be > 0");
         }
-        return {mrpSwitch(sigma_RpR0), spinAxis_Rp.stableNormalized(), spinRate, controlPeriod};
+        const Eigen::Vector3f spinHat_Rp =
+            (spinRate == 0.0F) ? Eigen::Vector3f::Zero() : Eigen::Vector3f(spinAxis_Rp.stableNormalized());
+        return {mrpSwitch(sigma_RpR0), spinHat_Rp, spinRate, controlPeriod};
     }
 
     static bool isValidSigma_RpR0(const Eigen::Vector3f& sigma) { return sigma.allFinite(); }
-    static bool isValidSpinAxis_Rp(const Eigen::Vector3f& spinAxis_Rp) {
+    static bool isValidSpinAxis_Rp(const Eigen::Vector3f& spinAxis_Rp, float spinRate) {
         constexpr float kUnitNormTol = 1e-3F;
-        return spinAxis_Rp.allFinite() && fabsf(spinAxis_Rp.stableNorm() - 1.0F) <= kUnitNormTol;
+        if (!spinAxis_Rp.allFinite()) {
+            return false;
+        }
+        return spinRate == 0.0F || fabsf(spinAxis_Rp.stableNorm() - 1.0F) <= kUnitNormTol;
     }
     static bool isValidSpinRate(float spinRate) { return fsw::is_finite(spinRate); }
     static bool isValidControlPeriod(float period) { return fsw::is_finite(period) && period > 0.0F; }
@@ -71,7 +77,7 @@ class MrpRotationConfig final {
     // NOLINTEND(bugprone-easily-swappable-parameters)
 
     Eigen::Vector3f sigma_RpR0;   //!< [-] pointing offset: frame Rp wrt input reference R0
-    Eigen::Vector3f spinAxis_Rp;  //!< [-] unit spin axis of R wrt Rp, in Rp axes
+    Eigen::Vector3f spinAxis_Rp;  //!< [-] unit spin axis of R wrt Rp, in Rp axes; zero when spinRate is zero
     float spinRate;               //!< [rad/s] signed spin rate of R wrt Rp about spinAxis_Rp
     float controlPeriod;          //!< [s] forward-Euler integration step
 };
