@@ -18,7 +18,8 @@ typedef struct MrpRotationAlgorithmHandle MrpRotationAlgorithmHandle;
 /**
  * @brief Report whether a configuration would be accepted by create/setConfig.
  * @param sigma_RpR0    [-] pointing offset, frame Rp wrt input reference R0; must be finite.
- * @param spinAxis_Rp   [-] spin axis of R wrt Rp in Rp axes; must be finite with norm within 1e-3 of 1.0.
+ * @param spinAxis_Rp   [-] spin axis of R wrt Rp in Rp axes; must be finite, with norm within 1e-3 of 1.0
+ *                      when spinRate is nonzero.
  * @param spinRate      [rad/s] signed spin rate of R wrt Rp about spinAxis_Rp; must be finite.
  * @param controlPeriod [s] forward-Euler integration step used every update; must be finite and > 0.
  * @return true when the configuration is valid. Never throws, so it can guard the throwing
@@ -32,7 +33,8 @@ bool MrpRotationAlgorithm_validateConfig(const Vector3f_c* sigma_RpR0,
 /**
  * @brief Construct a new MrpRotationAlgorithm instance from the supplied configuration.
  * @param sigma_RpR0    [-] pointing offset, frame Rp wrt input reference R0; must be finite.
- * @param spinAxis_Rp   [-] spin axis of R wrt Rp in Rp axes; must be finite with norm within 1e-3 of 1.0.
+ * @param spinAxis_Rp   [-] spin axis of R wrt Rp in Rp axes; must be finite, with norm within 1e-3 of 1.0
+ *                      when spinRate is nonzero.
  * @param spinRate      [rad/s] signed spin rate of R wrt Rp about spinAxis_Rp; must be finite.
  * @param controlPeriod [s] forward-Euler integration step used every update; must be finite and > 0.
  * @return Pointer to a new MrpRotationAlgorithm (must be destroyed).
@@ -54,7 +56,8 @@ void MrpRotationAlgorithm_destroy(MrpRotationAlgorithmHandle* self);
  *        update; the integrated rotation is kept.
  * @param self          Pointer to the instance.
  * @param sigma_RpR0    [-] pointing offset, frame Rp wrt input reference R0; must be finite.
- * @param spinAxis_Rp   [-] spin axis of R wrt Rp in Rp axes; must be finite with norm within 1e-3 of 1.0.
+ * @param spinAxis_Rp   [-] spin axis of R wrt Rp in Rp axes; must be finite, with norm within 1e-3 of 1.0
+ *                      when spinRate is nonzero.
  * @param spinRate      [rad/s] signed spin rate of R wrt Rp about spinAxis_Rp; must be finite.
  * @param controlPeriod [s] forward-Euler integration step used every update; must be finite and > 0.
  * Validate the configuration with validateConfig first; invalid input throws.

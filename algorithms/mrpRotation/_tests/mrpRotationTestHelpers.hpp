@@ -311,6 +311,48 @@ inline void propertyOutputEqualsOffsetInputRefWhenRateIsZero(const Eigen::Vector
     }
 }
 
+// With zero rate, create() accepts any finite spin axis, also zero or non-unit, and stores a zero axis. The output
+// attitude is then the input reference with the pointing offset applied, and the output rates are the input rates.
+inline void propertyZeroRateAcceptsAnyFiniteSpinAxis(const Eigen::Vector3f& sigma_RpR0,
+                                                     const Eigen::Vector3f& spinAxis_Rp,
+                                                     const Eigen::Vector3f& sigma_R0N,
+                                                     const Eigen::Vector3f& omega_R0N_N) {
+    constexpr float kControlPeriod = 0.5F;
+    constexpr int kNumSteps = 3;
+
+    const auto config = MrpRotationConfig::create(sigma_RpR0, spinAxis_Rp, /* spinRate = */ 0.0F, kControlPeriod);
+    EXPECT_TRUE(config.getSpinAxis_Rp().isZero(/* prec = */ 0.0F));
+    MrpRotationAlgorithm alg{config};
+
+    const MrpRotationAttRefInputs attRef{sigma_R0N, omega_R0N_N, Eigen::Vector3f::Zero()};
+    const Eigen::Matrix3f expectedDcm_RN = mrpToDcm(sigma_RpR0) * mrpToDcm(sigma_R0N);
+
+    constexpr float tol = 1e-5F;
+    for (int k = 0; k < kNumSteps; ++k) {
+        const MrpRotationOutput out = alg.update(attRef);
+        EXPECT_LT(dcmMaxAbsDiff(mrpToDcm(out.sigma_RN), expectedDcm_RN), tol);
+        for (int i = 0; i < 3; ++i) {
+            EXPECT_EQ(out.omega_RN_N(i), omega_R0N_N(i));
+            EXPECT_EQ(out.domega_RN_N(i), 0.0F);
+        }
+    }
+}
+
+// create() rejects a spin axis exactly when the rate is nonzero and the axis norm is more than 1e-3 from 1.
+inline void propertySpinAxisValidityMatchesContract(const Eigen::Vector3f& spinAxis_Rp, float spinRate) {
+    constexpr float kUnitNormTol = 1e-3F;
+    const bool expectValid = spinRate == 0.0F || std::fabs(spinAxis_Rp.stableNorm() - 1.0F) <= kUnitNormTol;
+    EXPECT_EQ(MrpRotationConfig::isValidSpinAxis_Rp(spinAxis_Rp, spinRate), expectValid);
+    if (expectValid) {
+        EXPECT_NO_THROW((void)MrpRotationConfig::create(
+            /* sigma_RpR0 = */ Eigen::Vector3f::Zero(), spinAxis_Rp, spinRate, /* controlPeriod = */ 0.5F));
+    } else {
+        EXPECT_THROW((void)MrpRotationConfig::create(
+                         /* sigma_RpR0 = */ Eigen::Vector3f::Zero(), spinAxis_Rp, spinRate, /* controlPeriod = */ 0.5F),
+                     fsw::invalid_argument);
+    }
+}
+
 // The rotation starts at identity and its axis spinHat_Rp is constant in Rp, so the axis stays fixed in the input
 // reference R0 at [RpR0]^T * spinHat_Rp over many steps, whatever the pointing offset. The axis of a rotation has
 // the same components in R and Rp, so [RR0]^T * spinHat_Rp must give the same vector. The input reference is identity,

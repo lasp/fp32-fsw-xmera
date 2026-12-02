@@ -82,10 +82,11 @@ The adapter consumes the following messages and exposes the configuration as pub
     * - spinAxis_Rp
       - Eigen::Vector3f
       - [-]
-      - zero (invalid)
-      - Must be finite with norm within 1e-3 of 1. Spin axis :math:`\hat{\mathbf e}` of :math:`\mathcal R` relative to
-        :math:`\mathcal R_p`, in :math:`\mathcal R_p` components. The configuration stores the normalized axis.
-        Set it also when ``spinRate`` is zero
+      - zero
+      - Must be finite. When ``spinRate`` is not zero, the norm must be within 1e-3 of 1. Spin axis
+        :math:`\hat{\mathbf e}` of :math:`\mathcal R` relative to :math:`\mathcal R_p`, in :math:`\mathcal R_p`
+        components. The configuration stores the normalized axis. When ``spinRate`` is zero, the configuration stores
+        a zero axis
     * - spinRate
       - float
       - [rad/s]
@@ -229,7 +230,7 @@ Test Description
 ----------------
 Regression tests run the algorithm for several steps and compare the output with an independent reference
 implementation. Setup tests examine the ``MrpRotationConfig`` validators, the shadow-set storage of the pointing
-offset, and the normalized storage of the spin axis.
+offset, and the storage of the spin axis. With zero spin rate, the validators accept a zero or non-unit axis.
 Property tests examine:
 
 - The output is finite.
