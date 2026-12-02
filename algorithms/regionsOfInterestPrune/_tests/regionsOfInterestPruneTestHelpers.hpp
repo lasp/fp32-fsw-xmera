@@ -93,8 +93,13 @@ inline Frame makeFrame(uint32_t numRows,
     return f;
 }
 
-inline RoiCandidates runAlgorithm(const Frame& f, const Eigen::Vector2i& centralPoint, float alpha) {
-    const RegionsOfInterestPruneAlgorithm alg{RegionsOfInterestPruneConfig::create(centralPoint, alpha)};
+inline RoiCandidates runAlgorithm(const Frame& f,
+                                  const Eigen::Vector2i& centralPoint,
+                                  float alpha,
+                                  float distanceScale = DEFAULT_DISTANCE_SCALE,
+                                  float distanceExponent = DEFAULT_DISTANCE_EXPONENT) {
+    const RegionsOfInterestPruneAlgorithm alg{
+        RegionsOfInterestPruneConfig::create(centralPoint, alpha, distanceScale, distanceExponent)};
     return alg.update(Eigen::Vector2<uint32_t>(f.numCols, f.numRows),
                       f.rowSums.data(),
                       f.rowIntensities.data(),
@@ -117,7 +122,8 @@ inline RoiCandidates runAlgorithm(const Frame& f, const Eigen::Vector2i& central
 //      otherwise M = 1,
 //   3. drop boxes whose covered tiles sum to 0 lit pixels (litPixelCount = that sum, saturated);
 //      an unusable grid yields nothing,
-//   4. scaledIntensity = intensity / (area^(alpha - 1) * M); left at 0 when alpha < 0 (cost function bypassed),
+//   4. scaledIntensity = intensity / (area^(alpha - 1) * M * (1 + d / distanceScale)^distanceExponent), d the
+//      box-center distance to centralPoint; left at 0 when alpha < 0 (cost function bypassed),
 //   5. stable sort by scaledIntensity descending, then box-center distance to centralPoint ascending (bypass:
 //      distance only, so equally close boxes keep the order they were formed in: row span, then col span),
 //   6. keep the first ROI_CANDIDATES_OUT_MAX.
@@ -201,9 +207,12 @@ inline uint32_t referenceLitTileSum(const Frame& f, const RoiCandidateEntry& e) 
 }
 
 //! Steps 1-5: every surviving candidate, ranked (step 6's cut is applied by the caller).
-inline std::vector<RoiCandidateEntry> referenceRegionsOfInterestPrune(const Frame& f,
-                                                                      const Eigen::Vector2i& centralPoint,
-                                                                      float alpha) {
+inline std::vector<RoiCandidateEntry> referenceRegionsOfInterestPrune(
+    const Frame& f,
+    const Eigen::Vector2i& centralPoint,
+    float alpha,
+    float distanceScale = DEFAULT_DISTANCE_SCALE,
+    float distanceExponent = DEFAULT_DISTANCE_EXPONENT) {
     const auto referenceRow = static_cast<float>(centralPoint.y());
     const auto referenceCol = static_cast<float>(centralPoint.x());
     const auto rowSpans = referenceClosestSpans(f.rowSums, f.rowIntensities, referenceRow, ROW_SPANS_MAX);
@@ -230,7 +239,10 @@ inline std::vector<RoiCandidateEntry> referenceRegionsOfInterestPrune(const Fram
             e.mismatchFactor = 1.0F + (canFormGhosts ? referencePairMismatch(r, c) : 0.0F);
             if (!bypassCost) {
                 const auto area = static_cast<float>(e.width) * static_cast<float>(e.height);
-                e.scaledIntensity = static_cast<float>(e.intensity) / (powf(area, alpha - 1.0F) * e.mismatchFactor);
+                const float distance = sqrtf(referenceSquaredDistance(e, referenceRow, referenceCol));
+                const float distancePenalty = powf(1.0F + (distance / distanceScale), distanceExponent);
+                e.scaledIntensity =
+                    static_cast<float>(e.intensity) / (powf(area, alpha - 1.0F) * e.mismatchFactor * distancePenalty);
             }
             out.push_back(e);
         }
@@ -274,10 +286,14 @@ inline void expectSameCandidates(const RoiCandidates& out, const std::vector<Roi
 }
 
 //! Run the algorithm on a frame and require it to match the independent reference exactly.
-inline RoiCandidates testRegionsOfInterestPrune(const Frame& f, const Eigen::Vector2i& centralPoint, float alpha) {
+inline RoiCandidates testRegionsOfInterestPrune(const Frame& f,
+                                                const Eigen::Vector2i& centralPoint,
+                                                float alpha,
+                                                float distanceScale = DEFAULT_DISTANCE_SCALE,
+                                                float distanceExponent = DEFAULT_DISTANCE_EXPONENT) {
     RoiCandidates out{};
-    EXPECT_NO_THROW(out = runAlgorithm(f, centralPoint, alpha));
-    expectSameCandidates(out, referenceRegionsOfInterestPrune(f, centralPoint, alpha));
+    EXPECT_NO_THROW(out = runAlgorithm(f, centralPoint, alpha, distanceScale, distanceExponent));
+    expectSameCandidates(out, referenceRegionsOfInterestPrune(f, centralPoint, alpha, distanceScale, distanceExponent));
     return out;
 }
 
@@ -310,10 +326,41 @@ inline void testRegionsOfInterestPruneSetup() {
             << "alpha " << alpha;
     }
 
-    const RegionsOfInterestPruneConfig cfg = RegionsOfInterestPruneConfig::create(Eigen::Vector2i(12, 34), 0.5F);
+    // distanceScale: above 0 and finite. distanceExponent: in [0, MAX_DISTANCE_EXPONENT], not NaN.
+    constexpr float kInf = std::numeric_limits<float>::infinity();
+    constexpr float kNaN = std::numeric_limits<float>::quiet_NaN();
+    for (const float distanceScale : {std::numeric_limits<float>::min(), 1.0F, std::numeric_limits<float>::max()}) {
+        EXPECT_NO_THROW((void)RegionsOfInterestPruneConfig::create(kDefaultCentralPoint, 1.0F, distanceScale))
+            << "distanceScale " << distanceScale;
+    }
+    for (const float distanceScale : {0.0F, -1.0F, kInf, -kInf, kNaN}) {
+        EXPECT_THROW((void)RegionsOfInterestPruneConfig::create(kDefaultCentralPoint, 1.0F, distanceScale),
+                     fsw::invalid_argument)
+            << "distanceScale " << distanceScale;
+    }
+    for (const float distanceExponent : {0.0F, 1.0F, MAX_DISTANCE_EXPONENT}) {
+        EXPECT_NO_THROW((void)RegionsOfInterestPruneConfig::create(
+            kDefaultCentralPoint, 1.0F, DEFAULT_DISTANCE_SCALE, distanceExponent))
+            << "distanceExponent " << distanceExponent;
+    }
+    for (const float distanceExponent : {-0.001F, MAX_DISTANCE_EXPONENT + 0.01F, kInf, -kInf, kNaN}) {
+        EXPECT_THROW((void)RegionsOfInterestPruneConfig::create(
+                         kDefaultCentralPoint, 1.0F, DEFAULT_DISTANCE_SCALE, distanceExponent),
+                     fsw::invalid_argument)
+            << "distanceExponent " << distanceExponent;
+    }
+
+    const RegionsOfInterestPruneConfig defaults = RegionsOfInterestPruneConfig::create(kDefaultCentralPoint, 1.0F);
+    EXPECT_EQ(defaults.getDistanceScale(), DEFAULT_DISTANCE_SCALE);
+    EXPECT_EQ(defaults.getDistanceExponent(), DEFAULT_DISTANCE_EXPONENT);
+
+    const RegionsOfInterestPruneConfig cfg =
+        RegionsOfInterestPruneConfig::create(Eigen::Vector2i(12, 34), 0.5F, 25.0F, 1.5F);
     EXPECT_EQ(cfg.getCentralPoint().x(), 12);
     EXPECT_EQ(cfg.getCentralPoint().y(), 34);
     EXPECT_EQ(cfg.getAlphaAreaPruneScaling(), 0.5F);
+    EXPECT_EQ(cfg.getDistanceScale(), 25.0F);
+    EXPECT_EQ(cfg.getDistanceExponent(), 1.5F);
 }
 
 // ---------------------------------------------------------------------------

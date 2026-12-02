@@ -6,7 +6,8 @@ adapter adds and what downstream modules rely on:
 
     test_message_connection        both inputs link and regionsIdentifiedOutMsg is written
     test_unlinked_input_raises     reset() rejects a missing rowColSumInMsg or binGridInMsg
-    test_invalid_config_raises     reset() rejects centralPoint.x, centralPoint.y or alphaAreaPruneScaling out of range
+    test_invalid_config_raises     reset() rejects centralPoint, alphaAreaPruneScaling, distanceScale or distanceExponent
+                                   out of range
     test_single_object_published   corner, size, numberOfPixels and timeTag of one published region
     test_at_most_two_published     no more than the algorithm's 2 candidates are published
     test_highest_cost_region_first regions are published highest cost first, not closest first
@@ -181,10 +182,19 @@ def test_unlinked_input_raises(missing):
     ("alphaAreaPruneScaling", 2.5, "alphaAreaPruneScaling"),
     ("alphaAreaPruneScaling", float("inf"), "alphaAreaPruneScaling"),
     ("alphaAreaPruneScaling", float("nan"), "alphaAreaPruneScaling"),
+    ("distanceScale", 0.0, "distanceScale"),
+    ("distanceScale", -1.0, "distanceScale"),
+    ("distanceScale", float("inf"), "distanceScale"),
+    ("distanceScale", float("nan"), "distanceScale"),
+    ("distanceExponent", -0.1, "distanceExponent"),
+    ("distanceExponent", 5.1, "distanceExponent"),
+    ("distanceExponent", float("inf"), "distanceExponent"),
+    ("distanceExponent", float("nan"), "distanceExponent"),
 ])
 def test_invalid_config_raises(field, value, message):
     """reset() rejects a reference point outside the full image (negative included), an alpha above 2 or NaN (any negative alpha
-    is valid: it bypasses the cost function)."""
+    is valid: it bypasses the cost function), a distanceScale that is not above 0 and finite, or a distanceExponent
+    outside [0, 5] or NaN."""
     pruner = make_pruner()
     setattr(pruner, field, value)
     sim, _recorder, _msgs = make_sim(pruner, make_frame([]))

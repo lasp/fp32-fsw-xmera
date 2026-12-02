@@ -372,6 +372,68 @@ TEST(RegionsOfInterestPruneTest, IntensitySumsDoNotWrap) {
 }
 
 // ---------------------------------------------------------------------------
+// Step 4: distance term (1 + d / distanceScale)^distanceExponent
+// ---------------------------------------------------------------------------
+
+// distanceExponent 0 turns the distance term off: whatever distanceScale is, every cost equals the plain cost.
+TEST(RegionsOfInterestPruneTest, DistanceExponentZeroLeavesCostUnchanged) {
+    const Frame f = makeFrame(kRows, kCols, kTile, {{10, 10, 4, 4, 300}, {40, 40, 4, 4, 200}, {70, 70, 4, 4, 100}});
+    const RoiCandidates plain = testRegionsOfInterestPrune(f, kCentralPoint, kIntensityOnly);
+    for (const float distanceScale : {1.0F, 50.0F, 1000.0F}) {
+        const RoiCandidates out = testRegionsOfInterestPrune(f, kCentralPoint, kIntensityOnly, distanceScale, 0.0F);
+        ASSERT_EQ(out.numCandidates, plain.numCandidates) << "distanceScale " << distanceScale;
+        for (uint32_t i = 0; i < out.numCandidates; ++i) {
+            EXPECT_EQ(out.candidates[i].scaledIntensity, plain.candidates[i].scaledIntensity)
+                << "distanceScale " << distanceScale << ", candidate " << i;
+        }
+    }
+}
+
+// The RankedByCost scene with the distance term on (distanceScale 50). The box at 70 (intensity 1600) is centered on
+// the reference point, so its penalty is exactly 1; the brighter box at 40 (intensity 3200) is 30 * sqrt(2) ~ 42.4 px
+// away, penalty (1 + 42.4 / 50)^g:
+//   g = 1: 3200 / 1.85 ~ 1731 > 1600 -> the brighter box still ranks first;
+//   g = 2: 3200 / 3.42 ~  936 < 1600 -> the box on the reference point ranks first.
+TEST(RegionsOfInterestPruneTest, DistanceExponentPenalisesFarBoxes) {
+    const Frame f = makeFrame(kRows, kCols, kTile, {{10, 10, 4, 4, 300}, {40, 40, 4, 4, 200}, {70, 70, 4, 4, 100}});
+    const Eigen::Vector2i reference{72, 72};
+    constexpr float kDistanceScale = 50.0F;
+
+    const RoiCandidates gOne = testRegionsOfInterestPrune(f, reference, kIntensityOnly, kDistanceScale, 1.0F);
+    ASSERT_EQ(gOne.numCandidates, 2U);
+    EXPECT_EQ(gOne.candidates[0].row, 40U);
+    EXPECT_EQ(gOne.candidates[1].row, 70U);
+    EXPECT_EQ(gOne.candidates[1].scaledIntensity, 1600.0F);  // d = 0: penalty exactly 1
+
+    const RoiCandidates gTwo = testRegionsOfInterestPrune(f, reference, kIntensityOnly, kDistanceScale, 2.0F);
+    ASSERT_EQ(gTwo.numCandidates, 2U);
+    EXPECT_EQ(gTwo.candidates[0].row, 70U);
+    EXPECT_EQ(gTwo.candidates[1].row, 40U);
+}
+
+// MAX_DISTANCE_EXPONENT itself is accepted and the ranking still matches the reference.
+TEST(RegionsOfInterestPruneTest, DistanceExponentAtMaximumIsUsable) {
+    const Frame f = makeFrame(kRows, kCols, kTile, {{10, 10, 4, 4, 300}, {40, 40, 4, 4, 200}, {70, 70, 4, 4, 100}});
+    const RoiCandidates out =
+        testRegionsOfInterestPrune(f, Eigen::Vector2i(72, 72), kIntensityOnly, 50.0F, MAX_DISTANCE_EXPONENT);
+    ASSERT_EQ(out.numCandidates, 2U);
+    EXPECT_EQ(out.candidates[0].row, 70U);
+}
+
+// The distance term is not used when the cost function is bypassed: scaledIntensity stays 0 and the order is the
+// same as without it.
+TEST(RegionsOfInterestPruneTest, DistanceTermIgnoredInBypass) {
+    const Frame f = makeFrame(kRows, kCols, kTile, {{10, 10, 4, 4, 300}, {40, 40, 4, 4, 200}, {70, 70, 4, 4, 100}});
+    const RoiCandidates plain = testRegionsOfInterestPrune(f, kCentralPoint, -1.0F);
+    const RoiCandidates out = testRegionsOfInterestPrune(f, kCentralPoint, -1.0F, 10.0F, MAX_DISTANCE_EXPONENT);
+    ASSERT_EQ(out.numCandidates, plain.numCandidates);
+    for (uint32_t i = 0; i < out.numCandidates; ++i) {
+        EXPECT_EQ(out.candidates[i].row, plain.candidates[i].row) << "candidate " << i;
+        EXPECT_EQ(out.candidates[i].scaledIntensity, 0.0F) << "candidate " << i;
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Step 5: ranking
 // ---------------------------------------------------------------------------
 
@@ -523,6 +585,16 @@ TEST(RegionsOfInterestPruneTest, SceneStreakStretchesBoxAndOutranksTarget) {
     ASSERT_EQ(out.numCandidates, 2U);
     EXPECT_EQ(std::make_pair(out.candidates[0].row, out.candidates[0].col), std::make_pair(150U, 300U));
     EXPECT_EQ(std::make_pair(out.candidates[1].row, out.candidates[1].col), std::make_pair(245U, 300U));
+}
+
+// The same scene with the distance term on (distanceScale 50, distanceExponent 2): the streak's box is ~95 px from the
+// reference, penalty (1 + 95.5 / 50)^2 ~ 8.5, while the target's stretched box is centered within 1 px of it. That
+// outweighs the streak's ~7.4x cost advantage, so the target's box is R1 again.
+TEST(RegionsOfInterestPruneTest, SceneStreakDistanceTermRestoresTarget) {
+    const TestObject target{245, 336, 11, 11, 200};
+    const TestObject streak{150, 300, 9, 81, 200};
+    const Frame f = makeFrame(kSceneRows, kSceneCols, kSceneTile, {target, streak});
+    EXPECT_TRUE(targetIsR1(testRegionsOfInterestPrune(f, kSceneCentralPoint, kSceneAlpha, 50.0F, 2.0F), target));
 }
 
 // ---------------------------------------------------------------------------
