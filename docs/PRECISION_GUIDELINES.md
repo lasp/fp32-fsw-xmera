@@ -268,9 +268,6 @@ algorithms that exhibit it, and prescribes the mitigation.
 |----------|-------------------------------|---------|-----------------------|
 | `mrpShadow` | `rigidBodyKinematics.hpp:38`  | `mrp.squaredNorm()` | MRP at origin (zero rotation) |
 | `binvMrp` | `rigidBodyKinematics.hpp:78`  | `(1 + dotProd)^2` | MRP approaching anti-parallel composition |
-| `binvPrv` | `rigidBodyKinematics.hpp:104` | `norm^2`, `norm^3` | PRV at identity rotation |
-| `binvEulerAngles321` | `rigidBodyKinematics.hpp:135` | `cos(euler2)` | Gimbal lock at pitch = +/-pi/2 |
-| `dcmToEp` | `rigidBodyKinematics.hpp:273` | `4.0 * ep[i]` | When selected EP component is near zero |
 | `dcmToMrp` | `rigidBodyKinematics.hpp:325` | `1.0 + ep(0)` | When principal EP is near -1 |
 | `epToPrv` | `rigidBodyKinematics.hpp:336` | `sin(angle)` | PRV angle at 0 or 2*pi |
 | `mrpToDcm` | `rigidBodyKinematics.hpp:550` | `(1 + mrp.dot(mrp))^2` | Not a practical concern (always >= 1) |
@@ -291,12 +288,8 @@ or `tan(x)` near pi/2.
 
 | Function | File | Operation | Risk |
 |----------|------|-----------|------|
-| `dcmToEp` | `rigidBodyKinematics.hpp:273` | `sqrt()` of trace-derived values | Argument can go slightly negative |
-| `dcmToEulerAngles321` | `rigidBodyKinematics.hpp:364` | `asin(-dcm(0,2))` | DCM entries can exceed [-1,1] in float |
 | `epToPrv` | `rigidBodyKinematics.hpp:336` | `acos(ep(0))` | EP normalization error can push ep(0) outside [-1,1] |
 | `epToEulerAngles321` | `rigidBodyKinematics.hpp:520` | `asin`, `atan2` | Same gimbal lock concerns |
-| `binvPrv` | `rigidBodyKinematics.hpp:104` | `cos(norm)`, `sin(norm)` | Cancellation near norm = 0 |
-| `bmatPrv` | `rigidBodyKinematics.hpp:228` | `tan(normPrv/2)` | Singularity at normPrv = pi |
 
 **Mitigation:** Always use safeMath wrappers. `safeAcosf` clamps input to [-1, 1]. `safeSqrtf`
 clamps negative inputs to zero. `safeTanf` clamps input away from +/-pi/2.
