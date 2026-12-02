@@ -15,14 +15,11 @@ void MrpRotation::reset(const uint64_t callTime) {
         throw std::invalid_argument("mrpRotation.attRefInMsg wasn't connected.");
     }
 
-    auto config = MrpRotationConfig::create(
-        this->sigma_RcR0, this->sigma_RpRc, this->spinAxis_Rp, this->spinRate, this->controlPeriod);
-    this->algorithm = std::make_unique<MrpRotationAlgorithm>(config);
+    this->algorithm = std::make_unique<MrpRotationAlgorithm>(this->toConfig());
 }
 
 MrpRotationConfig MrpRotation::toConfig() const {
-    return MrpRotationConfig::create(
-        this->sigma_RcR0, this->sigma_RpRc, this->spinAxis_Rp, this->spinRate, this->controlPeriod);
+    return MrpRotationConfig::create(this->sigma_RpR0, this->spinAxis_Rp, this->spinRate, this->controlPeriod);
 }
 
 void MrpRotation::reconfigure() const {
