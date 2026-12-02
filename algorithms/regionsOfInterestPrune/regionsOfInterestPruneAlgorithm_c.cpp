@@ -28,6 +28,7 @@ RoiCandidates_c outputToC(const RoiCandidates& out) {
         result.candidates[i].width = out.candidates[i].width;
         result.candidates[i].litPixelCount = out.candidates[i].litPixelCount;
         result.candidates[i].intensity = out.candidates[i].intensity;
+        result.candidates[i].mismatchFactor = out.candidates[i].mismatchFactor;
         result.candidates[i].scaledIntensity = out.candidates[i].scaledIntensity;
     }
     return result;

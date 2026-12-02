@@ -16,8 +16,8 @@
  *
  *  Reads the row/col sums (FpgaRowColSumMsgF32Payload) and the bin grid (FpgaBinGridMsgF32Payload),
  *  delegates computation to RegionsOfInterestPruneAlgorithm, and publishes at most ROI_CANDIDATES_OUT_MAX
- *  candidates to regionsIdentifiedOutMsg (RegionsIdentifiedMsgF32Payload), sorted by distance to the
- *  reference point centralPoint; ties broken by scaledIntensity, or by span order when the cost is bypassed.
+ *  candidates to regionsIdentifiedOutMsg (RegionsIdentifiedMsgF32Payload), sorted by cost descending with ties
+ *  broken by distance to the reference point centralPoint, or by distance alone when the cost is bypassed.
  */
 class RegionsOfInterestPrune : public SysModel {
    public:

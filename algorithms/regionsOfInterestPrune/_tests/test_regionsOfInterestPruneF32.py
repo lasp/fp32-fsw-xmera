@@ -9,7 +9,8 @@ adapter adds and what downstream modules rely on:
     test_invalid_config_raises     reset() rejects centralPoint.x, centralPoint.y or alphaAreaPruneScaling out of range
     test_single_object_published   corner, size, numberOfPixels and timeTag of one published region
     test_at_most_two_published     no more than the algorithm's 2 candidates are published
-    test_closest_region_first      regions are published closest to centralPoint first
+    test_highest_cost_region_first regions are published highest cost first, not closest first
+    test_bypass_closest_region_first with the cost function bypassed, the region closest to centralPoint is first
     test_reconfigure               reconfigure() applies a new reference point without a reset
     test_bin_grid_mismatch         a bin grid that does not cover the image publishes no regions
     test_pixel_count_clamped       a saturated litPixelCount is clamped to the int range
@@ -182,7 +183,7 @@ def test_unlinked_input_raises(missing):
     ("alphaAreaPruneScaling", float("nan"), "alphaAreaPruneScaling"),
 ])
 def test_invalid_config_raises(field, value, message):
-    """reset() rejects a reference point outside the full image (negative included), or an alpha above 2 or NaN (any negative alpha
+    """reset() rejects a reference point outside the full image (negative included), an alpha above 2 or NaN (any negative alpha
     is valid: it bypasses the cost function)."""
     pruner = make_pruner()
     setattr(pruner, field, value)
@@ -229,12 +230,27 @@ def test_at_most_two_published():
         assert recorder.width[0][k] == 0 and recorder.height[0][k] == 0 and recorder.numberOfPixels[0][k] == 0
 
 
-def test_closest_region_first():
-    """Two objects on a diagonal: the one closer to centralPoint is published first, even though the
-    other is brighter and larger."""
-    near = (90, 160, 10, 10, 100)  # center (95, 165), 18 px from (100, 150)
-    far = (20, 20, 30, 30, 250)  # center (35, 35), brighter and 9x the area
+def test_highest_cost_region_first():
+    """Two objects on a diagonal: the brighter, larger one is published first although the other is closer
+    to centralPoint (alpha = 1, so the cost is the plain intensity)."""
+    near = (90, 160, 10, 10, 100)  # center (95, 165), 18 px from (100, 150), intensity 10 000
+    far = (20, 20, 30, 30, 250)  # center (35, 35), intensity 225 000
     pruner = make_pruner()
+    sim, recorder, _msgs = make_sim(pruner, make_frame([near, far]))
+    run(sim)
+
+    regions = published(recorder)
+    assert len(regions) == 2
+    assert (regions[0]["cornerX"], regions[0]["cornerY"]) == (20, 20)
+    assert (regions[1]["cornerX"], regions[1]["cornerY"]) == (160, 90)
+
+
+def test_bypass_closest_region_first():
+    """Same scene with the cost function bypassed (alpha < 0): the region closer to centralPoint is
+    published first, even though the other is brighter and larger."""
+    near = (90, 160, 10, 10, 100)
+    far = (20, 20, 30, 30, 250)
+    pruner = make_pruner(alpha=-1.0)
     sim, recorder, _msgs = make_sim(pruner, make_frame([near, far]))
     run(sim)
 
@@ -246,10 +262,11 @@ def test_closest_region_first():
 
 def test_reconfigure():
     """reconfigure() pushes a new reference point into the running algorithm: moving centralPoint onto
-    the far object makes it rank 1 on the next step."""
+    the far object makes it rank 1 on the next step. The cost function is bypassed so the ranking
+    depends on the reference point alone."""
     near = (90, 160, 10, 10, 100)
     far = (20, 20, 30, 30, 250)
-    pruner = make_pruner()
+    pruner = make_pruner(alpha=-1.0)
     sim, recorder, _msgs = make_sim(pruner, make_frame([near, far]))
     run(sim)
     assert (recorder.cornerX[0][0], recorder.cornerY[0][0]) == (160, 90)

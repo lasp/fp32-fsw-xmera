@@ -62,9 +62,9 @@ void RegionsOfInterestPruneAlgorithm_setConfig(RegionsOfInterestPruneAlgorithmHa
  * @param rowIntensities  Pointer to the per-row intensity sums (length numRows).
  * @param colIntensities  Pointer to the per-column intensity sums (length numCols).
  * @param binGrid  Pointer to the bin grid of the same image; candidates touching no lit tile are dropped.
- * @return At most ROI_CANDIDATES_OUT_MAX (2) candidates sorted by distance to the reference point ascending, ties
- *         broken by scaledIntensity descending (kept in formation order when the cost function is bypassed);
- *         trailing slots are zero.
+ * @return At most ROI_CANDIDATES_OUT_MAX (2) candidates sorted by cost (scaledIntensity) descending, ties broken
+ *         by distance to the reference point ascending (when the cost function is bypassed: by distance
+ *         ascending, ties kept in formation order); trailing slots are zero.
  */
 RoiCandidates_c RegionsOfInterestPruneAlgorithm_update(const RegionsOfInterestPruneAlgorithmHandle* self,
                                                        const uint16_t* rowSums,

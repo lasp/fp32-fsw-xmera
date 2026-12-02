@@ -18,7 +18,8 @@ extern "C" {
  *  - height, width  [px] bounding box size
  *  - litPixelCount  [-]  sum of litPixelCount over the bin-grid tiles the box overlaps
  *  - intensity      [-]  estimated intensity, min(row-span intensity sum, col-span intensity sum)
- *  - scaledIntensity [-] intensity / (width * height)^(alphaAreaPruneScaling - 1); 0 when the cost is bypassed
+ *  - mismatchFactor [-]  M = 1 + span mismatch, in [1, 3] with 2 row x 2 col spans; 1 otherwise
+ *  - scaledIntensity [-] cost, intensity / ((width * height)^(alphaAreaPruneScaling - 1) * M); 0 when bypassed
  */
 typedef struct {
     uint32_t row;
@@ -27,15 +28,16 @@ typedef struct {
     uint32_t width;
     uint32_t litPixelCount;
     uint64_t intensity;
+    float mismatchFactor;
     float scaledIntensity;
 } RoiCandidateEntry_c;
 
 /**
  * @brief Plain-old-data mirror of the C++ RoiCandidates.
  *  - numCandidates carries the number of valid entries in candidates
- *  - candidates[i] for i < numCandidates is sorted by distance to the reference point ascending, ties broken
- *    by scaledIntensity descending (kept in formation order when the cost function is bypassed); trailing
- *    slots are zero
+ *  - candidates[i] for i < numCandidates is sorted by cost (scaledIntensity) descending, ties broken by
+ *    distance to the reference point ascending (when the cost function is bypassed: by distance ascending,
+ *    ties kept in formation order); trailing slots are zero
  */
 typedef struct {
     uint32_t numCandidates;
@@ -72,7 +74,7 @@ typedef struct {
  *    0 <= centralPoint.x <= MAX_IMAGE_COLS (4096) and 0 <= centralPoint.y <= MAX_IMAGE_ROWS (3000)
  *    (regionsOfInterestPruneAlgorithm.h).
  *  - alphaAreaPruneScaling [-]: at most 2, not NaN. Any negative value bypasses the cost function (rank by
- *    distance only); otherwise the area exponent in scaledIntensity is alphaAreaPruneScaling - 1.
+ *    distance only); otherwise the area exponent in the cost is alphaAreaPruneScaling - 1.
  */
 typedef struct {
     Vector2i_c centralPoint;

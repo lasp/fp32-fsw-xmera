@@ -93,35 +93,42 @@ TEST(RegionsOfInterestPruneTest, EarlierSpanWinsDistanceTieAtCutoff) {
 }
 
 // ---------------------------------------------------------------------------
-// Step 2b: ghost removal
+// Step 2: mismatch factor (ghost penalty)
 // ---------------------------------------------------------------------------
 //
-// The scenes put both objects in one lit tile, so the tile filter cannot remove the ghosts: whatever
-// is removed was removed by the ghost step.
+// The scenes put both objects in one lit tile, so the tile filter cannot remove the ghosts: no box is removed,
+// and the ghosts lose only through their mismatch factor M, which divides their cost.
 
-// Diagonal pairing is real: object B (2x2) is closest on both axes, object A (3x3) second on both. The
-// ghosts pair B's rows with A's cols (4 vs 9 pixels); one of them would otherwise be R2, ahead of A.
-TEST(RegionsOfInterestPruneTest, GhostStepDropsAntiDiagonalGhosts) {
+// Diagonal pairing is real: object B (2x2) is closest on both axes, object A (3x3) second on both. The real
+// boxes get M = 1; the ghosts pair B's rows with A's cols (4 vs 9 pixels, 400 vs 900 intensity), so M > 2 and
+// their cost drops below both real boxes'. The brighter real box A ranks first.
+TEST(RegionsOfInterestPruneTest, GhostPenaltyRanksDiagonalRealBoxesFirst) {
     const Frame f = makeFrame(kRows, kCols, kTile, {{41, 41, 3, 3, 100}, {46, 46, 2, 2, 100}});
     const RoiCandidates out = testRegionsOfInterestPrune(f, kCentralPoint, kIntensityOnly);
     ASSERT_EQ(out.numCandidates, 2U);
-    EXPECT_EQ(std::make_pair(out.candidates[0].row, out.candidates[0].col), std::make_pair(46U, 46U));
-    EXPECT_EQ(std::make_pair(out.candidates[1].row, out.candidates[1].col), std::make_pair(41U, 41U));
+    EXPECT_EQ(std::make_pair(out.candidates[0].row, out.candidates[0].col), std::make_pair(41U, 41U));
+    EXPECT_EQ(std::make_pair(out.candidates[1].row, out.candidates[1].col), std::make_pair(46U, 46U));
+    EXPECT_EQ(out.candidates[0].mismatchFactor, 1.0F);
+    EXPECT_EQ(out.candidates[1].mismatchFactor, 1.0F);
 }
 
 // Anti-diagonal pairing is real: object A (3x3) has the closest rows but the farther cols, object B (2x2)
-// the reverse. The ghost (A's rows x B's cols) is the box closest to the reference and would be R1.
-TEST(RegionsOfInterestPruneTest, GhostStepDropsDiagonalGhosts) {
+// the reverse. The ghost (A's rows x B's cols) is the box closest to the reference, but its M > 2 ranks it
+// below both real boxes.
+TEST(RegionsOfInterestPruneTest, GhostPenaltyRanksAntiDiagonalRealBoxesFirst) {
     const Frame f = makeFrame(kRows, kCols, kTile, {{47, 41, 3, 3, 100}, {42, 46, 2, 2, 100}});
     const RoiCandidates out = testRegionsOfInterestPrune(f, kCentralPoint, kIntensityOnly);
     ASSERT_EQ(out.numCandidates, 2U);
-    EXPECT_EQ(std::make_pair(out.candidates[0].row, out.candidates[0].col), std::make_pair(42U, 46U));
-    EXPECT_EQ(std::make_pair(out.candidates[1].row, out.candidates[1].col), std::make_pair(47U, 41U));
+    EXPECT_EQ(std::make_pair(out.candidates[0].row, out.candidates[0].col), std::make_pair(47U, 41U));
+    EXPECT_EQ(std::make_pair(out.candidates[1].row, out.candidates[1].col), std::make_pair(42U, 46U));
+    EXPECT_EQ(out.candidates[0].mismatchFactor, 1.0F);
+    EXPECT_EQ(out.candidates[1].mismatchFactor, 1.0F);
 }
 
-// Known limit: two identical objects in the same tile. Their spans match either pairing equally, so
-// the ghost step keeps all four boxes, and the ghosts lie in the same lit tile, so the tile filter keeps
-// them too. R1 is the real object closest to the reference; R2 is a ghost, ahead of the other real object.
+// Known limit: two identical objects in the same tile. Their spans match either pairing equally, so every box
+// gets M = 1 and the ghosts lie in the same lit tile, so the tile filter keeps them too. All four boxes have the
+// same cost and are ordered by distance: R1 is the real object closest to the reference; R2 is a ghost, ahead of
+// the other real object.
 TEST(RegionsOfInterestPruneTest, IdenticalObjectsInOneTileKeepGhosts) {
     const Frame f = makeFrame(kRows, kCols, kTile, {{20, 20, 3, 3, 100}, {26, 26, 3, 3, 100}});
     const RoiCandidates out = testRegionsOfInterestPrune(f, kCentralPoint, kIntensityOnly);
@@ -132,44 +139,46 @@ TEST(RegionsOfInterestPruneTest, IdenticalObjectsInOneTileKeepGhosts) {
         << "R2 at (" << r2.first << ", " << r2.second << ") should be a ghost";
 }
 
-// The ghost step drops a pairing only when its mismatch is strictly more than 1 / GHOST_PAIRING_MARGIN
-// times the other's. Two 1x1 objects at (49, 49) and (60, 60) in one tile, with the span pixel counts
-// edited (intensities stay equal, so only pixels mismatch): rows 1 and x, cols 2 and x. The real
-// (diagonal) pairing scores 0.5; the ghost pairing scores (x-1)/x + (x-2)/x:
-//   x = 3: ghost pairing 1.0, real 0.5 = exactly the margin -> ambiguous, all four kept, R2 is a ghost;
-//   x = 4: ghost pairing 1.25 -> the ghosts are dropped and R2 is the second real object.
-TEST(RegionsOfInterestPruneTest, GhostStepMarginIsStrict) {
-    const auto frameWith = [](uint16_t x) {
-        Frame f = makeFrame(kRows, kCols, kRows, {{49, 49, 1, 1, 100}, {60, 60, 1, 1, 100}});
-        f.rowSums[49] = 1U;
-        f.rowSums[60] = x;
-        f.colSums[49] = 2U;
-        f.colSums[60] = x;
-        return f;
-    };
-    const RoiCandidates atMargin = testRegionsOfInterestPrune(frameWith(3U), kCentralPoint, kIntensityOnly);
-    ASSERT_EQ(atMargin.numCandidates, 2U);
-    EXPECT_EQ(std::make_pair(atMargin.candidates[0].row, atMargin.candidates[0].col), std::make_pair(49U, 49U));
-    const auto ghost = std::make_pair(atMargin.candidates[1].row, atMargin.candidates[1].col);
-    EXPECT_TRUE(ghost == std::make_pair(49U, 60U) || ghost == std::make_pair(60U, 49U))
-        << "R2 at (" << ghost.first << ", " << ghost.second << ") should be a ghost";
-
-    const RoiCandidates pastMargin = testRegionsOfInterestPrune(frameWith(4U), kCentralPoint, kIntensityOnly);
-    ASSERT_EQ(pastMargin.numCandidates, 2U);
-    EXPECT_EQ(std::make_pair(pastMargin.candidates[1].row, pastMargin.candidates[1].col), std::make_pair(60U, 60U));
+// M = 1 + |P_r - P_c| / max(P_r, P_c) + |I_r - I_c| / max(I_r, I_c), checked exactly. Two 1x1 objects at (49, 49)
+// and (60, 60) in one tile, with the span pixel counts edited (intensities stay equal at 100, so only pixels
+// mismatch): rows 1 and 4, cols 2 and 4.
+//   (60, 60): 4 vs 4 -> M = 1,    cost 100
+//   (49, 49): 1 vs 2 -> M = 1.5,  cost 100 / 1.5
+//   (60, 49): 4 vs 2 -> M = 1.5,  cost 100 / 1.5  (ghost, same cost as (49, 49) but farther from the reference)
+//   (49, 60): 1 vs 4 -> M = 1.75
+TEST(RegionsOfInterestPruneTest, MismatchFactorMatchesFormula) {
+    Frame f = makeFrame(kRows, kCols, kRows, {{49, 49, 1, 1, 100}, {60, 60, 1, 1, 100}});
+    f.rowSums[49] = 1U;
+    f.rowSums[60] = 4U;
+    f.colSums[49] = 2U;
+    f.colSums[60] = 4U;
+    const RoiCandidates out = testRegionsOfInterestPrune(f, kCentralPoint, kIntensityOnly);
+    ASSERT_EQ(out.numCandidates, 2U);
+    EXPECT_EQ(std::make_pair(out.candidates[0].row, out.candidates[0].col), std::make_pair(60U, 60U));
+    EXPECT_EQ(out.candidates[0].mismatchFactor, 1.0F);
+    EXPECT_EQ(std::make_pair(out.candidates[1].row, out.candidates[1].col), std::make_pair(49U, 49U));
+    EXPECT_EQ(out.candidates[1].mismatchFactor, 1.5F);
 }
 
-// With fewer than 2 spans on an axis no ghost can form, so the step does not run: two objects on the
-// same rows (1 row span x 2 col spans) or the same cols (2 x 1) both survive, although their spans'
-// pixel counts and intensities differ.
-TEST(RegionsOfInterestPruneTest, GhostStepSkippedBelowTwoByTwoSpans) {
+// With fewer than 2 spans on an axis no ghost can form, so M = 1: two objects on the same rows (1 row span x
+// 2 col spans) or the same cols (2 x 1) both survive with M = 1, although their spans' pixel counts and
+// intensities differ.
+TEST(RegionsOfInterestPruneTest, MismatchFactorIsOneBelowTwoByTwoSpans) {
     const Frame sameRows = makeFrame(kRows, kCols, kTile, {{45, 40, 4, 4, 100}, {45, 55, 4, 2, 50}});
+    const RoiCandidates rowsOut = testRegionsOfInterestPrune(sameRows, kCentralPoint, kIntensityOnly);
     const std::set<std::pair<uint32_t, uint32_t>> rowsExpected{{45, 40}, {45, 55}};
-    EXPECT_EQ(corners(testRegionsOfInterestPrune(sameRows, kCentralPoint, kIntensityOnly)), rowsExpected);
+    EXPECT_EQ(corners(rowsOut), rowsExpected);
 
     const Frame sameCols = makeFrame(kRows, kCols, kTile, {{40, 45, 4, 4, 100}, {55, 45, 2, 4, 50}});
+    const RoiCandidates colsOut = testRegionsOfInterestPrune(sameCols, kCentralPoint, kIntensityOnly);
     const std::set<std::pair<uint32_t, uint32_t>> colsExpected{{40, 45}, {55, 45}};
-    EXPECT_EQ(corners(testRegionsOfInterestPrune(sameCols, kCentralPoint, kIntensityOnly)), colsExpected);
+    EXPECT_EQ(corners(colsOut), colsExpected);
+
+    for (const RoiCandidates* out : {&rowsOut, &colsOut}) {
+        for (uint32_t i = 0; i < out->numCandidates; ++i) {
+            EXPECT_EQ(out->candidates[i].mismatchFactor, 1.0F) << "candidate " << i;
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -366,14 +375,14 @@ TEST(RegionsOfInterestPruneTest, IntensitySumsDoNotWrap) {
 // Step 5: ranking
 // ---------------------------------------------------------------------------
 
-// Ranked by distance, not intensity: the reference point sits on the dimmest object, which ranks first,
-// ahead of the brighter object at 40 (the brightest, at 10, is not among the closest spans).
-TEST(RegionsOfInterestPruneTest, RankedByDistance) {
+// Ranked by cost, not distance: the reference point sits on the dimmest object, but the brighter object at 40
+// ranks first (the brightest, at 10, is not among the closest spans).
+TEST(RegionsOfInterestPruneTest, RankedByCost) {
     const Frame f = makeFrame(kRows, kCols, kTile, {{10, 10, 4, 4, 300}, {40, 40, 4, 4, 200}, {70, 70, 4, 4, 100}});
     const RoiCandidates out = testRegionsOfInterestPrune(f, Eigen::Vector2i(72, 72), kIntensityOnly);
     ASSERT_EQ(out.numCandidates, 2U);
-    EXPECT_EQ(out.candidates[0].row, 70U);
-    EXPECT_EQ(out.candidates[1].row, 40U);
+    EXPECT_EQ(out.candidates[0].row, 40U);
+    EXPECT_EQ(out.candidates[1].row, 70U);
 }
 
 // Equal scaledIntensity: the box closer to the reference point comes first.
@@ -504,12 +513,16 @@ TEST(RegionsOfInterestPruneTest, SceneOffCenterTargetWithFarStreak) {
     EXPECT_TRUE(targetIsR1(runScene({target, streak}), target));
 }
 
-// A horizontal streak above the target covers its columns, so the col spans merge and R1 is stretched to
-// the streak's width; the target is still inside it.
-TEST(RegionsOfInterestPruneTest, SceneStreakStretchesBoxButContainsTarget) {
+// Known limit: a horizontal streak above the target covers its columns, so the col spans merge and the target's
+// box is stretched to the streak's width (11 x 81). With alpha = 2 its cost is 200 * 121 / 891 ~ 27, while the
+// streak's own box keeps 200 per pixel, so the streak is R1 and the target's box R2 (the target is inside R2).
+TEST(RegionsOfInterestPruneTest, SceneStreakStretchesBoxAndOutranksTarget) {
     const TestObject target{245, 336, 11, 11, 200};
     const TestObject streak{150, 300, 9, 81, 200};
-    EXPECT_TRUE(targetIsR1(runScene({target, streak}), target));
+    const RoiCandidates out = runScene({target, streak});
+    ASSERT_EQ(out.numCandidates, 2U);
+    EXPECT_EQ(std::make_pair(out.candidates[0].row, out.candidates[0].col), std::make_pair(150U, 300U));
+    EXPECT_EQ(std::make_pair(out.candidates[1].row, out.candidates[1].col), std::make_pair(245U, 300U));
 }
 
 // ---------------------------------------------------------------------------
