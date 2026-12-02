@@ -57,11 +57,10 @@ RoiCandidates RegionsOfInterestPruneAlgorithm::update(const Eigen::Vector2<uint3
     }
     RoiCandidates rankedCandidates = filterByLitTiles(allCandidates, binGrid);
 
-    // Step 4: cost = intensity / (area^(alpha - 1) * M), unless alpha < 0 bypasses the cost function.
-    const float alpha = this->cfg.getAlphaAreaPruneScaling();
-    const bool bypassCost = isCostFunctionBypassed(alpha);
+    // Step 4: cost = intensity / (area^(alpha - 1) * M * (1 + d / d0)^g), unless alpha < 0 bypasses the cost function.
+    const bool bypassCost = isCostFunctionBypassed(this->cfg.getAlphaAreaPruneScaling());
     if (!bypassCost) {
-        scaleIntensityByArea(rankedCandidates, alpha);
+        computeCost(rankedCandidates, this->cfg, referenceRow, referenceCol);
     }
 
     // Step 5: sort by cost descending, ties by distance to the reference point; in bypass by distance, ties kept in
@@ -170,7 +169,7 @@ RegionsOfInterestPruneAlgorithm::ClosestSpans<Capacity> RegionsOfInterestPruneAl
 /*! Forms bounding-box candidates from the cross-product of the closest row and col spans.
  *  The estimated intensity for each box is min(row-span intensity, col-span intensity) — the tightest
  *  upper bound obtainable from 1-D projections alone. litPixelCount is set later by filterByLitTiles
- *  and scaledIntensity by scaleIntensityByArea.
+ *  and scaledIntensity by computeCost.
  *
  *  Each box also gets a mismatch factor M. Two objects A and B whose rows and columns do not overlap give
  *  2 row spans and 2 col spans, and the cross-product forms 4 boxes: the 2 real ones plus 2 "ghosts" that pair
@@ -269,21 +268,37 @@ RoiCandidates RegionsOfInterestPruneAlgorithm::filterByLitTiles(const RoiCandida
     return kept;
 }
 
-/*! Sets each candidate's cost scaledIntensity = intensity / (area^(alpha - 1) * M), with area = width * height
- *  (always >= 1, since every span has at least one entry) and M the mismatch factor from buildCandidates (>= 1).
- *  The exponent alpha - 1 lies in [-1, 1]: alpha = 1 ignores the area, 2 divides by it, 0 multiplies by it.
- *  Not called when alpha < 0.
- @param candidates             Candidates to update in place.
- @param alphaAreaPruneScaling  [-] In [0, MAX_ALPHA_AREA_PRUNE_SCALING].
+/*! Sets each candidate's cost
+ *      scaledIntensity = intensity / (area^(alpha - 1) * M * (1 + d / d0)^g)
+ *  with area = width * height (always >= 1, since every span has at least one entry), M the mismatch factor from
+ *  buildCandidates (>= 1), d the distance from the box center to the reference point, d0 = distanceScale (> 0) and
+ *  g = distanceExponent (in [0, MAX_DISTANCE_EXPONENT]). The exponent alpha - 1 lies in [-1, 1]: alpha = 1 ignores
+ *  the area, 2 divides by it, 0 multiplies by it. The distance penalty (1 + d / d0)^g is >= 1 and equals 1 on the
+ *  reference point; g = 0 makes it exactly 1, leaving the cost unchanged. Not called when alpha < 0.
+ @param candidates    Candidates to update in place.
+ @param config        Validated configuration: alphaAreaPruneScaling in [0, 2], distanceScale, distanceExponent.
+ @param referenceRow  [px] Reference point row coordinate (centralPoint.y()).
+ @param referenceCol  [px] Reference point column coordinate (centralPoint.x()).
 */
-void RegionsOfInterestPruneAlgorithm::scaleIntensityByArea(RoiCandidates& candidates, float alphaAreaPruneScaling) {
+// NOLINTBEGIN(bugprone-easily-swappable-parameters) -- referenceRow/referenceCol are a legitimately
+// paired 2-D point; this shape is intentional.
+void RegionsOfInterestPruneAlgorithm::computeCost(RoiCandidates& candidates,
+                                                  const RegionsOfInterestPruneConfig& config,
+                                                  float referenceRow,
+                                                  float referenceCol) {
+    const float areaExponent = config.getAlphaAreaPruneScaling() - 1.0F;
+    const float distanceScale = config.getDistanceScale();
+    const float distanceExponent = config.getDistanceExponent();
     for (uint32_t i = 0; i < candidates.numCandidates; ++i) {
         RoiCandidateEntry& candidate = candidates.candidates[i];
         const auto area = static_cast<float>(candidate.width) * static_cast<float>(candidate.height);
+        const float distance = sqrtf(squaredDistanceToReference(candidate, referenceRow, referenceCol));
+        const float distancePenalty = powf(1.0F + (distance / distanceScale), distanceExponent);
         candidate.scaledIntensity = static_cast<float>(candidate.intensity) /
-                                    (powf(area, alphaAreaPruneScaling - 1.0F) * candidate.mismatchFactor);
+                                    (powf(area, areaExponent) * candidate.mismatchFactor * distancePenalty);
     }
 }
+// NOLINTEND(bugprone-easily-swappable-parameters)
 
 /*! Sorts candidates in place by cost scaledIntensity (descending — higher cost wins). Candidates with equal cost
  *  are ordered by squared distance from the box center to the reference point (ascending — closer wins). When the

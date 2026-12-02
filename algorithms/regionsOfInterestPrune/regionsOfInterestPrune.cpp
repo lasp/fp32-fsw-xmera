@@ -25,7 +25,8 @@ void RegionsOfInterestPrune::reset(uint64_t /*callTime*/) {
 
 /*! @brief Build a validated RegionsOfInterestPruneConfig from the adapter's stored properties. */
 RegionsOfInterestPruneConfig RegionsOfInterestPrune::toConfig() const {
-    return RegionsOfInterestPruneConfig::create(this->centralPoint, this->alphaAreaPruneScaling);
+    return RegionsOfInterestPruneConfig::create(
+        this->centralPoint, this->alphaAreaPruneScaling, this->distanceScale, this->distanceExponent);
 }
 
 /*! @brief Push a fresh configuration into the algorithm without reconstructing it.

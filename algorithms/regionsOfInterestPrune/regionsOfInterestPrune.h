@@ -30,6 +30,8 @@ class RegionsOfInterestPrune : public SysModel {
     //!< [px] Reference point: x() = column in [0, MAX_IMAGE_COLS], y() = row in [0, MAX_IMAGE_ROWS]
     Eigen::Vector2i centralPoint{DEFAULT_CENTRAL_POINT_X, DEFAULT_CENTRAL_POINT_Y};
     float alphaAreaPruneScaling = DEFAULT_ALPHA_AREA_PRUNE_SCALING;  //!< [-] <= 2; negative bypasses the cost
+    float distanceScale = DEFAULT_DISTANCE_SCALE;        //!< [px] > 0; d0 in the cost's distance term (1 + d / d0)^g
+    float distanceExponent = DEFAULT_DISTANCE_EXPONENT;  //!< [-] In [0, 5]; g in the distance term, 0 = off
 
     // --- Message interfaces ---
     ReadFunctor<FpgaRowColSumMsgF32Payload> rowColSumInMsg;           //!< Row/col accumulators from fpgaImagePipeline

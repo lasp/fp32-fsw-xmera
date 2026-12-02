@@ -19,7 +19,9 @@ extern "C" {
  *  - litPixelCount  [-]  sum of litPixelCount over the bin-grid tiles the box overlaps
  *  - intensity      [-]  estimated intensity, min(row-span intensity sum, col-span intensity sum)
  *  - mismatchFactor [-]  M = 1 + span mismatch, in [1, 3] with 2 row x 2 col spans; 1 otherwise
- *  - scaledIntensity [-] cost, intensity / ((width * height)^(alphaAreaPruneScaling - 1) * M); 0 when bypassed
+ *  - scaledIntensity [-] cost, intensity / ((width * height)^(alphaAreaPruneScaling - 1) * M
+ *                        * (1 + d / distanceScale)^distanceExponent), d the distance from the box center to the
+ *                        reference point; 0 when bypassed
  */
 typedef struct {
     uint32_t row;
@@ -75,10 +77,17 @@ typedef struct {
  *    (regionsOfInterestPruneAlgorithm.h).
  *  - alphaAreaPruneScaling [-]: at most 2, not NaN. Any negative value bypasses the cost function (rank by
  *    distance only); otherwise the area exponent in the cost is alphaAreaPruneScaling - 1.
+ *  - distanceScale [px]: above 0 and finite; d0 in the cost's distance term (1 + d / d0)^g. Default 50
+ *    (DEFAULT_DISTANCE_SCALE).
+ *  - distanceExponent [-]: in [0, 5] (MAX_DISTANCE_EXPONENT), not NaN; g in the distance term, 0 turns it off.
+ *    Default 0 (DEFAULT_DISTANCE_EXPONENT).
+ *  distanceScale and distanceExponent are not used when the cost function is bypassed.
  */
 typedef struct {
     Vector2i_c centralPoint;
     float alphaAreaPruneScaling;
+    float distanceScale;
+    float distanceExponent;
 } RegionsOfInterestPruneConfig_c;
 
 #ifdef __cplusplus

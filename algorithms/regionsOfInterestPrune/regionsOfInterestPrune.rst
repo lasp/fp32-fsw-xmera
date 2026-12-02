@@ -9,7 +9,8 @@ Executive Summary
 This module finds the bounding boxes of the bright objects in one camera image. It does not read the image. It reads
 the row and column sums that ``fpgaImagePipeline`` calculates from the image, and the bin grid of lit pixels per tile.
 It then publishes a maximum of two boxes. The boxes are sorted by a cost function that uses the intensity and the area of
-each box. The first box (R1) is the box with the highest cost.
+each box, a penalty for ghost boxes and, as an option, a penalty for the distance to a reference point
+:math:`(x_0, y_0)`. The first box (R1) is the box with the highest cost.
 
 The module is between the image pipeline and the region-of-interest selection::
 
@@ -27,7 +28,8 @@ Spans, Boxes and Ghost Boxes
 - A **box** is the crossing of one row span and one column span.
 - A **ghost box** is a box that contains no object. Two objects that do not share rows or columns make two row spans
   and two column spans. Thus, the four crossings give the two real boxes and two ghost boxes. The module removes
-  ghost boxes on unlit tiles with the bin grid.
+  ghost boxes on unlit tiles with the bin grid. It does not remove the other ghost boxes, but it decreases their
+  cost with a mismatch factor that it calculates from the projections.
 
 Module Architecture
 -------------------
@@ -112,6 +114,14 @@ the valid range causes an ``fsw::invalid_argument`` exception, and the module do
       - [-] Effect of the box area on the cost. From 0 to 2, the area exponent of the cost is :math:`\alpha - 1`.
         Below 0, the cost function is bypassed and the boxes are sorted by distance only. Values above 2,
         :math:`+\infty` and NaN are not valid. The default is 1 (the area has no effect).
+    * - ``distanceScale``
+      - more than 0, finite
+      - [px] The distance :math:`d_0` in the distance term of the cost. 0, negative values, :math:`\pm\infty`
+        and NaN are not valid. The default is 50.
+    * - ``distanceExponent``
+      - 0 to 5 (``MAX_DISTANCE_EXPONENT``)
+      - [-] The exponent :math:`g` of the distance term of the cost. 0 turns the distance term off. Negative
+        values, values above 5, :math:`\pm\infty` and NaN are not valid. The default is 0.
 
 The x and y of ``centralPoint`` are a column and a row of the image in ``rowColSumInMsg``. ``cornerX`` and
 ``cornerY`` use the same columns and rows.
@@ -127,6 +137,8 @@ validates the configuration.
     pruner = regionsOfInterestPruneF32.RegionsOfInterestPrune()
     pruner.centralPoint = [341, 250]     # [px] reference point [column, row]
     pruner.alphaAreaPruneScaling = 2.0   # [-] cost = intensity / area: prefer the denser box
+    pruner.distanceScale = 50.0          # [px] d0 of the distance term
+    pruner.distanceExponent = 2.0        # [-] g of the distance term: prefer boxes near centralPoint
     pruner.rowColSumInMsg.subscribeTo(pipeline.rowColSumOutMsg)
     pruner.binGridInMsg.subscribeTo(pipeline.binGridOutMsg)
 
@@ -136,8 +148,8 @@ validates the configuration.
 
     msg = pruner.regionsIdentifiedOutMsg.read()   # msg.cornerX[0], ... for R1
 
-To give changed ``centralPoint`` and ``alphaAreaPruneScaling`` values to a running algorithm, call
-``reconfigure()``. The change has no effect until this call.
+To give changed ``centralPoint``, ``alphaAreaPruneScaling``, ``distanceScale`` and ``distanceExponent`` values to
+a running algorithm, call ``reconfigure()``. The change has no effect until this call.
 
 The adapter causes an exception in these cases:
 
@@ -150,7 +162,8 @@ From Python, an invalid configuration has two different results:
 - Through ``reset()`` (for example in ``InitializeSimulation()``), it causes a Python ``RuntimeError``.
 - Through ``reconfigure()`` or ``RegionsOfInterestPruneConfig.create()`` called directly, it stops the Python
   process, because the module has no SWIG exception mapping. Before these calls, make sure that the values are
-  valid with ``isValidCentralPointX()``, ``isValidCentralPointY()`` and ``isValidAlphaAreaPruneScaling()``.
+  valid with ``isValidCentralPointX()``, ``isValidCentralPointY()``, ``isValidAlphaAreaPruneScaling()``,
+  ``isValidDistanceScale()`` and ``isValidDistanceExponent()``.
 
 Detailed Module Description
 ---------------------------
@@ -209,11 +222,68 @@ The row span also contains the light of the pixels outside the column span, and 
 light outside the row span. Thus, :math:`I_\text{box}` is the smallest upper bound that the projections give. The
 true intensity in the box can be smaller, but not larger.
 
+Mismatch Factor of the Ghost Boxes
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Two objects A and B that do not share rows or columns give two row spans and two column spans. Thus, the four
+boxes are two real boxes and two ghost boxes::
+
+    rows \ cols     col span 0    col span 1
+    row span 0      box 0         box 1
+    row span 1      box 2         box 3
+
+    real boxes 0 and 3, ghost boxes 1 and 2   (or the opposite)
+
+The row span and the column span of a real box contain the same object. Thus, their lit pixel counts are almost
+equal, and their intensities are almost equal. A ghost box pairs the rows of one object with the columns of the
+other object. The mismatch of a row span :math:`r` and a column span :math:`c` is
+
+.. math::
+
+    m(r, c) = \frac{|P_r - P_c|}{\max(P_r, P_c)} + \frac{|I_r - I_c|}{\max(I_r, I_c)}
+
+Each fraction is zero when both values are zero. Each fraction is in :math:`[0, 1]` and has no unit, because the
+difference is divided by the larger value. Thus, :math:`m` is in :math:`[0, 2]`, and it does not change when all of
+the values are multiplied by the same number: a dim pair and a bright pair with the same ratio get the same
+:math:`m`.
+
+Each box gets the mismatch factor
+
+.. math::
+
+    M = 1 + m(r, c) \in [1, 3]
+
+- :math:`M` is calculated only when there are two row spans and two column spans. With other numbers of spans, a
+  ghost box cannot occur, and :math:`M = 1` for each box. (A span that contains two objects would also give a real
+  box a large mismatch.)
+- A real box has :math:`M` near 1. A ghost box has a larger :math:`M`.
+- :math:`M` divides the cost in Step 4. Thus, a ghost box keeps between 1/3 and all of its cost. The algorithm does
+  not remove a box because of :math:`M`.
+
+.. figure:: _Documentation/Figures/roi_prune_step2b_ghosts.png
+    :width: 100%
+    :align: center
+
+    Mismatch factor. Two objects give two row spans and two column spans, so the cross-product makes four boxes.
+    The real boxes pair spans with the same pixel count and intensity (:math:`m = 0`, :math:`M = 1`). The ghost
+    boxes pair the rows of one object with the columns of the other (:math:`m = 1.33`, :math:`M = 2.33`). With
+    :math:`\alpha = 1`, the cost of each ghost box is :math:`40 / 2.33 \approx 17`, less than the cost of both real
+    boxes (40 and 180). Inset: identical objects make each mismatch zero, so all four boxes get :math:`M = 1`.
+
 Step 3: Remove the Boxes on Unlit Tiles
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 The bin grid divides the image into square tiles of ``regionSize`` pixels. The tiles at the right and bottom edges
 can be smaller.
+
+.. figure:: _Documentation/Figures/roi_prune_step3_lit_tiles.png
+    :width: 100%
+    :align: center
+
+    Step 3. The bin grid has 3 x 3 tiles of 4 pixels, and the edge tiles are 2 pixels wide. Step 2 made four
+    boxes for the two identical objects, all with :math:`M = 1`. The ghost boxes 1 and 2 cover only unlit tiles (sum = 0) and are removed.
+    The real boxes 0 and 3 cover lit tiles and are kept. Zoom: ``litPixelCount`` adds the full covered tiles, so it
+    can be larger than the number of lit pixels in the box (8 against 6).
 
 - For each box, the algorithm adds the lit pixel counts of all of the tiles that the box covers.
 - If the sum is zero, the box is not on a lit pixel, and the algorithm removes it. A ghost box of two objects in
@@ -222,15 +292,6 @@ can be smaller.
   all of the pixels of each covered tile, also the pixels outside the box. Thus, it can be larger than the number
   of lit pixels in the box.
 
-.. figure:: _Documentation/Figures/roi_prune_step3_lit_tiles.png
-    :width: 100%
-    :align: center
-
-    Step 3. The bin grid has 3 x 3 tiles of 4 pixels, and the edge tiles are 2 pixels wide. Step 2 made four
-    boxes for the two identical objects. The ghost boxes 1 and 2 cover only unlit tiles (sum = 0) and are removed.
-    The real boxes 0 and 3 cover lit tiles and are kept. Zoom: ``litPixelCount`` adds the full covered tiles, so it
-    can be larger than the number of lit pixels in the box (8 against 6).
-
 Step 4: Calculate the Cost
 ~~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -238,13 +299,25 @@ For each box, the algorithm calculates the cost (the scaled intensity)
 
 .. math::
 
-    S = \frac{I_\text{box}}{A^{\,\alpha - 1}}, \qquad A = \text{width} \cdot \text{height}
+    S = \frac{I_\text{box}}{A^{\,\alpha - 1} \cdot M \cdot \left(1 + d / d_0\right)^{g}},
+    \qquad A = \text{width} \cdot \text{height}
 
-where :math:`\alpha` is ``alphaAreaPruneScaling``. The exponent :math:`\alpha - 1` is in :math:`[-1, 1]`. When
-:math:`\alpha` is less than zero, the cost function is bypassed: the algorithm does not do this step, and :math:`S`
-is zero for each box.
+where
 
-The table that follows shows the effect of :math:`\alpha`.
+- :math:`\alpha` is ``alphaAreaPruneScaling``,
+- :math:`M` is the mismatch factor of Step 2,
+- :math:`d` is the distance from the box center :math:`(\text{col} + \text{width}/2, \; \text{row} +
+  \text{height}/2)` to the reference point,
+- :math:`d_0` is ``distanceScale`` and :math:`g` is ``distanceExponent``.
+
+When :math:`\alpha` is less than zero, the cost function is bypassed: the algorithm does not do this step, and
+:math:`S` is zero for each box. ``distanceScale`` and ``distanceExponent`` then have no effect.
+
+Area Term
+^^^^^^^^^
+
+The exponent :math:`\alpha - 1` is in :math:`[-1, 1]`. The table that follows shows the effect of :math:`\alpha`
+when :math:`M = 1` and :math:`g = 0`.
 
 .. list-table:: Effect of alphaAreaPruneScaling
     :widths: 20 25 55
@@ -266,14 +339,24 @@ The table that follows shows the effect of :math:`\alpha`.
       - :math:`I / A`
       - The box with the larger mean intensity per pixel. Small boxes are preferred.
 
+Distance Term
+^^^^^^^^^^^^^
+
+The distance term :math:`(1 + d / d_0)^g` is 1 or more. It is exactly 1 for a box centered on the reference point,
+and it increases with the distance. Thus, it decreases the cost of the boxes that are far from the reference point.
+
+- :math:`d_0` sets what distance is "far". :math:`d / d_0` has no unit.
+- :math:`g` sets how much the distance counts. :math:`g = 0` turns the term off. The default is 0. A larger
+  :math:`g` gives a larger penalty to the boxes far from the reference point. For example, a box at
+  :math:`d = d_0` keeps half of its cost with :math:`g = 1`, and a quarter with :math:`g = 2`.
+
 Step 5: Sort the Boxes
 ~~~~~~~~~~~~~~~~~~~~~~
 
 The algorithm sorts the boxes by the cost :math:`S`, from the highest to the lowest.
 
-- When two boxes have the same :math:`S`, the box nearer to the reference point is first. The box center is
-  :math:`(\text{col} + \text{width}/2, \; \text{row} + \text{height}/2)`. The algorithm uses the square of the
-  distance, because only the order is necessary.
+- When two boxes have the same :math:`S`, the box nearer to the reference point is first. The algorithm uses the
+  square of the distance, because only the order is necessary.
 - When the cost function is bypassed, the algorithm sorts the boxes by the distance only, from the nearest to the
   farthest. Boxes at the same distance stay in the order of Step 2. Thus, the box of the nearer row span is first.
 - The sort is stable, so boxes with the same :math:`S` and the same distance also stay in the order of Step 2.
@@ -287,11 +370,17 @@ these boxes to zero. Thus, a reader of the full array does not see the removed b
 Assumptions and Limitations
 ---------------------------
 
-- **Some ghost boxes stay.** When two objects are in the same lit tile, Step 3 keeps the ghost boxes. A ghost box can
-  then be R1 or R2.
-- **A far, bright object can be R1.** The distance to the reference point is only a tie-break. A bright object or
-  streak far from the reference point can then be R1, ahead of the target. This also occurs when a streak shares
-  columns (or rows) with the target: the spans merge, the box of the target becomes as wide as the streak, and with
-  :math:`\alpha = 2` its cost decreases.
+- **Some ghost boxes stay.** The mismatch factor decreases the cost of a ghost box, but it does not remove the box.
+  When two objects have almost the same lit pixel count and intensity, each box gets :math:`M \approx 1`. If the
+  two objects are in the same lit tile, Step 3 also keeps the ghost boxes. A ghost box can then be R1 or R2.
+- **A bright ghost box can be first.** :math:`M` divides the cost by a maximum of 3. Thus, a ghost box with more than
+  3 times the cost of the real box is still first.
+- **A real box can get a large mismatch factor.** When one span contains two objects, its totals do not agree with
+  one object. The real box of the target then gets a large :math:`M` and a lower cost.
+- **A far, bright object can be R1.** With :math:`g = 0` (the default), the distance to the reference point is only
+  a tie-break. A bright object or streak far from the reference point can then be R1, ahead of the target. This
+  also occurs when a streak shares columns (or rows) with the target: the spans merge, the box of the target becomes
+  as wide as the streak, and with :math:`\alpha = 2` its cost decreases. A distance term (:math:`g > 0`) puts the
+  target first again.
 - **The module does not have a minimum object size.** A single lit pixel, for example a hot pixel or a star, has a
   small area. With :math:`\alpha = 2` its cost can be high, and it can become R1.
