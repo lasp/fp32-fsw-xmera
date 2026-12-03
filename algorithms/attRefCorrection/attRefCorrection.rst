@@ -92,3 +92,12 @@ Algorithm Layer
 
 The algorithm calculates :math:`[RR_0]` when it receives a configuration. ``Transposed`` uses the negated MRP. The output MRP comes from the DCM
 :math:`[RN]`, so its norm is not more than 1.
+
+Tests
+-----
+
+- ``test_attRefCorrection.cpp``: direct and transposed regression against a double-precision closed-form DCM, a zero
+  rotation, a known ``Transposed`` rotation, ``setConfig``, the shadow set, and the configuration checks.
+- ``test_attRefCorrection_fuzz.cpp``: the regression over random inputs, an output MRP norm of at most 1, ``Transposed``
+  undoes ``Direct``, and ``Transposed`` equals ``Direct`` with the negated MRP.
+- ``test_attRefCorrection.py``: the adapter in a simulation with both directions, with and without ``reconfigure()``.
