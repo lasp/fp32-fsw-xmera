@@ -256,9 +256,9 @@ TEST(StepperMotorControllerTest, DesiredChangeMidMove) {
     sim.applyOutput(out);
     sim.advance();
 
-    // Tick 3: change desired to 10 deg while moving → STOP
+    // Tick 3: change desired to 10 deg while moving → HALT
     out = alg.update(sim.currentPosition, tenDeg, sim.isMoving());
-    EXPECT_EQ(out.commandType, StepperMotorCommandType::STOP);
+    EXPECT_EQ(out.commandType, StepperMotorCommandType::HALT);
 }
 
 TEST(StepperMotorControllerTest, DesiredChangeBelowMinStepCommand) {
@@ -346,7 +346,7 @@ TEST(StepperMotorControllerTest, SettleCountZero) {
     sim.applyOutput(out);
     sim.advance();
 
-    // Tick 2: MOVING, motor reached target (isMotorMoving=false) → SETTLING (skips STOPPING)
+    // Tick 2: MOVING, motor reached target (isMotorMoving=false) → SETTLING (skips HALTING)
     out = alg.update(sim.currentPosition, tenDeg, sim.isMoving());
     sim.applyOutput(out);
     sim.advance();
@@ -387,7 +387,7 @@ TEST(StepperMotorControllerTest, IdleDoesNotCommandMovingMotor) {
     EXPECT_EQ(out.stepsToMove, -2);
 }
 
-TEST(StepperMotorControllerTest, IdleStopsMovingMotorOnChangedReference) {
+TEST(StepperMotorControllerTest, IdleHaltsMovingMotorOnChangedReference) {
     constexpr float twoPi = 2.0F * std::numbers::pi_v<float>;
     constexpr float tenDeg = 10.0F * std::numbers::pi_v<float> / 180.0F;
     auto alg = makeStepperMotorControllerAlgorithm(/* stepsPerRevolution = */ 360U, 0.0F, twoPi, 0U, 1U);
@@ -396,9 +396,9 @@ TEST(StepperMotorControllerTest, IdleStopsMovingMotorOnChangedReference) {
     auto out = alg.update(/* currentPosition = */ 5, tenDeg, /* isMotorMoving = */ true);
     EXPECT_EQ(out.commandType, StepperMotorCommandType::NONE);
 
-    // MOVING: the reference differs from the last target (0) -> STOP
+    // MOVING: the reference differs from the last target (0) -> HALT
     out = alg.update(/* currentPosition = */ 4, tenDeg, /* isMotorMoving = */ true);
-    EXPECT_EQ(out.commandType, StepperMotorCommandType::STOP);
+    EXPECT_EQ(out.commandType, StepperMotorCommandType::HALT);
 }
 
 TEST(StepperMotorControllerTest, SettlingReturnsToMovingWhenMotorMoves) {
@@ -420,11 +420,11 @@ TEST(StepperMotorControllerTest, SettlingReturnsToMovingWhenMotorMoves) {
     out = alg.update(/* currentPosition = */ 1, tenDeg, /* isMotorMoving = */ true);
     EXPECT_EQ(out.commandType, StepperMotorCommandType::NONE);
 
-    // A reference change during the move gives a STOP, which shows that the state is MOVING
+    // A reference change during the move gives a HALT, which shows that the state is MOVING
     out = alg.update(/* currentPosition = */ 2, twentyDeg, /* isMotorMoving = */ true);
-    EXPECT_EQ(out.commandType, StepperMotorCommandType::STOP);
+    EXPECT_EQ(out.commandType, StepperMotorCommandType::HALT);
 
-    // STOPPING -> SETTLING when the motor stops; the settle time starts here
+    // HALTING -> SETTLING when the motor stops; the settle time starts here
     out = alg.update(/* currentPosition = */ 3, twentyDeg, /* isMotorMoving = */ false);
     EXPECT_EQ(out.commandType, StepperMotorCommandType::NONE);
 

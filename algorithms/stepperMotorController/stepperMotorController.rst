@@ -5,7 +5,7 @@
 Executive Summary
 -----------------
 This module drives a stepper motor toward a reference angle by issuing integer step commands. Internally the controller
-runs a small state machine (OFF / IDLE / MOVING / STOPPING / SETTLING) that decides when to command a new move, when a
+runs a small state machine (OFF / IDLE / MOVING / HALTING / SETTLING) that decides when to command a new move, when a
 changed reference should interrupt the current move, and how long to wait after a stop before accepting new commands.
 The controller always commands the shortest path around a full revolution, so a reference on the opposite side of the
 motor is reached via the smaller of the two directions. The current motor position and motion status are read each tick
@@ -33,7 +33,7 @@ Python.
     * - motorStepCommandOutMsg
       - :ref:`MotorStepCommandMsgPayload`
       - Commanded motor steps output message. Written on a ``MOVE`` (sets ``stepsCommanded``,
-        ``stopMotorCommand=false``) or a ``STOP`` (sets ``stepsCommanded=0``, ``stopMotorCommand=true``).
+        ``stopMotorCommand=false``) or a ``HALT`` (sets ``stepsCommanded=0``, ``stopMotorCommand=true``).
 
 Algorithm Parameters
 -------------------------------
@@ -82,7 +82,7 @@ public properties that are set before ``reset()``. The step angle and the full-c
       - [steps]
       - 1
       - Minimum step delta magnitude that triggers a ``MOVE`` from ``IDLE`` or a
-        ``STOP``-and-replan from ``MOVING``. Step deltas with magnitude below this value are
+        ``HALT``-and-replan from ``MOVING``. Step deltas with magnitude below this value are
         treated as too small to act on.
       - Must be greater than 0 (validated at reset())
 
@@ -125,7 +125,7 @@ messaging layer.
     * - isMotorMoving
       - bool
       - [-]
-      - Indicates whether the motor is currently moving (move completion in ``MOVING`` and ``STOPPING``; return to
+      - Indicates whether the motor is currently moving (move completion in ``MOVING`` and ``HALTING``; return to
         ``MOVING`` from ``IDLE`` and ``SETTLING``)
 
 .. list-table:: Algorithm Outputs (StepperMotorControllerOutput)
@@ -139,7 +139,7 @@ messaging layer.
     * - commandType
       - StepperMotorCommandType
       - [-]
-      - ``NONE``, ``MOVE``, or ``STOP``
+      - ``NONE``, ``MOVE``, or ``HALT``
     * - stepsToMove
       - int
       - [steps]
@@ -215,16 +215,16 @@ angle), and :math:`n_m` the position most recently commanded (stored internally)
 
 - ``MOVING`` — the motor is executing a commanded move. Two conditions are checked each tick, in priority order:
 
-  1. *Reference changed.* If :math:`\left| \text{stepDelta}(n_m - n_d) \right| \ge \tau`, the algorithm emits a ``STOP``
-     command and transitions to ``STOPPING``. The Xmera adapter forwards the ``STOP`` to the motor dynamics
+  1. *Reference changed.* If :math:`\left| \text{stepDelta}(n_m - n_d) \right| \ge \tau`, the algorithm emits a ``HALT``
+     command and transitions to ``HALTING``. The Xmera adapter forwards the ``HALT`` to the motor dynamics
      (``stopMotorCommand=true``); because a stepper motor cannot stop mid-step, the motor finishes its current step
-     before halting. The algorithm waits in ``STOPPING`` for the motor to report ``isMotorMoving == false``, then
+     before halting. The algorithm waits in ``HALTING`` for the motor to report ``isMotorMoving == false``, then
      re-plans from the resulting final position.
   2. *Move complete.* Otherwise, if the caller reports ``isMotorMoving == false``, the algorithm transitions directly
-     to ``SETTLING`` and resets the settle counter (skipping ``STOPPING``, since no ``STOP`` command needs to be
+     to ``SETTLING`` and resets the settle counter (skipping ``HALTING``, since no ``HALT`` command needs to be
      issued — the motor has already come to rest at the commanded target).
 
-- ``STOPPING`` — entered only after a ``STOP`` command was emitted (mid-move interrupt). The algorithm transitions to
+- ``HALTING`` — entered only after a ``HALT`` command was emitted (mid-move interrupt). The algorithm transitions to
   ``SETTLING`` and resets the settle counter as soon as the caller reports ``isMotorMoving == false``.
 
 - ``SETTLING`` — if the caller reports ``isMotorMoving == true``, the algorithm returns to ``MOVING`` and emits no
@@ -254,7 +254,7 @@ Algorithm Assumptions and Limitations
 - Motor motion is assumed to be quantized at the step level; reference angles that fall between steps are rounded to
   the nearest step.
 - The caller is responsible for tracking the motor's current position and passing it to ``update()`` each tick.
-- When a ``STOP`` is issued mid-move, the Xmera adapter forwards the stop to the motor; the motor completes its
+- When a ``HALT`` is issued mid-move, the Xmera adapter forwards the stop to the motor; the motor completes its
   current step before halting, and the algorithm re-plans from the resulting final position.
 - The ``OFF`` state is entered only via caller intervention; there is no transition into ``OFF`` from within the
   state machine.
@@ -274,8 +274,8 @@ The ``StepperMotorController`` Xmera adapter provides the simulation integration
 - On each ``updateState()``, calls the algorithm with the feedback ``motorPosition``, the reference angle, and the
   feedback ``isMotorMoving``.
 - On a ``MOVE`` output, writes ``motorStepCommandOutMsg`` with the commanded step delta and ``stopMotorCommand=false``.
-- On a ``STOP`` output, writes ``motorStepCommandOutMsg`` with ``stopMotorCommand=true`` and ``stepsCommanded=0``; the
-  motor halts after finishing its current step. The algorithm transitions to ``STOPPING`` and waits for
+- On a ``HALT`` output, writes ``motorStepCommandOutMsg`` with ``stopMotorCommand=true`` and ``stepsCommanded=0``; the
+  motor halts after finishing its current step. The algorithm transitions to ``HALTING`` and waits for
   ``isMotorMoving == false``.
 
 User Guide
