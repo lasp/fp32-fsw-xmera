@@ -125,7 +125,8 @@ messaging layer.
     * - isMotorMoving
       - bool
       - [-]
-      - Indicates whether the motor is currently moving (used to gate the ``STOPPING`` → ``SETTLING`` transition)
+      - Indicates whether the motor is currently moving (move completion in ``MOVING`` and ``STOPPING``; return to
+        ``MOVING`` from ``IDLE`` and ``SETTLING``)
 
 .. list-table:: Algorithm Outputs (StepperMotorControllerOutput)
     :widths: 25 35 10 40
@@ -204,10 +205,13 @@ angle), and :math:`n_m` the position most recently commanded (stored internally)
 - ``OFF`` — no transitions; the algorithm stays in this state until the caller reassigns it (used to hold the motor
   quiescent).
 
-- ``IDLE`` — the motor is quiescent. If
-  :math:`\left| \text{stepDelta}(n_d - n_c) \right| \ge \tau`,
-  the algorithm emits a ``MOVE`` with ``stepsToMove = stepDelta(n_d - n_c)``, stores :math:`n_m := n_d`, and transitions to
-  ``MOVING``.
+- ``IDLE`` — the algorithm waits for a reference that requires a move. Two conditions are checked each tick, in
+  priority order:
+
+  1. *Motor is moving.* If the caller reports ``isMotorMoving == true``, the algorithm transitions to ``MOVING``. It
+     emits no command and does not change :math:`n_m`. Thus the algorithm does not command a motor that moves.
+  2. *Move necessary.* Otherwise, if :math:`\left| \text{stepDelta}(n_d - n_c) \right| \ge \tau`, the algorithm emits
+     a ``MOVE`` with ``stepsToMove = stepDelta(n_d - n_c)``, stores :math:`n_m := n_d`, and transitions to ``MOVING``.
 
 - ``MOVING`` — the motor is executing a commanded move. Two conditions are checked each tick, in priority order:
 
@@ -223,8 +227,13 @@ angle), and :math:`n_m` the position most recently commanded (stored internally)
 - ``STOPPING`` — entered only after a ``STOP`` command was emitted (mid-move interrupt). The algorithm transitions to
   ``SETTLING`` and resets the settle counter as soon as the caller reports ``isMotorMoving == false``.
 
-- ``SETTLING`` — a counter runs for up to ``settleCountMax`` ticks. Once the counter reaches the limit the algorithm
-  returns to ``IDLE`` and is ready to issue the next move.
+- ``SETTLING`` — if the caller reports ``isMotorMoving == true``, the algorithm returns to ``MOVING`` and emits no
+  command. Otherwise a counter runs for up to ``settleCountMax`` ticks. Once the counter reaches the limit the
+  algorithm returns to ``IDLE`` and is ready to issue the next move.
+
+The motor status can show a commanded move one or more ticks after the ``MOVE``. In that interval the algorithm goes
+from ``MOVING`` to ``SETTLING``, and returns to ``MOVING`` when the status shows the move. The settle counter starts
+again from zero when the motor stops.
 
 ``minStepCommand`` is the smallest step delta magnitude the controller will act on. From ``IDLE`` it gates whether a
 new ``MOVE`` is issued (small position errors are left alone — tuned to the motor's step-level resolution and
