@@ -41,7 +41,7 @@ void StepperMotorControllerAlgorithm::reInitialize() {
 }
 
 /*! State-machine update.
- @return StepperMotorControllerOutput stepper motor command (NONE, MOVE, STOP) and commanded steps
+ @return StepperMotorControllerOutput stepper motor command (NONE, MOVE, HALT) and commanded steps
  @param currentPosition [steps] current motor position, tracked by the caller
  @param referenceAngle [rad] reference angle to go to (desired angle)
  @param isMotorMoving indicator whether motor is moving
@@ -90,8 +90,8 @@ StepperMotorControllerOutput StepperMotorControllerAlgorithm::update(
             // Desired position changed by at least the minimum commandable step delta
             if (std::cmp_greater_equal(abs(this->stepDelta(this->targetPosition - this->desiredPosition)),
                                        this->cfg.getMinStepCommand())) {
-                output.commandType = StepperMotorCommandType::STOP;
-                this->state = StepperMotorState::STOPPING;
+                output.commandType = StepperMotorCommandType::HALT;
+                this->state = StepperMotorState::HALTING;
             }
             // Move completed
             else if (!isMotorMoving) {
@@ -101,7 +101,7 @@ StepperMotorControllerOutput StepperMotorControllerAlgorithm::update(
             break;
         }
 
-        case StepperMotorState::STOPPING:
+        case StepperMotorState::HALTING:
             if (!isMotorMoving) {
                 this->state = StepperMotorState::SETTLING;
                 this->settleCount = 0U;

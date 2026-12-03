@@ -195,8 +195,8 @@ def test_stepper_motor_controller_interrupt(show_plots):
     **Validation Test Description**
 
     Verify that changing the reference angle mid-move causes the controller to transition to
-    STOPPING and wait for the motor to halt, then re-plan from the final position. The adapter
-    propagates ``STOP`` as a command with ``stopMotorCommand=true``; the motor finishes its
+    HALTING and wait for the motor to halt, then re-plan from the final position. The adapter
+    propagates ``HALT`` as a command with ``stopMotorCommand=true``; the motor finishes its
     current step before halting (it cannot stop mid-step), and the algorithm re-plans once the
     motor reports ``isMotorMoving=false``.
 
@@ -244,13 +244,13 @@ def test_stepper_motor_controller_interrupt(show_plots):
     sim.ConfigureStopTime(macros.sec2nano(0.4))
     sim.ExecuteSimulation()
 
-    # Phase 3: reference changes to 10 deg mid-move → algorithm transitions to STOPPING
+    # Phase 3: reference changes to 10 deg mid-move → algorithm transitions to HALTING
     ref_msg_data.theta = 10.0 * macros.D2R
     ref_msg.write(ref_msg_data, sim.TotalSim.getCurrentNanos())
     sim.ConfigureStopTime(macros.sec2nano(0.6))
     sim.ExecuteSimulation()
 
-    # Phase 4: motor finishes original move at motorPosition=20 and stops → STOPPING → SETTLING → IDLE → MOVE(-10)
+    # Phase 4: motor finishes original move at motorPosition=20 and stops → HALTING → SETTLING → IDLE → MOVE(-10)
     write_stepper_motor_msg(feedback_msg, motor_position=20, is_motor_moving=False, time_ns=sim.TotalSim.getCurrentNanos())
     sim.ConfigureStopTime(macros.sec2nano(1.5))
     sim.ExecuteSimulation()

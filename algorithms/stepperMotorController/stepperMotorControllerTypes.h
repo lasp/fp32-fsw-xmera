@@ -8,10 +8,10 @@ extern "C" {
 #endif
 
 /*! @brief Stepper motor controller state machine states */
-typedef enum StepperMotorState { OFF = 0, IDLE, MOVING, STOPPING, SETTLING } StepperMotorState;
+typedef enum StepperMotorState { OFF = 0, IDLE, MOVING, HALTING, SETTLING } StepperMotorState;
 
 /*! @brief Type of command produced by the stepper motor controller */
-typedef enum StepperMotorCommandType { NONE = 0, STOP, MOVE } StepperMotorCommandType;
+typedef enum StepperMotorCommandType { NONE = 0, HALT, MOVE } StepperMotorCommandType;
 
 /*! @brief Output from the stepper motor controller algorithm */
 typedef struct StepperMotorControllerOutput {
