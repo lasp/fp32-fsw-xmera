@@ -22,9 +22,9 @@ def test_dv_guidance():
     sim.AddModelToTask(task_name, module)
 
     requested_dv_N = np.array([5.0, 5.0, 5.0])
-    r_hat_pref_N = np.array([1.0, 0.0, 0.0])
+    secondary_direction_N = np.array([1.0, 0.0, 0.0])
     module.requestedDv_N = requested_dv_N
-    module.rHatPref_N = r_hat_pref_N
+    module.secondaryDirection_N = secondary_direction_N
 
     data_log = module.attRefOutMsg.recorder()
     sim.AddModelToTask(task_name, data_log)
@@ -37,11 +37,10 @@ def test_dv_guidance():
     # Absolute tolerance for FP32 guidance outputs.
     accuracy = 1e-6
 
-    # Expected burn frame R: 3rd axis along the delta-V command, 1st axis perpendicular to rHatPref_N and
-    # the delta-V command, 2nd axis completes the right-handed triad.
-    r3_N = requested_dv_N / np.linalg.norm(requested_dv_N)
-    r1_N = np.cross(r_hat_pref_N, r3_N)
-    r1_N = r1_N / np.linalg.norm(r1_N)
+    # Expected burn frame R: 1st axis along the delta-V command, 2nd axis toward secondaryDirection_N.
+    r1_N = requested_dv_N / np.linalg.norm(requested_dv_N)
+    r3_N = np.cross(r1_N, secondary_direction_N)
+    r3_N = r3_N / np.linalg.norm(r3_N)
     r2_N = np.cross(r3_N, r1_N)
     true_sigma = rbk.C2MRP(np.array([r1_N, r2_N, r3_N]))
     true_omega = [0.0, 0.0, 0.0]

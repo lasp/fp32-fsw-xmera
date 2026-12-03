@@ -2,9 +2,8 @@ Executive Summary
 -----------------
 
 The dvGuidance module produces an inertially fixed attitude reference frame :math:`\mathcal{R}` for a delta-V burn.
-The burn frame is constructed from the requested delta-V vector and a preferred
-direction for its 2nd axis: the 3rd axis points along the requested delta-V vector, and the 2nd axis points as close as
-possible to the preferred direction.
+The burn frame is constructed from the requested delta-V vector and a secondary direction: the 1st axis points along
+the requested delta-V vector, and the 2nd axis points as close as possible to the secondary direction.
 The output is the MRP attitude :math:`\boldsymbol{\sigma}_{R/N}` of :math:`\mathcal{R}` with respect to the inertial
 frame :math:`\mathcal{N}`. Because :math:`\mathcal{R}` is inertially fixed, the published reference angular rate
 :math:`\boldsymbol{\omega}_{R/N}` and angular acceleration :math:`\dot{\boldsymbol{\omega}}_{R/N}` are zero.
@@ -14,7 +13,7 @@ frame :math:`\mathcal{R}_0` of the :ref:`mrpRotation` module, which applies the 
 :math:`\mathcal{R}`.
 
 This module derives from the Xmera ``dvAttGuidance`` module. Unlike the original, the burn frame is inertially fixed,
-and the requested delta-V vector and preferred 2nd-axis direction are configuration parameters instead of inputs read
+and the requested delta-V vector and secondary direction are configuration parameters instead of inputs read
 from a burn command message. Inputs and outputs are single-precision (FP32); the algorithm is single-precision
 throughout.
 
@@ -61,13 +60,13 @@ All parameters are validated once in ``DvGuidanceConfig::create()`` when the ada
       - Eigen::Vector3f
       - finite, :math:`\lVert\Delta\boldsymbol{v}\rVert \geq 10^{-6}` [m/s]
       - :math:`\boldsymbol{0}` (must be set)
-      - requested delta-V vector in inertial-frame components; defines the 3rd axis of :math:`\mathcal{R}`
-    * - ``rHatPref_N``
+      - requested delta-V vector in inertial-frame components; defines the 1st axis of :math:`\mathcal{R}`
+    * - ``secondaryDirection_N``
       - Eigen::Vector3f
       - finite, within :math:`10^{-3}` of unit length, at least :math:`\sim 0.06^\circ` from parallel or
         antiparallel to ``requestedDv_N``
       - :math:`\boldsymbol{0}` (must be set)
-      - preferred unit direction of the 2nd axis of :math:`\mathcal{R}` in inertial-frame components; normalized
+      - unit direction of the 2nd axis of :math:`\mathcal{R}` in inertial-frame components; normalized
         when the configuration is built, and only its component perpendicular to ``requestedDv_N`` affects the frame
 
 Two-Phase Initialization
@@ -78,14 +77,14 @@ once, then drive ``updateState()`` each cycle::
 
     module = dvGuidanceF32.DvGuidance()
     module.requestedDv_N = [5.0, 5.0, 5.0]
-    module.rHatPref_N = [1.0, 0.0, 0.0]
+    module.secondaryDirection_N = [1.0, 0.0, 0.0]
 
     sim.AddModelToTask(task_name, module)
     sim.InitializeSimulation()
     sim.ExecuteSimulation()
 
-If ``requestedDv_N`` or ``rHatPref_N`` is invalid when ``reset()`` runs, including when either is left at its zero
-default, an ``fsw::invalid_argument`` is thrown. If ``updateState()`` is called before ``reset()``, an
+If ``requestedDv_N`` or ``secondaryDirection_N`` is invalid when ``reset()`` runs, including when either is left at
+its zero default, an ``fsw::invalid_argument`` is thrown. If ``updateState()`` is called before ``reset()``, an
 ``XmeraLifecycleException`` is thrown. To change the configuration after ``reset()``, set the properties and call
 ``reconfigure()``; the new values are used from the next ``updateState()``.
 
@@ -109,20 +108,20 @@ reference frame. Its DCM relative to :math:`\mathcal{N}` is
    \end{bmatrix}.
 
 The axes are constructed from the requested delta-V vector :math:`\Delta\boldsymbol{v}` (``requestedDv_N``) and the
-preferred 2nd-axis unit direction :math:`\hat{\boldsymbol{r}}_{2,\text{pref}}` (``rHatPref_N``):
+secondary unit direction :math:`\hat{\boldsymbol{s}}` (``secondaryDirection_N``):
 
-* :math:`\hat{\boldsymbol{r}}_3` points along the requested delta-V vector,
-
-  .. math::
-
-     \hat{\boldsymbol{r}}_3 = \frac{\Delta\boldsymbol{v}}{\| \Delta\boldsymbol{v} \|},
-
-* :math:`\hat{\boldsymbol{r}}_1` is the cross product of the preferred direction with :math:`\hat{\boldsymbol{r}}_3`,
+* :math:`\hat{\boldsymbol{r}}_1` points along the requested delta-V vector,
 
   .. math::
 
-     \hat{\boldsymbol{r}}_1 = \frac{\hat{\boldsymbol{r}}_{2,\text{pref}} \times \hat{\boldsymbol{r}}_3}
-                                   {\| \hat{\boldsymbol{r}}_{2,\text{pref}} \times \hat{\boldsymbol{r}}_3 \|},
+     \hat{\boldsymbol{r}}_1 = \frac{\Delta\boldsymbol{v}}{\| \Delta\boldsymbol{v} \|},
+
+* :math:`\hat{\boldsymbol{r}}_3` is the cross product of :math:`\hat{\boldsymbol{r}}_1` with the secondary direction,
+
+  .. math::
+
+     \hat{\boldsymbol{r}}_3 = \frac{\hat{\boldsymbol{r}}_1 \times \hat{\boldsymbol{s}}}
+                                   {\| \hat{\boldsymbol{r}}_1 \times \hat{\boldsymbol{s}} \|},
 
 * :math:`\hat{\boldsymbol{r}}_2` completes the right-handed frame,
 
@@ -130,10 +129,10 @@ preferred 2nd-axis unit direction :math:`\hat{\boldsymbol{r}}_{2,\text{pref}}` (
 
      \hat{\boldsymbol{r}}_2 = \hat{\boldsymbol{r}}_3 \times \hat{\boldsymbol{r}}_1.
 
-The resulting 2nd axis is the component of :math:`\hat{\boldsymbol{r}}_{2,\text{pref}}` perpendicular to the commanded
-delta-V vector, normalized: the direction closest to the preferred direction that is perpendicular to
-:math:`\Delta\boldsymbol{v}`. When :math:`\hat{\boldsymbol{r}}_{2,\text{pref}}` is already perpendicular to
-:math:`\Delta\boldsymbol{v}`, :math:`\hat{\boldsymbol{r}}_2 = \hat{\boldsymbol{r}}_{2,\text{pref}}`.
+The resulting 2nd axis is the component of :math:`\hat{\boldsymbol{s}}` perpendicular to the commanded delta-V vector,
+normalized: the direction closest to the secondary direction that is perpendicular to :math:`\Delta\boldsymbol{v}`.
+When :math:`\hat{\boldsymbol{s}}` is already perpendicular to :math:`\Delta\boldsymbol{v}`,
+:math:`\hat{\boldsymbol{r}}_2 = \hat{\boldsymbol{s}}`.
 The construction is illustrated in Figure 1.
 
 .. _fig1_dvGuidance:
@@ -143,8 +142,8 @@ The construction is illustrated in Figure 1.
     :align: center
 
     Construction of the burn reference frame :math:`\mathcal{R}` from the requested delta-V vector
-    :math:`\Delta\boldsymbol{v}` and the preferred 2nd-axis direction :math:`\hat{\boldsymbol{r}}_{2,\text{pref}}`.
-    The dotted line is the component of :math:`\hat{\boldsymbol{r}}_{2,\text{pref}}` along
+    :math:`\Delta\boldsymbol{v}` and the secondary direction :math:`\hat{\boldsymbol{s}}`.
+    The dotted line is the component of :math:`\hat{\boldsymbol{s}}` along
     :math:`\Delta\boldsymbol{v}` that is removed to obtain :math:`\hat{\boldsymbol{r}}_2`.
 
 The MRP output is
@@ -176,12 +175,11 @@ throwing ``fsw::invalid_argument``:
 * A near-zero :math:`\Delta\boldsymbol{v}` does not define a burn direction. The configuration is rejected when
   :math:`\lVert\Delta\boldsymbol{v}\rVert` falls below ``kMinNorm``.
 
-* A preferred 2nd-axis direction sufficiently close to parallel or antiparallel with
-  :math:`\hat{\boldsymbol{r}}_3`, collapses the cross product used to construct :math:`\hat{\boldsymbol{r}}_1`. The
-  configuration is rejected when the magnitude of
-  :math:`\hat{\boldsymbol{r}}_{2,\text{pref}} \times \hat{\boldsymbol{r}}_3` falls below ``kMinCross``.
+* A secondary direction sufficiently close to parallel or antiparallel with :math:`\hat{\boldsymbol{r}}_1` collapses
+  the cross product used to construct :math:`\hat{\boldsymbol{r}}_3`. The configuration is rejected when the magnitude
+  of :math:`\hat{\boldsymbol{r}}_1 \times \hat{\boldsymbol{s}}` falls below ``kMinCross``.
 
-``rHatPref_N`` must also be within :math:`10^{-3}` of unit length, the tolerance used for the unit-vector
+``secondaryDirection_N`` must also be within :math:`10^{-3}` of unit length, the tolerance used for the unit-vector
 configuration parameters of the other FP32 algorithms, and ``create()`` stores it normalized. Non-finite values
 are rejected as well. Because an invalid configuration cannot be constructed, the frame
 construction has no degenerate-input branch.
@@ -189,12 +187,12 @@ construction has no degenerate-input branch.
 Assumptions and Limitations
 ---------------------------
 
-* The spacecraft body 3rd axis is assumed to be the thrust direction: :math:`\hat{\boldsymbol{r}}_3` is aligned with
-  :math:`+\Delta\boldsymbol{v}`, so tracking :math:`\mathcal{R}` produces the requested delta-V only if the thrust acts
-  along the body :math:`+\hat{\boldsymbol{b}}_3` axis.
-* ``rHatPref_N`` is a preference, not an enforced axis. The achieved 2nd axis is the projection of ``rHatPref_N`` onto
-  the plane perpendicular to the requested delta-V vector, so it differs from ``rHatPref_N`` by the angle between them;
-  near the ``kMinCross`` limit the two are almost perpendicular.
+* :math:`\mathcal{R}` puts its 1st axis on :math:`+\Delta\boldsymbol{v}`. Tracking :math:`\mathcal{R}` directly
+  produces the requested delta-V only if the thrust acts along the body :math:`+\hat{\boldsymbol{b}}_1` axis. For any
+  other thrust axis, a downstream rotation must map the thrust axis onto :math:`\hat{\boldsymbol{r}}_1`.
+* ``secondaryDirection_N`` is a preference, not an enforced axis. The achieved 2nd axis is the projection of
+  ``secondaryDirection_N`` onto the plane perpendicular to the requested delta-V vector, so it differs from
+  ``secondaryDirection_N`` by the angle between them; near the ``kMinCross`` limit the two are almost perpendicular.
 * The burn direction is held inertially fixed for the whole burn. A burn direction that should change during the burn
   (for example, to follow the orbit) must be provided by updating the configuration through ``reconfigure()``.
 
@@ -202,7 +200,7 @@ Numerical conditioning
 ----------------------
 
 ``kMinCross`` = :math:`10^{-3}` (an angle of about :math:`0.06^\circ`) is consistent with the small-angle threshold
-used by other FP32 guidance algorithms that construct reference frames from cross products. As ``rHatPref_N``
+used by other FP32 guidance algorithms that construct reference frames from cross products. As ``secondaryDirection_N``
 approaches alignment with ``requestedDv_N``, the cross-product magnitude decreases, increasing sensitivity to FP32
 round-off. This threshold prevents frame construction when the two vectors are nearly parallel.
 

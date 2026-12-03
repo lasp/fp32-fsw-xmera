@@ -6,12 +6,12 @@
 
 /*! Builds the validated configuration and constructs the algorithm. */
 void DvGuidance::reset(const uint64_t callTime) {
-    auto config = DvGuidanceConfig::create(this->requestedDv_N, this->rHatPref_N);
+    auto config = DvGuidanceConfig::create(this->requestedDv_N, this->secondaryDirection_N);
     this->algorithm = std::make_unique<DvGuidanceAlgorithm>(config);
 }
 
 DvGuidanceConfig DvGuidance::toConfig() const {
-    return DvGuidanceConfig::create(this->requestedDv_N, this->rHatPref_N);
+    return DvGuidanceConfig::create(this->requestedDv_N, this->secondaryDirection_N);
 }
 
 void DvGuidance::reconfigure() const {
