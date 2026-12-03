@@ -159,6 +159,10 @@ struct StepperMotorControllerReference {
                 break;
 
             case StepperMotorState::SETTLING:
+                if (isMotorMoving) {
+                    state = StepperMotorState::MOVING;
+                    break;
+                }
                 if (settleCount >= settleCountMax) {
                     state = StepperMotorState::IDLE;
                 } else {
@@ -167,6 +171,10 @@ struct StepperMotorControllerReference {
                 break;
 
             case StepperMotorState::IDLE: {
+                if (isMotorMoving) {
+                    state = StepperMotorState::MOVING;
+                    break;
+                }
                 if (!isReferenceInRange) {
                     break;
                 }

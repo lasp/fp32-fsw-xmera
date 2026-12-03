@@ -361,6 +361,85 @@ TEST(StepperMotorControllerTest, SettleCountZero) {
     EXPECT_EQ(out.commandType, StepperMotorCommandType::NONE);
 }
 
+TEST(StepperMotorControllerTest, IdleDoesNotCommandMovingMotor) {
+    constexpr float twoPi = 2.0F * std::numbers::pi_v<float>;
+    auto alg = makeStepperMotorControllerAlgorithm(/* stepsPerRevolution = */ 360U, 0.0F, twoPi, 0U, 1U);
+
+    // IDLE with a moving motor and a reference equal to the last target (0): no command, state goes to MOVING
+    auto out = alg.update(/* currentPosition = */ 5, /* referenceAngle = */ 0.0F, /* isMotorMoving = */ true);
+    EXPECT_EQ(out.commandType, StepperMotorCommandType::NONE);
+
+    // MOVING, motor still moving: wait
+    out = alg.update(/* currentPosition = */ 3, /* referenceAngle = */ 0.0F, /* isMotorMoving = */ true);
+    EXPECT_EQ(out.commandType, StepperMotorCommandType::NONE);
+
+    // MOVING, motor stopped short of the target -> SETTLING
+    out = alg.update(/* currentPosition = */ 2, /* referenceAngle = */ 0.0F, /* isMotorMoving = */ false);
+    EXPECT_EQ(out.commandType, StepperMotorCommandType::NONE);
+
+    // SETTLING -> IDLE (settleCountMax = 0)
+    out = alg.update(/* currentPosition = */ 2, /* referenceAngle = */ 0.0F, /* isMotorMoving = */ false);
+    EXPECT_EQ(out.commandType, StepperMotorCommandType::NONE);
+
+    // IDLE with the motor at rest: the move is planned from the position where the motor stopped
+    out = alg.update(/* currentPosition = */ 2, /* referenceAngle = */ 0.0F, /* isMotorMoving = */ false);
+    EXPECT_EQ(out.commandType, StepperMotorCommandType::MOVE);
+    EXPECT_EQ(out.stepsToMove, -2);
+}
+
+TEST(StepperMotorControllerTest, IdleStopsMovingMotorOnChangedReference) {
+    constexpr float twoPi = 2.0F * std::numbers::pi_v<float>;
+    constexpr float tenDeg = 10.0F * std::numbers::pi_v<float> / 180.0F;
+    auto alg = makeStepperMotorControllerAlgorithm(/* stepsPerRevolution = */ 360U, 0.0F, twoPi, 0U, 1U);
+
+    // IDLE with a moving motor: no MOVE, even though the reference differs from the current position
+    auto out = alg.update(/* currentPosition = */ 5, tenDeg, /* isMotorMoving = */ true);
+    EXPECT_EQ(out.commandType, StepperMotorCommandType::NONE);
+
+    // MOVING: the reference differs from the last target (0) -> STOP
+    out = alg.update(/* currentPosition = */ 4, tenDeg, /* isMotorMoving = */ true);
+    EXPECT_EQ(out.commandType, StepperMotorCommandType::STOP);
+}
+
+TEST(StepperMotorControllerTest, SettlingReturnsToMovingWhenMotorMoves) {
+    constexpr float twoPi = 2.0F * std::numbers::pi_v<float>;
+    constexpr float tenDeg = 10.0F * std::numbers::pi_v<float> / 180.0F;
+    constexpr float twentyDeg = 20.0F * std::numbers::pi_v<float> / 180.0F;
+    constexpr uint32_t settleCountMax = 2U;
+    auto alg = makeStepperMotorControllerAlgorithm(/* stepsPerRevolution = */ 360U, 0.0F, twoPi, settleCountMax, 1U);
+
+    // Tick N: IDLE -> MOVE(10)
+    auto out = alg.update(/* currentPosition = */ 0, tenDeg, /* isMotorMoving = */ false);
+    EXPECT_EQ(out.commandType, StepperMotorCommandType::MOVE);
+
+    // Tick N+1: the motor status does not show the move yet -> SETTLING
+    out = alg.update(/* currentPosition = */ 0, tenDeg, /* isMotorMoving = */ false);
+    EXPECT_EQ(out.commandType, StepperMotorCommandType::NONE);
+
+    // Tick N+2: SETTLING with a moving motor -> MOVING
+    out = alg.update(/* currentPosition = */ 1, tenDeg, /* isMotorMoving = */ true);
+    EXPECT_EQ(out.commandType, StepperMotorCommandType::NONE);
+
+    // A reference change during the move gives a STOP, which shows that the state is MOVING
+    out = alg.update(/* currentPosition = */ 2, twentyDeg, /* isMotorMoving = */ true);
+    EXPECT_EQ(out.commandType, StepperMotorCommandType::STOP);
+
+    // STOPPING -> SETTLING when the motor stops; the settle time starts here
+    out = alg.update(/* currentPosition = */ 3, twentyDeg, /* isMotorMoving = */ false);
+    EXPECT_EQ(out.commandType, StepperMotorCommandType::NONE);
+
+    // SETTLING for settleCountMax ticks, then one tick for SETTLING -> IDLE
+    for (uint32_t i = 0U; i <= settleCountMax; ++i) {
+        out = alg.update(/* currentPosition = */ 3, twentyDeg, /* isMotorMoving = */ false);
+        EXPECT_EQ(out.commandType, StepperMotorCommandType::NONE);
+    }
+
+    // IDLE: re-plan from the position where the motor stopped
+    out = alg.update(/* currentPosition = */ 3, twentyDeg, /* isMotorMoving = */ false);
+    EXPECT_EQ(out.commandType, StepperMotorCommandType::MOVE);
+    EXPECT_EQ(out.stepsToMove, 17);
+}
+
 // ---------------------------------------------------------------------------
 // Motor angle range tests
 // ---------------------------------------------------------------------------

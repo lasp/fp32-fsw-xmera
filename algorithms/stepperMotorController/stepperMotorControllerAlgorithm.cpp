@@ -69,6 +69,10 @@ StepperMotorControllerOutput StepperMotorControllerAlgorithm::update(
             break;
 
         case StepperMotorState::IDLE: {
+            if (isMotorMoving) {
+                this->state = StepperMotorState::MOVING;
+                break;
+            }
             if (!isReferenceInRange) {
                 break;
             }
@@ -105,6 +109,10 @@ StepperMotorControllerOutput StepperMotorControllerAlgorithm::update(
             break;
 
         case StepperMotorState::SETTLING:
+            if (isMotorMoving) {
+                this->state = StepperMotorState::MOVING;
+                break;
+            }
             if (this->settleCount >= this->cfg.getSettleCountMax()) {
                 this->state = StepperMotorState::IDLE;
             } else {
