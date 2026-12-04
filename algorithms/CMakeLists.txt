@@ -15,6 +15,7 @@ add_subdirectory(utilities/fsw)
 link_libraries(FswUtilities)
 
 add_subdirectory(regionsOfInterestPrune)
+add_subdirectory(regionsOfInterestSelect)
 add_subdirectory(cobConverter)
 add_subdirectory(attTrackingError)
 add_subdirectory(axisToGimbalAngles)
