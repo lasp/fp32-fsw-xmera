@@ -47,7 +47,7 @@ struct RoiCandidateEntry {
     uint32_t col{};            //!< [px] Top-left column of the bounding box
     uint32_t height{};         //!< [px] Height of the bounding box
     uint32_t width{};          //!< [px] Width of the bounding box
-    uint32_t litPixelCount{};  //!< [-] Sum of litPixelCount over the bin-grid tiles the box overlaps
+    uint32_t litPixelCount{};  //!< [-] Lit pixels: min(row-span lit pixels, col-span lit pixels)
     uint64_t intensity{};      //!< [-] Estimated intensity: min(row-span intensity sum, col-span intensity sum)
     float mismatchFactor{};    //!< [-] M = 1 + m(row span, col span) in [1, 3] with 2 x 2 spans; 1 otherwise
     float scaledIntensity{};   //!< [-] Cost: intensity / (area^(alpha - 1) * M * (1 + d / d0)^g); 0 in bypass
@@ -227,7 +227,7 @@ class RegionsOfInterestPruneAlgorithm final {
     // Step 2: cross-product of closest row/col spans → bounding-box candidates with their mismatch factor M.
     static RoiCandidates buildCandidates(const RowClosestSpans& rowSpans, const ColClosestSpans& colSpans);
 
-    // Step 3: drop candidates that overlap no lit tile of the bin grid; set litPixelCount from the covered tiles.
+    // Step 3: drop candidates that overlap no lit tile of the bin grid.
     static RoiCandidates filterByLitTiles(const RoiCandidates& candidates, const RoiBinGrid& binGrid);
     static bool isBinGridUsable(const RoiBinGrid& binGrid, const Eigen::Vector2<uint32_t>& imageSize);
     static uint32_t sumLitTiles(const RoiCandidateEntry& candidate, const RoiBinGrid& binGrid);

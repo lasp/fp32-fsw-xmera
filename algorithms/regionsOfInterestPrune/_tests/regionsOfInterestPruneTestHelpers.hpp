@@ -117,11 +117,11 @@ inline RoiCandidates runAlgorithm(const Frame& f,
 //   1. contiguous non-zero count spans, each summing its counts (pixels) and intensities; keep the
 //      ROW_SPANS_MAX / COL_SPANS_MAX whose midpoints are closest to the reference row / col, centralPoint.y() /
 //      centralPoint.x() (stable: an earlier span wins a distance tie),
-//   2. row x col cross-product, intensity = min(row-span intensity, col-span intensity); with 2 row and
+//   2. row x col cross-product, intensity = min(row-span intensity, col-span intensity), litPixelCount =
+//      min(row-span pixels, col-span pixels) (saturated); with 2 row and
 //      2 col spans, mismatchFactor M = 1 + relative mismatch of the box's row/col span pixels + intensities,
 //      otherwise M = 1,
-//   3. drop boxes whose covered tiles sum to 0 lit pixels (litPixelCount = that sum, saturated);
-//      an unusable grid yields nothing,
+//   3. drop boxes whose covered tiles sum to 0 lit pixels; an unusable grid yields nothing,
 //   4. scaledIntensity = intensity / (area^(alpha - 1) * M * (1 + d / distanceScale)^distanceExponent), d the
 //      box-center distance to centralPoint; left at 0 when alpha < 0 (cost function bypassed),
 //   5. stable sort by scaledIntensity descending, then box-center distance to centralPoint ascending (bypass:
@@ -231,10 +231,11 @@ inline std::vector<RoiCandidateEntry> referenceRegionsOfInterestPrune(
             const RefSpan& r = rowSpans[a];
             const RefSpan& c = colSpans[b];
             RoiCandidateEntry e{.row = r.start, .col = c.start, .height = r.length, .width = c.length};
-            e.litPixelCount = referenceLitTileSum(f, e);
-            if (e.litPixelCount == 0U) {
+            if (referenceLitTileSum(f, e) == 0U) {
                 continue;
             }
+            e.litPixelCount = static_cast<uint32_t>(
+                std::min<uint64_t>(std::min(r.pixels, c.pixels), std::numeric_limits<uint32_t>::max()));
             e.intensity = std::min(r.intensity, c.intensity);
             e.mismatchFactor = 1.0F + (canFormGhosts ? referencePairMismatch(r, c) : 0.0F);
             if (!bypassCost) {
@@ -369,7 +370,8 @@ inline void testRegionsOfInterestPruneSetup() {
 //
 // Invariants that hold for ANY frame, checked against the frame itself rather than the reference.
 
-inline uint64_t rangeSum(const std::vector<uint32_t>& v, uint32_t start, uint32_t length) {
+template <typename T>
+inline uint64_t rangeSum(const std::vector<T>& v, uint32_t start, uint32_t length) {
     uint64_t sum = 0;
     for (uint32_t i = start; i < start + length; ++i) {
         sum += v[i];
@@ -378,7 +380,7 @@ inline uint64_t rangeSum(const std::vector<uint32_t>& v, uint32_t start, uint32_
 }
 
 //! Output is well-formed: at most ROI_CANDIDATES_OUT_MAX boxes, each non-empty and inside the image, each
-//! touching a lit tile with litPixelCount equal to its covered-tile sum, intensity equal to
+//! touching a lit tile, with litPixelCount equal to min(row-span, col-span) pixels and intensity equal to
 //! min(row-span, col-span) intensity, a mismatchFactor in [1, 3], a finite non-negative scaledIntensity (0 when
 //! alpha < 0 bypasses the cost), sorted by scaledIntensity descending then distance ascending (bypass: distance
 //! only), and every slot after numCandidates zero.
@@ -401,7 +403,12 @@ inline void propertyRegionsOfInterestPruneOutputIsWellFormed(const Frame& f,
         ASSERT_LE(c.row + c.height, f.numRows) << "candidate " << i;
         ASSERT_LE(c.col + c.width, f.numCols) << "candidate " << i;
         EXPECT_GT(c.litPixelCount, 0U) << "candidate " << i;
-        EXPECT_EQ(c.litPixelCount, referenceLitTileSum(f, c)) << "candidate " << i;
+        EXPECT_GT(referenceLitTileSum(f, c), 0U) << "candidate " << i << " touches no lit tile";
+        EXPECT_EQ(
+            c.litPixelCount,
+            std::min<uint64_t>(std::min(rangeSum(f.rowSums, c.row, c.height), rangeSum(f.colSums, c.col, c.width)),
+                               std::numeric_limits<uint32_t>::max()))
+            << "candidate " << i;
         EXPECT_EQ(c.intensity,
                   std::min(rangeSum(f.rowIntensities, c.row, c.height), rangeSum(f.colIntensities, c.col, c.width)))
             << "candidate " << i;
