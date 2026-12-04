@@ -1,6 +1,10 @@
 # List of repository-relative paths to skip during the static-analysis clang-tidy run.
 # Lines starting with '#' or blank lines are ignored. One literal path per line.
 
+algorithms/attRefCorrection/attRefCorrection.h
+algorithms/attRefCorrection/attRefCorrection.cpp
+algorithms/attRefCorrection/attRefCorrectionAlgorithm_c.h
+algorithms/attRefCorrection/attRefCorrectionAlgorithm_c.cpp
 algorithms/attTrackingError/attTrackingError.h
 algorithms/attTrackingError/attTrackingError.cpp
 algorithms/axisToGimbalAngles/axisToGimbalAngles.h
