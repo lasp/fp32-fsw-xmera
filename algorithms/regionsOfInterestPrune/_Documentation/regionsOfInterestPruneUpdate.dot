@@ -13,7 +13,7 @@ digraph regionsOfInterestPruneUpdate {
     spans       [group=main,
                  label="Step 1: findClosestSpans (rows and cols)\nScan for contiguous non-zero runs of counts\nPer span: start, length, Σ litPixels, Σ intensity\ndistance = |start + length/2 − reference|\nKeep the 2 closest row spans and 2 closest col spans\n(ties: earlier span wins)"];
     build       [group=main,
-                 label="Step 2: buildCandidates\nCross-product row spans × col spans (≤ 4 boxes)\nbox = (row, col, height, width)\nintensity = min(row-span intensity, col-span intensity)"];
+                 label="Step 2: buildCandidates\nCross-product row spans × col spans (≤ 4 boxes)\nbox = (row, col, height, width)\nintensity = min(row-span intensity, col-span intensity)\nlitPixelCount = min(row-span litPixels, col-span litPixels)"];
     is2x2       [group=main, shape=diamond, style=filled, fillcolor="#fff4cc",
                  label="2 row spans and\n2 col spans?"];
     mismatch    [group=main,
@@ -25,7 +25,7 @@ digraph regionsOfInterestPruneUpdate {
     emptyResult [fillcolor="#f6d5d5",
                  label="Return empty RoiCandidates\n(numCandidates = 0)"];
     litFilter   [group=main,
-                 label="Step 3: filterByLitTiles\nlitPixelCount = Σ litCounts over tiles the box covers\n(saturated at UINT32_MAX)\nDrop boxes with litPixelCount = 0"];
+                 label="Step 3: filterByLitTiles\ntile sum = Σ litCounts over tiles the box covers\nDrop boxes with tile sum = 0\n(litPixelCount unchanged)"];
     alphaCheck  [group=main, shape=diamond, style=filled, fillcolor="#fff4cc",
                  label="alphaAreaPruneScaling < 0?\n(cost function bypassed)"];
     scale       [group=main,

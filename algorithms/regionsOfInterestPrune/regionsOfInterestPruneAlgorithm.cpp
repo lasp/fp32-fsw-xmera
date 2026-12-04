@@ -49,9 +49,8 @@ RoiCandidates RegionsOfInterestPruneAlgorithm::update(const Eigen::Vector2<uint3
     // the mismatch factor M of its row and col span, which lowers the cost of ghost boxes in Step 4.
     const RoiCandidates allCandidates = buildCandidates(rowSpans, colSpans);
 
-    // Step 3: keep only boxes that overlap at least one lit tile, setting each box's litPixelCount to the lit
-    // pixels of the tiles it covers. A grid that does not cover this image cannot confirm any box, so it
-    // yields no candidates.
+    // Step 3: keep only boxes that overlap at least one lit tile. A grid that does not cover this image cannot
+    // confirm any box, so it yields no candidates.
     if (!isBinGridUsable(binGrid, imageSize)) {
         return RoiCandidates{};
     }
@@ -168,8 +167,9 @@ RegionsOfInterestPruneAlgorithm::ClosestSpans<Capacity> RegionsOfInterestPruneAl
 
 /*! Forms bounding-box candidates from the cross-product of the closest row and col spans.
  *  The estimated intensity for each box is min(row-span intensity, col-span intensity) — the tightest
- *  upper bound obtainable from 1-D projections alone. litPixelCount is set later by filterByLitTiles
- *  and scaledIntensity by computeCost.
+ *  upper bound obtainable from 1-D projections alone. The lit pixel count is bounded the same way:
+ *  litPixelCount = min(row-span lit pixels, col-span lit pixels), saturated at UINT32_MAX. It is exact for an
+ *  object that shares no rows and no columns with another lit pixel. scaledIntensity is set later by computeCost.
  *
  *  Each box also gets a mismatch factor M. Two objects A and B whose rows and columns do not overlap give
  *  2 row spans and 2 col spans, and the cross-product forms 4 boxes: the 2 real ones plus 2 "ghosts" that pair
@@ -200,6 +200,8 @@ RoiCandidates RegionsOfInterestPruneAlgorithm::buildCandidates(const RowClosestS
                 .col = colSpan.start,
                 .height = rowSpan.length,
                 .width = colSpan.length,
+                .litPixelCount = static_cast<uint32_t>(std::min<uint64_t>(
+                    std::min(rowSpan.litPixels, colSpan.litPixels), std::numeric_limits<uint32_t>::max())),
                 .intensity = std::min(rowSpan.intensity, colSpan.intensity),
                 .mismatchFactor = 1.0F + mismatch};
         }
@@ -248,8 +250,8 @@ uint32_t RegionsOfInterestPruneAlgorithm::sumLitTiles(const RoiCandidateEntry& c
     return static_cast<uint32_t>(std::min<uint64_t>(sum, std::numeric_limits<uint32_t>::max()));
 }
 
-/*! Drops candidates whose box overlaps no lit tile, keeping the survivors in their original order. Each
- *  survivor's litPixelCount is set to the sum of the lit counts of the tiles it covers (see sumLitTiles).
+/*! Drops candidates whose box overlaps no lit tile (see sumLitTiles), keeping the survivors in their original
+ *  order and unchanged. The tile sum is used only for this check; litPixelCount comes from the spans (Step 2).
  @return RoiCandidates holding only the candidates that touch a lit tile.
  @param candidates  Candidates from buildCandidates (Step 2).
  @param binGrid     Usable bin grid (see isBinGridUsable).
@@ -258,11 +260,8 @@ RoiCandidates RegionsOfInterestPruneAlgorithm::filterByLitTiles(const RoiCandida
                                                                 const RoiBinGrid& binGrid) {
     RoiCandidates kept;
     for (uint32_t i = 0; i < candidates.numCandidates; ++i) {
-        const uint32_t litPixels = sumLitTiles(candidates.candidates[i], binGrid);
-        if (litPixels > 0U) {
-            RoiCandidateEntry& entry = kept.candidates[kept.numCandidates++];
-            entry = candidates.candidates[i];
-            entry.litPixelCount = litPixels;
+        if (sumLitTiles(candidates.candidates[i], binGrid) > 0U) {
+            kept.candidates[kept.numCandidates++] = candidates.candidates[i];
         }
     }
     return kept;

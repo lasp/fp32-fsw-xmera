@@ -16,7 +16,7 @@ extern "C" {
  * @brief Plain-old-data mirror of the C++ RoiCandidateEntry.
  *  - row, col       [px] top-left corner of the bounding box
  *  - height, width  [px] bounding box size
- *  - litPixelCount  [-]  sum of litPixelCount over the bin-grid tiles the box overlaps
+ *  - litPixelCount  [-]  lit pixels of the box: min(row-span lit pixels, col-span lit pixels)
  *  - intensity      [-]  estimated intensity, min(row-span intensity sum, col-span intensity sum)
  *  - mismatchFactor [-]  M = 1 + span mismatch, in [1, 3] with 2 row x 2 col spans; 1 otherwise
  *  - scaledIntensity [-] cost, intensity / ((width * height)^(alphaAreaPruneScaling - 1) * M

@@ -43,7 +43,7 @@ constexpr uint32_t kLargeRow = 85;
 // ---------------------------------------------------------------------------
 
 // A 5 x 6 object of value 100 crossing a tile border: one candidate with intensity 5*6*100 and
-// litPixelCount equal to the lit pixels of both tiles it covers.
+// litPixelCount equal to its 30 lit pixels.
 TEST(RegionsOfInterestPruneTest, SingleObjectIsFound) {
     const Frame f = makeFrame(kRows, kCols, kTile, {{40, 45, 5, 6, 100}});
     const RoiCandidates out = testRegionsOfInterestPrune(f, kCentralPoint, kIntensityOnly);
@@ -55,7 +55,7 @@ TEST(RegionsOfInterestPruneTest, SingleObjectIsFound) {
     EXPECT_EQ(c.width, 6U);
     EXPECT_EQ(c.intensity, 3000U);
     EXPECT_EQ(c.scaledIntensity, 3000.0F);
-    EXPECT_EQ(c.litPixelCount, 30U);  // tile (4,4): 5x5 pixels, tile (4,5): 5x1 pixels
+    EXPECT_EQ(c.litPixelCount, 30U);  // min(row-span pixels, col-span pixels) = min(30, 30)
 }
 
 // ---------------------------------------------------------------------------
@@ -194,14 +194,14 @@ TEST(RegionsOfInterestPruneTest, GhostBoxesOnUnlitTilesAreDropped) {
 }
 
 // A box crossing a tile border is kept when any covered tile is lit, and dropped when only an
-// unrelated tile is lit.
+// unrelated tile is lit. The tile counts only decide this: litPixelCount still comes from the spans (16).
 TEST(RegionsOfInterestPruneTest, FilterChecksOnlyTheCoveredTiles) {
     Frame f = makeFrame(kRows, kCols, kTile, {{18, 30, 4, 4, 100}});  // tile rows 1 and 2, tile col 3
     std::fill(f.litCounts.begin(), f.litCounts.end(), 0U);
     f.litCounts[(2 * f.numRegionCols) + 3] = 5U;
     RoiCandidates out = testRegionsOfInterestPrune(f, kCentralPoint, kIntensityOnly);
     ASSERT_EQ(out.numCandidates, 1U);
-    EXPECT_EQ(out.candidates[0].litPixelCount, 5U);
+    EXPECT_EQ(out.candidates[0].litPixelCount, 16U);
 
     std::fill(f.litCounts.begin(), f.litCounts.end(), 0U);
     f.litCounts[(8 * f.numRegionCols) + 8] = 5U;
@@ -242,30 +242,47 @@ TEST(RegionsOfInterestPruneTest, UnusableGridYieldsNoCandidates) {
     EXPECT_EQ(testRegionsOfInterestPrune(f, kCentralPoint, kIntensityOnly).numCandidates, 0U) << "tile size vs grid";
 }
 
-// litPixelCount is the sum over whole covered tiles: a box inside one tile also counts other lit
-// pixels in that tile, and a box crossing a tile corner sums all four tiles.
-TEST(RegionsOfInterestPruneTest, LitPixelCountIsSumOfCoveredTiles) {
-    // 4x4 object plus a 1-pixel object in the same tile (4,4): every box in the tile reports 16 + 1.
+// litPixelCount = min(row-span pixels, col-span pixels), not the covered-tile sum: a 1-pixel object in the same
+// tile (4,4) as a 4x4 object does not add to the 4x4 box (the tile sum would give 17).
+TEST(RegionsOfInterestPruneTest, LitPixelCountIgnoresOtherObjectsInTheTile) {
     const Frame shared = makeFrame(kRows, kCols, kTile, {{42, 42, 4, 4, 100}, {47, 47, 1, 1, 100}});
     const RoiCandidates out = testRegionsOfInterestPrune(shared, kCentralPoint, kIntensityOnly);
     ASSERT_GT(out.numCandidates, 0U);
+    bool foundObject = false;
     for (uint32_t i = 0; i < out.numCandidates; ++i) {
-        EXPECT_EQ(out.candidates[i].litPixelCount, 17U) << "candidate " << i;
+        if (out.candidates[i].row == 42U && out.candidates[i].col == 42U) {
+            EXPECT_EQ(out.candidates[i].litPixelCount, 16U);
+            foundObject = true;
+        }
     }
+    EXPECT_TRUE(foundObject) << "the 4x4 object's box should be published";
 
-    // 4x4 object over the corner of tiles (4,4), (4,5), (5,4), (5,5): 4 lit pixels in each.
+    // A box over the corner of four tiles counts only its own 16 pixels.
     const Frame corner = makeFrame(kRows, kCols, kTile, {{48, 48, 4, 4, 100}});
     const RoiCandidates c = testRegionsOfInterestPrune(corner, kCentralPoint, kIntensityOnly);
     ASSERT_EQ(c.numCandidates, 1U);
     EXPECT_EQ(c.candidates[0].litPixelCount, 16U);
 }
 
-TEST(RegionsOfInterestPruneTest, LitPixelCountSaturates) {
+// Two objects on the same rows give one row span holding both (16 + 8 pixels) and two col spans. Each box takes
+// the smaller count, its own col span: 16 and 8, not the 24 of the shared row span.
+TEST(RegionsOfInterestPruneTest, LitPixelCountTakesTheSmallerSpan) {
+    const Frame f = makeFrame(kRows, kCols, kTile, {{45, 40, 4, 4, 100}, {45, 60, 4, 2, 100}});
+    const RoiCandidates out = testRegionsOfInterestPrune(f, kCentralPoint, kIntensityOnly);
+    ASSERT_EQ(out.numCandidates, 2U);
+    for (uint32_t i = 0; i < out.numCandidates; ++i) {
+        const uint32_t expected = (out.candidates[i].col == 40U) ? 16U : 8U;
+        EXPECT_EQ(out.candidates[i].litPixelCount, expected) << "candidate " << i;
+    }
+}
+
+// Saturated tile counts only decide the lit-tile check; they do not reach litPixelCount.
+TEST(RegionsOfInterestPruneTest, LitPixelCountIgnoresTileCounts) {
     Frame f = makeFrame(kRows, kCols, kTile, {{48, 48, 4, 4, 100}});
     std::fill(f.litCounts.begin(), f.litCounts.end(), std::numeric_limits<uint32_t>::max());
     const RoiCandidates out = testRegionsOfInterestPrune(f, kCentralPoint, kIntensityOnly);
     ASSERT_EQ(out.numCandidates, 1U);
-    EXPECT_EQ(out.candidates[0].litPixelCount, std::numeric_limits<uint32_t>::max());
+    EXPECT_EQ(out.candidates[0].litPixelCount, 16U);
 }
 
 // ---------------------------------------------------------------------------

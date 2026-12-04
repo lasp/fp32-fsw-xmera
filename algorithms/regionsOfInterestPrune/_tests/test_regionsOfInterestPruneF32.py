@@ -14,7 +14,7 @@ adapter adds and what downstream modules rely on:
     test_bypass_closest_region_first with the cost function bypassed, the region closest to centralPoint is first
     test_reconfigure               reconfigure() applies a new reference point without a reset
     test_bin_grid_mismatch         a bin grid that does not cover the image publishes no regions
-    test_pixel_count_clamped       a saturated litPixelCount is clamped to the int range
+    test_pixel_count_from_spans    numberOfPixels comes from the row/col spans, not the tile counts
 
 The input messages are written directly from Python (no fpgaImagePipeline), so the tests control
 exactly what the module sees: per-row/col counts and intensities and the per-tile lit counts.
@@ -32,7 +32,6 @@ MAX_COLS = 4096  # FPGA_ROW_COL_MAX_COLS
 MAX_TILES = 3008  # FPGA_BIN_GRID_MAX_REGIONS
 MAX_NUMBER_REGIONS = messaging.MAX_NUMBER_REGIONS
 CANDIDATES_OUT_MAX = 2  # ROI_CANDIDATES_OUT_MAX in regionsOfInterestPruneAlgorithm.h
-INT_MAX = 2**31 - 1
 
 # Small test image: 200 x 300 px, 50 px tiles, reference point at its center.
 NUM_ROWS = 200
@@ -209,10 +208,8 @@ def test_invalid_config_raises(field, value, message):
 
 def test_single_object_published():
     """One object: the published region carries its top-left corner (cornerX = column,
-    cornerY = row), its size, the lit pixels of the tiles it covers, and the step time.
-
-    The 10 x 12 object at row 95, col 145 crosses the tile borders at row 100 and col 150, so it
-    covers 4 tiles holding all of its 120 lit pixels.
+    cornerY = row), its size, its 120 lit pixels (min of the row-span and col-span pixel counts),
+    and the step time.
     """
     pruner = make_pruner()
     sim, recorder, _msgs = make_sim(pruner, make_frame([(95, 145, 10, 12, 200)]))
@@ -300,9 +297,9 @@ def test_bin_grid_mismatch():
     assert recorder.numberOfRegions[0] == 0
 
 
-def test_pixel_count_clamped():
-    """litPixelCount saturates at UINT32_MAX; the published int numberOfPixels is clamped to INT_MAX
-    instead of wrapping negative."""
+def test_pixel_count_from_spans():
+    """numberOfPixels is min(row-span pixels, col-span pixels): a huge lit count in the object's tile
+    only confirms the box (Step 3) and does not change the published 120 pixels."""
     row_col, bin_grid = make_frame([(95, 145, 10, 12, 200)])
     tiles = list(bin_grid.regions)
     tile_index = (95 // REGION_SIZE) * (-(-NUM_COLS // REGION_SIZE)) + (145 // REGION_SIZE)
@@ -312,4 +309,4 @@ def test_pixel_count_clamped():
     sim, recorder, _msgs = make_sim(pruner, (row_col, bin_grid))
     run(sim)
 
-    assert recorder.numberOfPixels[0][0] == INT_MAX
+    assert recorder.numberOfPixels[0][0] == 120

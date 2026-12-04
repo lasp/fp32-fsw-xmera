@@ -87,7 +87,7 @@ Published Fields
 
 - ``cornerX`` is the first column and ``cornerY`` is the first row of the box.
 - ``width`` and ``height`` are the size of the box in pixels.
-- ``numberOfPixels`` is the lit pixel count of all of the tiles that the box covers (Step 3).
+- ``numberOfPixels`` is the lit pixel count of the box (Step 2).
 - ``timeTag`` is the simulation time of the update, in seconds.
 
 The entries after ``numberOfRegions`` are zero.
@@ -222,6 +222,15 @@ The row span also contains the light of the pixels outside the column span, and 
 light outside the row span. Thus, :math:`I_\text{box}` is the smallest upper bound that the projections give. The
 true intensity in the box can be smaller, but not larger.
 
+The lit pixel count of a box (``litPixelCount``) is found in the same way:
+
+.. math::
+
+    P_\text{box} = \min\left(P_\text{row span}, \; P_\text{col span}\right)
+
+It is exact for an object that does not share rows or columns with other lit pixels. It is not changed by other
+objects in the same tile. The adapter publishes it as ``numberOfPixels``.
+
 Mismatch Factor of the Ghost Boxes
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
@@ -276,21 +285,21 @@ Step 3: Remove the Boxes on Unlit Tiles
 The bin grid divides the image into square tiles of ``regionSize`` pixels. The tiles at the right and bottom edges
 can be smaller.
 
+- For each box, the algorithm adds the lit pixel counts of all of the tiles that the box covers.
+- If the sum is zero, the box is not on a lit pixel, and the algorithm removes it. A ghost box of two objects in
+  different tiles is usually on unlit tiles. Thus, this step removes most of the ghost boxes.
+- The sum is used only for this check. It includes all of the pixels of each covered tile, also the pixels outside
+  the box, so it is not the lit pixel count of the box. The published ``numberOfPixels`` comes from Step 2.
+
 .. figure:: _Documentation/Figures/roi_prune_step3_lit_tiles.png
     :width: 100%
     :align: center
 
     Step 3. The bin grid has 3 x 3 tiles of 4 pixels, and the edge tiles are 2 pixels wide. Step 2 made four
-    boxes for the two identical objects, all with :math:`M = 1`. The ghost boxes 1 and 2 cover only unlit tiles (sum = 0) and are removed.
-    The real boxes 0 and 3 cover lit tiles and are kept. Zoom: ``litPixelCount`` adds the full covered tiles, so it
-    can be larger than the number of lit pixels in the box (8 against 6).
-
-- For each box, the algorithm adds the lit pixel counts of all of the tiles that the box covers.
-- If the sum is zero, the box is not on a lit pixel, and the algorithm removes it. A ghost box of two objects in
-  different tiles is usually on unlit tiles. Thus, this step removes most of the ghost boxes.
-- The sum is the ``litPixelCount`` of the box, and the adapter publishes it as ``numberOfPixels``. The sum includes
-  all of the pixels of each covered tile, also the pixels outside the box. Thus, it can be larger than the number
-  of lit pixels in the box.
+    boxes for the two identical objects, all with :math:`M = 1`. The ghost boxes 1 and 2 cover only unlit tiles
+    (sum = 0) and are removed. The real boxes 0 and 3 cover lit tiles and are kept. Zoom: ``litPixelCount`` comes
+    from the spans, :math:`\min(P_r, P_c) = 6`, the lit pixels of the box. The sum of the covered tiles is 8,
+    because the right tile also holds another object; it is used only for the lit-tile check.
 
 Step 4: Calculate the Cost
 ~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -382,5 +391,8 @@ Assumptions and Limitations
   also occurs when a streak shares columns (or rows) with the target: the spans merge, the box of the target becomes
   as wide as the streak, and with :math:`\alpha = 2` its cost decreases. A distance term (:math:`g > 0`) puts the
   target first again.
+- **numberOfPixels can be too large.** :math:`\min(P_r, P_c)` includes the lit pixels outside the box on its rows
+  and on its columns. When the target shares rows with one object and columns with another, both counts include
+  other pixels, and ``numberOfPixels`` is larger than the number of lit pixels in the box.
 - **The module does not have a minimum object size.** A single lit pixel, for example a hot pixel or a star, has a
   small area. With :math:`\alpha = 2` its cost can be high, and it can become R1.
