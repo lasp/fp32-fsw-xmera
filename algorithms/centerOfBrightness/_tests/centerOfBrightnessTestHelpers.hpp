@@ -37,7 +37,7 @@ struct TestImage {
     ImageView_c view() const {
         return {.pixels = buffer.data(), .rows = rows, .cols = cols, .strideBytes = strideBytes};
     }
-    RegionOfInterest_c fullRegion() const {
+    CobRegionOfInterest_c fullRegion() const {
         return {.centerX = cols / 2, .centerY = rows / 2, .width = cols, .height = rows};
     }
 };
@@ -134,7 +134,7 @@ inline CenterOfBrightnessResult referenceUpdate(const std::vector<Eigen::Vector2
  *  This function calculates the window bounds without the algorithm code:
  *  [center - size / 2, center - size / 2 + size).
  */
-inline std::vector<Eigen::Vector2i> referenceRegionPixels(const TestImage& image, const RegionOfInterest_c& roi) {
+inline std::vector<Eigen::Vector2i> referenceRegionPixels(const TestImage& image, const CobRegionOfInterest_c& roi) {
     const int64_t colStart = static_cast<int64_t>(roi.centerX) - roi.width / 2;
     const int64_t rowStart = static_cast<int64_t>(roi.centerY) - roi.height / 2;
     std::vector<Eigen::Vector2i> pixels;
@@ -159,7 +159,7 @@ inline void fuzzCenterOfBrightness(int32_t rows,
                                    int32_t numPixels,
                                    std::vector<int32_t> pixelXs,
                                    std::vector<int32_t> pixelYs,
-                                   RegionOfInterest_c roi,
+                                   CobRegionOfInterest_c roi,
                                    float brightnessThreshold,
                                    int32_t avgWindowSize) {
     numPixels = std::min(numPixels, static_cast<int32_t>(pixelXs.size()));

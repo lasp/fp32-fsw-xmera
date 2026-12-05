@@ -72,7 +72,7 @@ void CenterOfBrightnessAlgorithm_reInitialize(CenterOfBrightnessAlgorithmHandle*
  */
 CenterOfBrightnessResult_c CenterOfBrightnessAlgorithm_update(CenterOfBrightnessAlgorithmHandle* self,
                                                               ImageView_c image,
-                                                              RegionOfInterest_c roi);
+                                                              CobRegionOfInterest_c roi);
 
 #ifdef __cplusplus
 }  // extern "C"

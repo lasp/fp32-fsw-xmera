@@ -335,7 +335,7 @@ TEST_F(CenterOfBrightnessAlgorithmTest, ImageRowPaddingIsIgnored) {
 TEST_F(CenterOfBrightnessAlgorithmTest, ImageInvalidViewSetsNoPixelTrigger) {
     image = TestImage(4, 4);
     image.set(1, 1);
-    const RegionOfInterest_c roi = image.fullRegion();
+    const CobRegionOfInterest_c roi = image.fullRegion();
 
     expectNoPixelResult(algorithm.update({.pixels = nullptr, .rows = 4, .cols = 4, .strideBytes = 4}, roi));
     expectNoPixelResult(algorithm.update({.pixels = image.buffer.data(), .rows = 0, .cols = 4, .strideBytes = 4}, roi));

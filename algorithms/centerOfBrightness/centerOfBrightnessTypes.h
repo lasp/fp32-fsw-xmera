@@ -32,7 +32,7 @@ typedef struct {
     int32_t centerY; /*!< [px] center row */
     int32_t width;   /*!< [px] region width */
     int32_t height;  /*!< [px] region height */
-} RegionOfInterest_c;
+} CobRegionOfInterest_c;
 
 /**
  * @brief Plain-old-data (POD) equivalent of the C++ CenterOfBrightnessResult.

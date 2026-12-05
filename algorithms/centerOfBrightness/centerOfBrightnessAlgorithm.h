@@ -70,7 +70,7 @@ class CenterOfBrightnessAlgorithm final {
     explicit CenterOfBrightnessAlgorithm(const CenterOfBrightnessConfig& config);
     ~CenterOfBrightnessAlgorithm();
 
-    CenterOfBrightnessResult update(const ImageView_c& image, const RegionOfInterest_c& roi);
+    CenterOfBrightnessResult update(const ImageView_c& image, const CobRegionOfInterest_c& roi);
     void reset();
     void setConfig(const CenterOfBrightnessConfig& config);
 
