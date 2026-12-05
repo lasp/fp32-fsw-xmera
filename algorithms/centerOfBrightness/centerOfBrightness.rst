@@ -123,10 +123,6 @@ This section outlines the steps needed to set up a Center of Brightness module i
     cobModule = centerOfBrightness.CenterOfBrightness(reader)
     cobModule.modelTag = "centerOfBrightness"
 
-#. Configure the camera ID for the output message::
-
-    cobModule.setCameraID(1)
-
 #. Configure brightness validation parameters (optional)::
 
     cobModule.setRelativeBrightnessIncreaseThreshold(0.1)

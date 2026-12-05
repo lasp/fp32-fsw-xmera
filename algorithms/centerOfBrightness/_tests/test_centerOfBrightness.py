@@ -30,9 +30,8 @@ def get_image_size(image_path):
 
 
 def setup_cob_sim(image_path, blur, pixel_threshold, roi_center, roi_size,
-                  camera_id=1, brightness_avg_points=1,
-                  brightness_increase_threshold=0.0,
-                  save_images=False, save_dir=""):
+                  brightness_avg_points=1,
+                  brightness_increase_threshold=0.0):
     """Create and configure a COB simulation.
 
     Returns (sim, module, data_log, diag_log, roi_msg).
@@ -42,13 +41,9 @@ def setup_cob_sim(image_path, blur, pixel_threshold, roi_center, roi_size,
     reader.setBlurSize(blur)
     reader.setPixelThreshold(pixel_threshold)
     reader.setFileName(image_path)
-    if save_images:
-        reader.setSaveImages(True)
-        reader.setSaveDir(save_dir)
 
     module = centerOfBrightnessF32.CenterOfBrightness(reader)
     module.modelTag = "cob_test"
-    module.cameraID = camera_id
     module.relativeBrightnessIncreaseThreshold = brightness_increase_threshold
     module.numberOfPointsBrightnessAverage = brightness_avg_points
 
@@ -259,11 +254,11 @@ def test_img_msg_check_for_new_image():
     reader.imageInMsg.subscribeTo(img_msg)
 
     # timeTag=5000 > previousTimeTag=1000 → returns 5000
-    result = reader.getCurrentImageTimeTag(0, 1000)
+    result = reader.getCurrentImageTimeTag(1000)
     assert result == 5000
 
     # timeTag=5000 <= previousTimeTag=9000 → returns 0
-    result = reader.getCurrentImageTimeTag(0, 9000)
+    result = reader.getCurrentImageTimeTag(9000)
     assert result == 0
 
 

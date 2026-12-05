@@ -2,11 +2,10 @@
 #include "imageReaderUtilities.h"
 
 /*! Get the time tag of the current image if it is newer than the previous one
- * @param int32_t cameraId - the id of the camera of interest
  * @param int64_t previousImageTimeTag - the time tag of the latest image
  * @return int64_t the time tag of the new image (non-zero if present)
  */
-int64_t ImageReaderFromMessage::getCurrentImageTimeTag(int32_t cameraId, int64_t previousImageTimeTag) {
+int64_t ImageReaderFromMessage::getCurrentImageTimeTag(int64_t previousImageTimeTag) {
     /*! - Read in the image*/
     this->imagePayload = this->imageInMsg();
     this->imageTimeTag = this->imagePayload.timeTag;
@@ -29,9 +28,6 @@ cv::Mat ImageReaderFromMessage::readImageFromMessage() {
             (char*)this->imagePayload.imagePointer + this->imagePayload.imageBufferLength);
         imageCV = cv::imdecode(vectorBuffer, cv::IMREAD_COLOR);
     }
-    if (!imageCV.empty()) {
-        this->imageSize = Eigen::Vector2i(imageCV.cols, imageCV.rows);
-    }
     return imageCV;
 }
 
@@ -46,7 +42,6 @@ cv::Mat ImageReaderFromMessage::getImage() {
     return thresholdImage(imageCV, this->blurSize, this->pixelThreshold);
 }
 
-Eigen::Vector2i ImageReaderFromMessage::getFullImageSize(int32_t cameraId) { return this->imageSize; };
 void ImageReaderFromMessage::setBlurSize(int blur) { this->blurSize = blur; }
 int ImageReaderFromMessage::getBlurSize() const { return this->blurSize; }
 void ImageReaderFromMessage::setPixelThreshold(float threshold) { this->pixelThreshold = threshold; }

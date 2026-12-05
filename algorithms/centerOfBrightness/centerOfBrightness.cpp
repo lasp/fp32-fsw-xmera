@@ -40,7 +40,7 @@ void CenterOfBrightness::updateState(const uint64_t currentSimNanos) {
     CenterOfBrightnessResult result{};
 
     const int64_t imageTimeTag =
-        this->imageReader->getCurrentImageTimeTag(this->cameraID, static_cast<int64_t>(currentSimNanos * kNanoToSec));
+        this->imageReader->getCurrentImageTimeTag(static_cast<int64_t>(currentSimNanos * kNanoToSec));
     if (imageTimeTag > this->previousImageTimeTag) {
         this->previousImageTimeTag = imageTimeTag;
 

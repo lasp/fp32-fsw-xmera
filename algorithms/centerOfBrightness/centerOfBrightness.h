@@ -26,7 +26,6 @@ class CenterOfBrightness : public SysModel {
     // Phase 1: Public config properties — set before reset()
     float relativeBrightnessIncreaseThreshold = 0.0F;  //!< [-] minimum relative brightness increase
     int32_t numberOfPointsBrightnessAverage = 1;  //!< [-] number of points to be used for rolling average of brightness
-    int32_t cameraID = 0;
 
     Message<OpNavCOBMsgF32Payload> opnavCOBOutMsg;  //!< The name of the OpNav center of brightness output message
     Message<CenterOfBrightnessDiagnosticMsgF32Payload> centerOfBrightnessDiagnosticOutMsg;
