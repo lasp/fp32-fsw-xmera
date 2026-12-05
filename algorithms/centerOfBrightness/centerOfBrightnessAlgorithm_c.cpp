@@ -56,6 +56,6 @@ void CenterOfBrightnessAlgorithm_reInitialize(CenterOfBrightnessAlgorithmHandle*
 
 CenterOfBrightnessResult_c CenterOfBrightnessAlgorithm_update(CenterOfBrightnessAlgorithmHandle* self,
                                                               const ImageView_c image,
-                                                              const RegionOfInterest_c roi) {
+                                                              const CobRegionOfInterest_c roi) {
     return resultToC(fsw::fromHandle<::CenterOfBrightnessAlgorithm>(self)->update(image, roi));
 }

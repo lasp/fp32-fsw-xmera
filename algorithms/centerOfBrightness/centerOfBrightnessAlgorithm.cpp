@@ -22,7 +22,7 @@ bool isValidImage(const ImageView_c& image) {
  @param image Image view
  @param roi Region of interest in full-image coordinates
  */
-PixelWindow clipToImage(const ImageView_c& image, const RegionOfInterest_c& roi) {
+PixelWindow clipToImage(const ImageView_c& image, const CobRegionOfInterest_c& roi) {
     // The function uses 64-bit arithmetic. Thus int32 inputs at their limits cannot cause an overflow.
     const int64_t colStart = static_cast<int64_t>(roi.centerX) - roi.width / 2;
     const int64_t rowStart = static_cast<int64_t>(roi.centerY) - roi.height / 2;
@@ -106,7 +106,8 @@ void CenterOfBrightnessAlgorithm::reset() { this->brightnessHistory.resize(0); }
  @param image Single-channel 8-bit image. Non-zero pixels are bright.
  @param roi Region of interest in full-image pixel coordinates
  */
-CenterOfBrightnessResult CenterOfBrightnessAlgorithm::update(const ImageView_c& image, const RegionOfInterest_c& roi) {
+CenterOfBrightnessResult CenterOfBrightnessAlgorithm::update(const ImageView_c& image,
+                                                             const CobRegionOfInterest_c& roi) {
     if (!isValidImage(image)) {
         return this->evaluateBrightness(Eigen::Vector2f::Zero(), 0);
     }

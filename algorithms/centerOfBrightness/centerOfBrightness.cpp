@@ -51,10 +51,10 @@ void CenterOfBrightness::updateState(const uint64_t currentSimNanos) {
                                     .rows = image.rows,
                                     .cols = image.cols,
                                     .strideBytes = static_cast<int32_t>(image.step[0])};
-        const RegionOfInterest_c roi{.centerX = roiPayload.centerX,
-                                     .centerY = roiPayload.centerY,
-                                     .width = roiPayload.width,
-                                     .height = roiPayload.height};
+        const CobRegionOfInterest_c roi{.centerX = roiPayload.centerX,
+                                        .centerY = roiPayload.centerY,
+                                        .width = roiPayload.width,
+                                        .height = roiPayload.height};
 
         result = this->algorithm->update(imageView, roi);
     }
