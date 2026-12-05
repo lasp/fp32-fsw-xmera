@@ -11,9 +11,8 @@ class ImageReaderFromMessage : public ImageReaderInterface {
    public:
     ImageReaderFromMessage() = default;
     ~ImageReaderFromMessage() override = default;
-    Eigen::Vector2i getFullImageSize(int32_t cameraId) final;
     cv::Mat getImage() final;
-    int64_t getCurrentImageTimeTag(int32_t cameraId, int64_t previousImageTimeTag) final;
+    int64_t getCurrentImageTimeTag(int64_t previousImageTimeTag) final;
 
     void setBlurSize(int blur);
     int getBlurSize() const;
@@ -27,9 +26,8 @@ class ImageReaderFromMessage : public ImageReaderInterface {
 
     CameraImageMsgF32Payload imagePayload{};
     uint64_t imageTimeTag{};
-    Eigen::Vector2i imageSize{};  //!< [px] Full image dimensions (width, height)
-    float pixelThreshold{};       //!< [-] minimum pixel brightness threshold used for detecting bright pixels
-    int32_t blurSize{};           //!< [px] Size of the blurring box in pixels
+    float pixelThreshold{};  //!< [-] minimum pixel brightness threshold used for detecting bright pixels
+    int32_t blurSize{};      //!< [px] Size of the blurring box in pixels
 };
 
 #endif

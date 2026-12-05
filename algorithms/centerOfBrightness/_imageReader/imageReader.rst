@@ -24,9 +24,7 @@ Interface
 
     * - Method
       - Description
-    * - ``getFullImageSize(cameraId)``
-      - Returns the dimensions (width, height) of the most recently read image.
-    * - ``getCurrentImageTimeTag(cameraId, previousTimeTag)``
+    * - ``getCurrentImageTimeTag(previousTimeTag)``
       - Returns the new image time tag if a newer image is available, or 0 otherwise.
     * - ``getImageAsArray(center, windowSize, output)``
       - Reads and processes the image, then writes the pixel coordinates of all bright pixels
@@ -73,12 +71,6 @@ Reads images from disk using ``cv::imread``.
     * - ``setPixelThreshold`` / ``getPixelThreshold``
       - \-
       - Binary threshold value (0–255). Pixels brighter than this are detected.
-    * - ``setSaveImages`` / ``getSaveImages``
-      - \-
-      - When true, saves the raw image to ``saveDir`` on each ``getImageAsArray`` call.
-    * - ``setSaveDir`` / ``getSaveDir``
-      - \-
-      - Output path for saved images.
 
 ``getCurrentImageTimeTag`` always returns 1 (file-based reader has no freshness tracking).
 

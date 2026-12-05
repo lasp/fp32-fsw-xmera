@@ -10,9 +10,8 @@ class ImageReaderFromFile : public ImageReaderInterface {
    public:
     ImageReaderFromFile() = default;
     ~ImageReaderFromFile() override = default;
-    Eigen::Vector2i getFullImageSize(int32_t cameraId) final;
     cv::Mat getImage() final;
-    int64_t getCurrentImageTimeTag(int32_t cameraId, int64_t previousImageTimeTag) final;
+    int64_t getCurrentImageTimeTag(int64_t previousImageTimeTag) final;
 
     void setBlurSize(int blur);
     int getBlurSize() const;
@@ -20,20 +19,13 @@ class ImageReaderFromFile : public ImageReaderInterface {
     float getPixelThreshold() const;
     void setFileName(const std::string& fileName);
     std::string getFileName() const;
-    void setSaveImages(bool save);
-    bool getSaveImages() const;
-    void setSaveDir(const std::string& directory);
-    std::string getSaveDir() const;
 
    private:
     cv::Mat readImageFromFile();
 
-    std::string fileName{};       //!< Filename to read an image directly
-    Eigen::Vector2i imageSize{};  //!< [px] Full image dimensions (width, height)
-    float pixelThreshold{};       //!< [-] minimum pixel brightness threshold used for detecting bright pixels
-    int32_t blurSize{};           //!< [px] Size of the blurring box in pixels
-    bool saveImages{};            //!< [-] flag to save images on each getImage call
-    std::string saveDir{};        //!< [-] path to save the image to
+    std::string fileName{};  //!< Filename to read an image directly
+    float pixelThreshold{};  //!< [-] minimum pixel brightness threshold used for detecting bright pixels
+    int32_t blurSize{};      //!< [px] Size of the blurring box in pixels
 };
 
 #endif

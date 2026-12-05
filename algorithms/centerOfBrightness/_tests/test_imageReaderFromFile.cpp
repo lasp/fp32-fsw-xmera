@@ -1,6 +1,7 @@
 #include "../_imageReader/imageReaderFromFile.h"
 
 #include <gtest/gtest.h>
+#include <Eigen/Core>
 #include <opencv2/imgcodecs.hpp>
 #include <opencv2/imgproc.hpp>
 
@@ -81,12 +82,6 @@ TEST_F(ImageReaderFromFileTest, SettersGetters) {
 
     reader.setFileName("/some/path.png");
     EXPECT_EQ("/some/path.png", reader.getFileName());
-
-    reader.setSaveImages(true);
-    EXPECT_TRUE(reader.getSaveImages());
-
-    reader.setSaveDir("/tmp/save");
-    EXPECT_EQ("/tmp/save", reader.getSaveDir());
 }
 
 // ============================================================================
@@ -96,31 +91,13 @@ TEST_F(ImageReaderFromFileTest, SettersGetters) {
 TEST_F(ImageReaderFromFileTest, ThrowsOnEmptyFilename) { EXPECT_THROW(reader.getImage(), std::invalid_argument); }
 
 // ============================================================================
-// IMAGE SIZE
-// ============================================================================
-
-TEST_F(ImageReaderFromFileTest, GetFullImageSize) {
-    std::string path = createTestImage(30, 20, {});
-    reader.setFileName(path);
-    reader.setBlurSize(1);
-    reader.setPixelThreshold(50);
-
-    // getImage reads the file. readImageFromFile sets the full image size.
-    reader.getImage();
-
-    Eigen::Vector2i size = reader.getFullImageSize(0);
-    EXPECT_EQ(30, size[0]);
-    EXPECT_EQ(20, size[1]);
-}
-
-// ============================================================================
 // CHECK FOR NEW IMAGE
 // ============================================================================
 
 TEST_F(ImageReaderFromFileTest, CheckForNewImageAlwaysReturnsOne) {
-    EXPECT_EQ(1, reader.getCurrentImageTimeTag(0, 0));
-    EXPECT_EQ(1, reader.getCurrentImageTimeTag(0, 999));
-    EXPECT_EQ(1, reader.getCurrentImageTimeTag(42, 12345));
+    EXPECT_EQ(1, reader.getCurrentImageTimeTag(0));
+    EXPECT_EQ(1, reader.getCurrentImageTimeTag(999));
+    EXPECT_EQ(1, reader.getCurrentImageTimeTag(12345));
 }
 
 // ============================================================================
