@@ -34,7 +34,7 @@ class CenterOfBrightness : public SysModel {
    private:
     std::shared_ptr<ImageReaderInterface> imageReader;  //!< shared ownership with Python/SWIG
     std::unique_ptr<CenterOfBrightnessAlgorithm> algorithm = nullptr;
-    int64_t previousImageTimeTag{};
+    int64_t previousImageTimeTag{};  //!< [ns] time tag of the most recently processed image
 };
 
 #endif  // F32XMERA_CENTER_OF_BRIGHTNESS_H

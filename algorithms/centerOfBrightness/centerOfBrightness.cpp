@@ -1,8 +1,6 @@
 #include "centerOfBrightness.h"
 #include "utilities/xmera/xmeraLifecycleException.h"
 
-inline constexpr double kNanoToSec = 1.0e-9;
-
 /*! Module constructor */
 CenterOfBrightness::CenterOfBrightness(std::shared_ptr<ImageReaderInterface> imageReaderInstance)
     : imageReader(std::move(imageReaderInstance)) {}
@@ -39,8 +37,7 @@ void CenterOfBrightness::updateState(const uint64_t currentSimNanos) {
     OpNavCOBMsgF32Payload cobBuffer{};
     CenterOfBrightnessResult result{};
 
-    const int64_t imageTimeTag =
-        this->imageReader->getCurrentImageTimeTag(static_cast<int64_t>(currentSimNanos * kNanoToSec));
+    const int64_t imageTimeTag = this->imageReader->getCurrentImageTimeTag(this->previousImageTimeTag);
     if (imageTimeTag > this->previousImageTimeTag) {
         this->previousImageTimeTag = imageTimeTag;
 
