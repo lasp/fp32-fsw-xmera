@@ -33,6 +33,8 @@ algorithms/centerOfBrightness/_imageReader/imageReaderFromFile.h
 algorithms/centerOfBrightness/_imageReader/imageReaderFromFile.cpp
 algorithms/centerOfBrightness/_imageReader/imageReaderFromMessage.h
 algorithms/centerOfBrightness/_imageReader/imageReaderFromMessage.cpp
+algorithms/centerOfBrightness/centerOfBrightnessAlgorithm_c.h
+algorithms/centerOfBrightness/centerOfBrightnessAlgorithm_c.cpp
 algorithms/cssComm/cssComm.h
 algorithms/cssComm/cssComm.cpp
 algorithms/cssComm/cssCommAlgorithm_c.h
