@@ -14,7 +14,7 @@ class ImageReaderInterface {
 
     /*! Get the time tag of the current image if it is newer than previousImageTimeTag.
      @return time tag of the new image, or a value <= previousImageTimeTag if no new image is present
-     @param previousImageTimeTag Time tag of the most recently processed image
+     @param previousImageTimeTag [ns] Time tag of the most recently processed image
      */
     virtual int64_t getCurrentImageTimeTag(int64_t previousImageTimeTag) = 0;
 
