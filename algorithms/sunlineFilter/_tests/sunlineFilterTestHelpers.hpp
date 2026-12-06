@@ -456,6 +456,51 @@ struct StepRecord {
     bool biasReset;  //!< the bias and its variance are exactly back to their initial values
 };
 
+// A filter for a scenario: eight-CSS geometry, the given alpha and tuning, started at the scenario's initial estimate.
+inline SunlineFilterAlgorithm makeScenarioFilter(float alpha, NoiseTuning const& tuning, Scenario const& scenario) {
+    return SunlineFilterAlgorithm(
+        SunlineFilterConfig::create(alpha,
+                                    kBeta,
+                                    tuning.processNoise.asDiagonal(),
+                                    makeState(scenario.sunInitial, scenario.omegaInitial, scenario.biasInitial),
+                                    tuning.initialVariance.asDiagonal(),
+                                    kBiasLowerBound,
+                                    kBiasUpperBound,
+                                    eightCssNHat(),
+                                    Eigen::Vector<float, MaxCss>::Ones(),
+                                    0.0F,
+                                    tuning.cssStd,
+                                    tuning.gyroStd));
+}
+
+// Noisy CSS cos-values for a truth heading, eight-CSS geometry.
+inline Eigen::Vector<float, MaxCss> noisyCosValues(Eigen::Vector3f const& sunTrue, float noiseStd, Gaussian& gaussian) {
+    Eigen::Matrix<float, MaxCss, 3> const nHat = eightCssNHat();
+    Eigen::Vector<float, MaxCss> cosValues = Eigen::Vector<float, MaxCss>::Zero();
+    for (int i = 0; i < 8; ++i) {
+        cosValues(i) = nHat.row(i).dot(sunTrue) + noiseStd * static_cast<float>(gaussian());
+    }
+    return cosValues;
+}
+
+// Noisy gyro rate for a truth body rate.
+inline Eigen::Vector3f noisyRate(Eigen::Vector3f const& omegaTrue, float noiseStd, Gaussian& gaussian) {
+    Eigen::Vector3f rate;
+    for (int i = 0; i < 3; ++i) {
+        rate(i) = omegaTrue(i) + noiseStd * static_cast<float>(gaussian());
+    }
+    return rate;
+}
+
+// The truth heading at time t: ds/dt = s x omega = -omega x s turns it by -|omega| t about the rate axis.
+inline Eigen::Vector3f truthHeading(Scenario const& scenario, double t) {
+    float const rateNorm = scenario.omegaTrue.stableNorm();
+    if (!(rateNorm > 0.0F)) {
+        return scenario.sunTrue0;
+    }
+    return Eigen::AngleAxisf(-rateNorm * static_cast<float>(t), scenario.omegaTrue / rateNorm) * scenario.sunTrue0;
+}
+
 // Run a scenario with the given filter alpha and tuning; the measurement noise injected is noiseMultiple times
 // the noise the filter is told (0 for noise-free readings).
 inline std::vector<StepRecord> runScenario(float alpha,
@@ -463,43 +508,19 @@ inline std::vector<StepRecord> runScenario(float alpha,
                                            Scenario const& scenario,
                                            float noiseMultiple,
                                            unsigned seed) {
-    Eigen::Matrix<float, MaxCss, 3> const nHat = eightCssNHat();
     Matrix7 const initialCovariance = tuning.initialVariance.asDiagonal();
-    SunlineFilterAlgorithm algo(
-        SunlineFilterConfig::create(alpha,
-                                    kBeta,
-                                    tuning.processNoise.asDiagonal(),
-                                    makeState(scenario.sunInitial, scenario.omegaInitial, scenario.biasInitial),
-                                    initialCovariance,
-                                    kBiasLowerBound,
-                                    kBiasUpperBound,
-                                    nHat,
-                                    Eigen::Vector<float, MaxCss>::Ones(),
-                                    0.0F,
-                                    tuning.cssStd,
-                                    tuning.gyroStd));
+    SunlineFilterAlgorithm algo = makeScenarioFilter(alpha, tuning, scenario);
     Gaussian gaussian(seed);
     algo.update(0.0, CssData{}, RateData{});  // synchronize the filter time at t = 0
 
     std::vector<StepRecord> records;
     records.reserve(scenario.steps);
-    Eigen::Vector3f const axis = scenario.omegaTrue.stableNormalized();
     for (int k = 1; k <= scenario.steps; ++k) {
         double const t = k;
-        // ds/dt = s x omega = -omega x s: the truth heading turns by -|omega| t about the rate axis.
-        Eigen::Vector3f const sunTrue =
-            Eigen::AngleAxisf(-scenario.omegaTrue.stableNorm() * static_cast<float>(t), axis) * scenario.sunTrue0;
-        CssData css;
-        css.timeTag = t;
-        for (int i = 0; i < 8; ++i) {
-            css.cosValues(i) =
-                nHat.row(i).dot(sunTrue) + noiseMultiple * tuning.cssStd * static_cast<float>(gaussian());
-        }
-        RateData rate;
-        rate.timeTag = t;
-        for (int i = 0; i < 3; ++i) {
-            rate.rate(i) = scenario.omegaTrue(i) + noiseMultiple * tuning.gyroStd * static_cast<float>(gaussian());
-        }
+        Eigen::Vector3f const sunTrue = truthHeading(scenario, t);
+        CssData const css{.timeTag = t, .cosValues = noisyCosValues(sunTrue, noiseMultiple * tuning.cssStd, gaussian)};
+        RateData const rate{.timeTag = t,
+                            .rate = noisyRate(scenario.omegaTrue, noiseMultiple * tuning.gyroStd, gaussian)};
         algo.update(t, css, rate);
 
         TestState const state = algo.getState();
