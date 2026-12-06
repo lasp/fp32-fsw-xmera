@@ -461,12 +461,14 @@ TEST(SunlineFilterAlgorithmUpdate, WithoutMeasurementsGrowsCovarianceMonotonical
 // over the gap from 0, and later calls give the same estimate as a filter synchronized at 0 and shifted by 1000 s.
 TEST(SunlineFilterAlgorithmSynchronization, FirstCallFarAheadOfZeroSetsTheFilterTime) {
     Matrix7 const P0 = diagCovariance(1E-2, 1E-3, 1E-2);
-    auto const config = rateOnlyConfigWithProcessNoise(
-        makeState(Eigen::Vector3f(0, 0, 1), Eigen::Vector3f(0.01, 0, 0), 1.0), P0, Matrix7::Identity() * 1E-3);
+    State const initial = makeState(Eigen::Vector3f(0, 0, 1), Eigen::Vector3f(0.01, 0, 0), 1.0);
+    auto const config = rateOnlyConfigWithProcessNoise(initial, P0, Matrix7::Identity() * 1E-3);
 
     SunlineFilterAlgorithm late(config);
     late.update(1000.0, CssData{}, RateData{});
-    EXPECT_TRUE(late.getCovariance().isApprox(P0)) << "no propagation over the 1000 s before the first call";
+    // Every update() renormalizes the heading, which moves P0's radial heading variance into the bias.
+    EXPECT_TRUE(late.getCovariance().isApprox(SunlineFilterTestAccess::normalizeHeading(initial, P0).covariance))
+        << "no propagation over the 1000 s before the first call";
 
     SunlineFilterAlgorithm early(config);
     early.update(0.0, CssData{}, RateData{});
@@ -489,12 +491,10 @@ TEST(SunlineFilterAlgorithmSynchronization, FirstCallFarAheadOfZeroSetsTheFilter
 }
 
 TEST(SunlineFilterAlgorithmReInit, ReInitializeExceptPersistentStatesPreservesEstimateReInitializeResetsIt) {
-    SunlineFilterAlgorithm algo(threeCssConfig(
-        makeState(Eigen::Vector3f(0, 0, 1), Eigen::Vector3f(0.01, 0, 0), 1.0), diagCovariance(1E-2, 1E-2, 1E-1), 0.0));
+    State const initialState = makeState(Eigen::Vector3f(0, 0, 1), Eigen::Vector3f(0.01, 0, 0), 1.0);
+    Matrix7 const initialCovariance = diagCovariance(1E-2, 1E-2, 1E-1);
+    SunlineFilterAlgorithm algo(threeCssConfig(initialState, initialCovariance, 0.0));
     algo.update(0.0, CssData{}, RateData{});  // synchronize the filter time at t = 0
-
-    State const initialState = algo.getState();
-    Matrix7 const initialCovariance = algo.getCovariance();
 
     CssData css;
     css.timeTag = 1.0;
@@ -620,6 +620,289 @@ TEST(SunlineFilterAlgorithmEdgeCases, BiasOutsideBoundsIsResetToItsInitialValueA
         algo.update(2.0, css, noRate);
         ASSERT_TRUE(algo.getLastCssResiduals().valid) << "intensity " << intensity;
         EXPECT_LT(algo.getLastCssResiduals().preFit.head<3>().norm(), 1E-3) << "intensity " << intensity;
+    }
+}
+
+// ============================================================================
+// Heading renormalization. The CSS model b * H * s and the dynamics ds/dt = s x omega are linear in s, so
+// (s, b) -> (s / lambda, lambda * b) changes no prediction: the sensors see only b * s. Renormalizing the heading
+// must therefore fold its length into the bias, and map the covariance through the same transform, or the next
+// update sees a false innovation on every lit sensor and the bias runs away (sunline bias-instability report).
+// ============================================================================
+
+namespace {
+
+// Random symmetric positive-definite 7x7 covariance with entries of order 1e-3.
+Matrix7 randomCovariance(unsigned seed) {
+    std::mt19937 engine(seed);
+    std::uniform_real_distribution<float> uniform(-1.0F, 1.0F);
+    Matrix7 A;
+    for (int i = 0; i < 7; ++i) {
+        for (int j = 0; j < 7; ++j) {
+            A(i, j) = uniform(engine);
+        }
+    }
+    return 1E-3F * (A * A.transpose()) + 1E-4F * Matrix7::Identity();
+}
+
+// The renormalization map f(s, omega, b) = (s / |s|, omega, b |s|) in double, for finite-difference Jacobians.
+Eigen::Matrix<double, 7, 1> renormalizationMap(Eigen::Matrix<double, 7, 1> const& x) {
+    Eigen::Matrix<double, 7, 1> y = x;
+    double const length = x.head<3>().norm();
+    y.head<3>() = x.head<3>() / length;
+    y(6) = x(6) * length;
+    return y;
+}
+
+// The scaling direction the sensors cannot resolve: lengthening s while shortening b keeps b * s fixed.
+Vector7 unobservableScaling(TestState const& state) {
+    Vector7 v = Vector7::Zero();
+    v.head<3>() = state.get<filtering::Position<3>>();
+    v(6) = -state.get<filtering::Bias<1>>()(0);
+    return v;
+}
+
+float radialHeadingVariance(TestState const& state, Matrix7 const& P) {
+    Eigen::Vector3f const sHat = state.get<filtering::Position<3>>().stableNormalized();
+    return sHat.dot(P.topLeftCorner<3, 3>() * sHat);
+}
+
+}  // namespace
+
+TEST(SunlineFilterHeadingRenormalization, KeepsThePredictedReadingsAndGivesAUnitHeading) {
+    Eigen::Vector3f const direction = Eigen::Vector3f(0.3F, -0.4F, 0.86F).stableNormalized();
+    Eigen::Vector3f const omega(0.01F, -0.02F, 0.03F);
+    Eigen::Matrix<float, MaxCss, 3> const H = eightCssNHat();
+    for (float const length : {0.9F, 1.0F, 1.1F}) {
+        for (float const bias : {0.7F, 1.3F}) {
+            TestState const state = makeState(length * direction, omega, bias);
+            SunlineFilterTestAccess::StateAndCovariance const out =
+                SunlineFilterTestAccess::normalizeHeading(state, randomCovariance(1));
+
+            Eigen::Vector3f const s = out.state.get<filtering::Position<3>>();
+            float const b = out.state.get<filtering::Bias<1>>()(0);
+            EXPECT_NEAR(s.norm(), 1.0F, kRoundoffTol) << "length " << length << " bias " << bias;
+            EXPECT_TRUE(((b * s) - (bias * length * direction)).isZero(bias * kRoundoffTol))
+                << "the product b * s the sensors see changed; length " << length << " bias " << bias;
+            EXPECT_TRUE(((b * (H * s)) - (bias * (H * state.get<filtering::Position<3>>()))).isZero(kRoundoffTol))
+                << "the predicted CSS readings changed; length " << length << " bias " << bias;
+            EXPECT_EQ(out.state.get<filtering::Velocity<3>>(), omega);
+        }
+    }
+}
+
+TEST(SunlineFilterHeadingRenormalization, MapsTheCovarianceThroughTheJacobian) {
+    Eigen::Vector3f const direction = Eigen::Vector3f(0.3F, -0.4F, 0.86F).stableNormalized();
+    for (float const length : {0.9F, 1.0F, 1.1F}) {
+        TestState const state = makeState(length * direction, Eigen::Vector3f(0.01F, -0.02F, 0.03F), 1.2F);
+        Matrix7 const P = randomCovariance(2);
+        Matrix7 const mapped = SunlineFilterTestAccess::normalizeHeading(state, P).covariance;
+
+        // Central-difference Jacobian of the renormalization map, in double.
+        Eigen::Matrix<double, 7, 1> const x = state.raw().cast<double>();
+        Eigen::Matrix<double, 7, 7> T;
+        double const h = 1E-6;
+        for (int j = 0; j < 7; ++j) {
+            Eigen::Matrix<double, 7, 1> dx = Eigen::Matrix<double, 7, 1>::Zero();
+            dx(j) = h;
+            T.col(j) = (renormalizationMap(x + dx) - renormalizationMap(x - dx)) / (2.0 * h);
+        }
+        Eigen::Matrix<double, 7, 7> const expected = T * P.cast<double>() * T.transpose();
+
+        EXPECT_LE((mapped.cast<double>() - expected).cwiseAbs().maxCoeff(), 1E-5 * expected.cwiseAbs().maxCoeff())
+            << "length " << length;
+        EXPECT_TRUE(isValidCovariance<7>(mapped)) << "length " << length;
+    }
+}
+
+TEST(SunlineFilterHeadingRenormalization, RemovesTheUnobservableScalingFromTheCovariance) {
+    Eigen::Vector3f const direction = Eigen::Vector3f(0.3F, -0.4F, 0.86F).stableNormalized();
+    for (float const length : {0.9F, 1.0F, 1.1F}) {
+        TestState const state = makeState(length * direction, Eigen::Vector3f(0.01F, -0.02F, 0.03F), 1.2F);
+        Matrix7 const P = randomCovariance(3);
+        Vector7 const v = unobservableScaling(state);
+        Matrix7 const mapped = SunlineFilterTestAccess::normalizeHeading(state, P).covariance;
+        Matrix7 const mappedWithScaling =
+            SunlineFilterTestAccess::normalizeHeading(state, P + 1E-2F * (v * v.transpose())).covariance;
+
+        EXPECT_LE((mappedWithScaling - mapped).cwiseAbs().maxCoeff(), 1E-5F * mapped.cwiseAbs().maxCoeff())
+            << "uncertainty along the unobservable scaling survived the renormalization; length " << length;
+        float const radial = radialHeadingVariance(SunlineFilterTestAccess::normalizeHeading(state, P).state, mapped);
+        float const headingTrace = mapped.topLeftCorner<3, 3>().trace();
+        EXPECT_LE(radial, 1E-5F * headingTrace) << "the unit heading kept a radial variance; length " << length;
+    }
+}
+
+// Both the working covariance and the last-measurement anchor (which the next propagation starts from) are
+// renormalized: after update(), neither carries a radial heading variance.
+TEST(SunlineFilterHeadingRenormalization, AppliesToTheWorkingEstimateAndTheAnchor) {
+    NoiseTuning const tuning = referenceTuning();
+    Scenario scenario = steadyScenario();
+    scenario.steps = 5;
+    std::vector<StepRecord> const records = runScenario(kAlpha, tuning, scenario, 1.0F, 1);
+    StepRecord const& last = records.back();
+    float const workingRadial = radialHeadingVariance(last.state, last.covariance);
+    float const workingTrace = last.covariance.topLeftCorner<3, 3>().trace();
+    EXPECT_LE(workingRadial, 1E-5F * workingTrace) << "working covariance";
+
+    // Rebuild the same filter and collapse onto its anchor with a zero-dt time update.
+    Eigen::Matrix<float, MaxCss, 3> const nHat = eightCssNHat();
+    SunlineFilterAlgorithm algo(
+        SunlineFilterConfig::create(kAlpha,
+                                    kBeta,
+                                    tuning.processNoise.asDiagonal(),
+                                    makeState(scenario.sunInitial, scenario.omegaInitial, scenario.biasInitial),
+                                    tuning.initialVariance.asDiagonal(),
+                                    kBiasLowerBound,
+                                    kBiasUpperBound,
+                                    nHat,
+                                    Eigen::Vector<float, MaxCss>::Ones(),
+                                    0.0F,
+                                    tuning.cssStd,
+                                    tuning.gyroStd));
+    algo.update(0.0, CssData{}, RateData{});
+    CssData css;
+    css.timeTag = 1.0;
+    for (int i = 0; i < 8; ++i) {
+        css.cosValues(i) = 1.0003F * nHat.row(i).dot(scenario.sunTrue0);  // slightly bright: the update changes |s|
+    }
+    algo.update(1.0, css, RateData{});
+    ASSERT_TRUE(algo.timeUpdate(0.0));
+    Matrix7 const anchorCovariance = algo.getCovariance();
+    float const anchorRadial = radialHeadingVariance(algo.getState(), anchorCovariance);
+    float const anchorTrace = anchorCovariance.topLeftCorner<3, 3>().trace();
+    EXPECT_LE(anchorRadial, 1E-5F * anchorTrace) << "anchor covariance";
+}
+
+// With readings exactly consistent with the truth, the bias must stay at its truth from start to end.
+TEST(SunlineFilterBiasStability, NoiseFreeReadingsKeepTheBiasAtItsTruth) {
+    std::vector<StepRecord> const records = runScenario(kAlpha, referenceTuning(), steadyScenario(), 0.0F, 1);
+    for (std::size_t k = 0; k < records.size(); ++k) {
+        ASSERT_FALSE(records[k].biasReset) << "bias reset at step " << k + 1;
+        ASSERT_NEAR(records[k].state.get<filtering::Bias<1>>()(0), 1.0F, 1E-3F) << "step " << k + 1;
+    }
+}
+
+namespace {
+
+struct NoiseCase {
+    char const* name;
+    NoiseTuning tuning;
+};
+
+struct ScenarioCase {
+    char const* name;
+    Scenario scenario;
+    unsigned seeds;
+};
+
+std::vector<ScenarioCase> startedOnTruthScenarios() {
+    return {{"steady", steadyScenario(), 20}, {"tumble", tumbleScenario(), 10}};
+}
+
+std::vector<float> const kAlphas = {0.02F, 0.1F, 0.2F, 0.5F, 1.0F};
+
+// No bias reset and no heading pointing away from the sun, at any step of any run.
+void expectNoResetAndNeverPointingAway(NoiseTuning const& tuning) {
+    for (ScenarioCase const& sc : startedOnTruthScenarios()) {
+        for (float const alpha : kAlphas) {
+            int runsWithReset = 0;
+            int runsPointingAway = 0;
+            for (unsigned seed = 1; seed <= sc.seeds; ++seed) {
+                std::vector<StepRecord> const records = runScenario(alpha, tuning, sc.scenario, 1.0F, seed);
+                runsWithReset +=
+                    std::any_of(records.begin(), records.end(), [](StepRecord const& r) { return r.biasReset; });
+                runsPointingAway += std::any_of(records.begin(), records.end(), [](StepRecord const& r) {
+                    return r.state.get<filtering::Position<3>>().dot(r.sunTrue) < 0.0F;
+                });
+            }
+            EXPECT_EQ(runsWithReset, 0) << sc.name << " alpha " << alpha << ": runs with a bias reset, of " << sc.seeds;
+            EXPECT_EQ(runsPointingAway, 0) << sc.name << " alpha " << alpha << ": runs pointing away, of " << sc.seeds;
+        }
+    }
+}
+
+// The real error over the second half of each run matches the reported covariance, block by block: the averaged
+// normalized error squared is within a factor of 3 of each block's dimension.
+void expectConsistentEstimate(NoiseTuning const& tuning) {
+    for (ScenarioCase const& sc : startedOnTruthScenarios()) {
+        for (float const alpha : kAlphas) {
+            BlockNees nees;
+            for (unsigned seed = 1; seed <= sc.seeds; ++seed) {
+                std::vector<StepRecord> const records = runScenario(alpha, tuning, sc.scenario, 1.0F, seed);
+                for (std::size_t k = records.size() / 2; k < records.size(); ++k) {
+                    accumulateNees(nees, records[k], sc.scenario.omegaTrue);
+                }
+            }
+            double const heading = nees.heading / nees.samples;
+            double const rate = nees.rate / nees.samples;
+            double const bias = nees.bias / nees.samples;
+            EXPECT_TRUE(heading > 2.0 / 3.0 && heading < 2.0 * 3.0)
+                << sc.name << " alpha " << alpha << ": heading NEES " << heading << " (dof 2)";
+            EXPECT_TRUE(rate > 3.0 / 3.0 && rate < 3.0 * 3.0)
+                << sc.name << " alpha " << alpha << ": rate NEES " << rate << " (dof 3)";
+            EXPECT_TRUE(bias > 1.0 / 3.0 && bias < 1.0 * 3.0)
+                << sc.name << " alpha " << alpha << ": bias NEES " << bias << " (dof 1)";
+        }
+    }
+}
+
+}  // namespace
+
+TEST(SunlineFilterBiasStability, ConfiguredNoiseNeverResetsTheBias) {
+    for (NoiseCase const& nc : {NoiseCase{"reference", referenceTuning()}, NoiseCase{"doc", documentationTuning()}}) {
+        SCOPED_TRACE(nc.name);
+        expectNoResetAndNeverPointingAway(nc.tuning);
+    }
+}
+
+TEST(SunlineFilterBiasStability, ConfiguredNoiseEstimateMatchesItsCovariance) {
+    for (NoiseCase const& nc : {NoiseCase{"reference", referenceTuning()}, NoiseCase{"doc", documentationTuning()}}) {
+        SCOPED_TRACE(nc.name);
+        expectConsistentEstimate(nc.tuning);
+    }
+}
+
+// Ten times the reference noise, with the filter tuned for it.
+TEST(SunlineFilterBiasStability, HigherNoiseWithAMatchedTuning) {
+    NoiseTuning const reference = referenceTuning();
+    NoiseTuning const tuning = tunedForNoise(10.0F * reference.cssStd,
+                                             10.0F * reference.gyroStd,
+                                             reference.initialVariance(0),
+                                             reference.initialVariance(3));
+    expectNoResetAndNeverPointingAway(tuning);
+    expectConsistentEstimate(tuning);
+}
+
+// Started 90 degrees off with a wrong rate and a bias of 0.6, far outside the initial uncertainty. The first update
+// can drive the bias out of its bounds, and a reset during that transient is expected. After it the filter must
+// converge gradually and, over the second half of the run, its error must match its reported covariance.
+TEST(SunlineFilterBiasStability, WrongStartConvergesAndThenMatchesItsCovariance) {
+    constexpr int kTransientSteps = 10;
+    Scenario const scenario = wrongStartScenario();
+    for (NoiseCase const& nc : {NoiseCase{"reference", referenceTuning()}, NoiseCase{"doc", documentationTuning()}}) {
+        for (float const alpha : kAlphas) {
+            BlockNees nees;
+            for (unsigned seed = 1; seed <= 20; ++seed) {
+                std::vector<StepRecord> const records = runScenario(alpha, nc.tuning, scenario, 1.0F, seed);
+                for (std::size_t k = kTransientSteps; k < records.size(); ++k) {
+                    ASSERT_FALSE(records[k].biasReset) << nc.name << " alpha " << alpha << " seed " << seed
+                                                       << ": bias reset after the transient, step " << k + 1;
+                }
+                for (std::size_t k = records.size() / 2; k < records.size(); ++k) {
+                    accumulateNees(nees, records[k], scenario.omegaTrue);
+                }
+            }
+            double const heading = nees.heading / nees.samples;
+            double const rate = nees.rate / nees.samples;
+            double const bias = nees.bias / nees.samples;
+            EXPECT_TRUE(heading > 2.0 / 3.0 && heading < 2.0 * 3.0)
+                << nc.name << " alpha " << alpha << ": heading NEES " << heading << " (dof 2)";
+            EXPECT_TRUE(rate > 3.0 / 3.0 && rate < 3.0 * 3.0)
+                << nc.name << " alpha " << alpha << ": rate NEES " << rate << " (dof 3)";
+            EXPECT_TRUE(bias > 1.0 / 3.0 && bias < 1.0 * 3.0)
+                << nc.name << " alpha " << alpha << ": bias NEES " << bias << " (dof 1)";
+        }
     }
 }
 

@@ -64,6 +64,41 @@ static_assert(filtering::Measurement<RateMeasurementModel, State>);
 
 }  // namespace
 
+/*! Renormalize the heading s to unit length and fold its length into the bias b. The CSS model b H s and the
+ *  dynamics ds/dt = s x omega are linear in s, so (s, b) -> (s / |s|, b |s|) changes no prediction. The
+ *  covariance goes through the same map's Jacobian T: P -> T P T^T, with, for s_hat = s / |s|,
+ *    ds_hat/ds = (I - s_hat s_hat^T) / |s|,   d(b |s|)/ds = b s_hat^T,   d(b |s|)/db = |s|,
+ *  and the rate untouched. T annihilates the scaling (s, 0, -b) that the sensors cannot resolve, so the mapped
+ *  covariance carries no radial heading variance and keeps only the uncertainty of b s. The result is symmetrized
+ *  against rounding. A zero heading has no direction and is returned unchanged.
+ *  @return the renormalized state and its covariance
+ *  @param state      [-] state to renormalize
+ *  @param covariance [-] its covariance */
+SunlineFilterAlgorithm::StateAndCovariance SunlineFilterAlgorithm::normalizeHeading(State const& state,
+                                                                                    StateMatrix const& covariance) {
+    Eigen::Vector3f const heading = state.get<filtering::Position<3>>();
+    float const length = heading.stableNorm();
+    if (!(length > 0.0F)) {
+        return {.state = state, .covariance = covariance};
+    }
+    Eigen::Vector3f const headingHat = heading / length;
+    float const bias = state.get<filtering::Bias<1>>()(0);
+
+    constexpr int headingOffset = State::offsetOf<filtering::Position<3>>();
+    constexpr int biasOffset = State::offsetOf<filtering::Bias<1>>();
+    StateMatrix T = StateMatrix::Identity();
+    T.block<3, 3>(headingOffset, headingOffset) =
+        (Eigen::Matrix3f::Identity() - headingHat * headingHat.transpose()) / length;
+    T.block<1, 3>(biasOffset, headingOffset) = bias * headingHat.transpose();
+    T(biasOffset, biasOffset) = length;
+    StateMatrix const mapped = T * covariance * T.transpose();
+
+    StateAndCovariance normalized{.state = state, .covariance = 0.5F * (mapped + mapped.transpose())};
+    normalized.state.set<filtering::Position<3>>(headingHat);
+    normalized.state.set<filtering::Bias<1>>(Eigen::Vector<float, 1>(length * bias));
+    return normalized;
+}
+
 /*! Construct from a validated configuration and seed the filter runtime state.
  *  @param config [-] validated SunlineFilterConfig */
 SunlineFilterAlgorithm::SunlineFilterAlgorithm(const SunlineFilterConfig& config) : cfg(config) {
@@ -121,8 +156,7 @@ SunlineFilterOutput SunlineFilterAlgorithm::update(double currentSeconds,
         this->measurements.enqueue(rateData.timeTag, this->packRateMeasurement(rateData));
     }
     applySequentialRobust(this->measurements, *this, currentSeconds);
-    this->srukf.setState(regularize(this->srukf.getState()));
-    this->srukf.setStateLastMeasurement(regularize(this->srukf.getStateAtLastMeasurement()));
+    this->regularize();
     this->resetBiasOutsideBounds();
 
     return SunlineFilterOutput{
@@ -224,13 +258,16 @@ RateMeasurement SunlineFilterAlgorithm::packRateMeasurement(RateData const& rate
     return packed;
 }
 
-/*! Renormalize the heading.
- *  @return sanitized copy of State
- *  @param state [-] state to regularize */
-SunlineFilterAlgorithm::State SunlineFilterAlgorithm::regularize(State const& state) {
-    State outputState = state;
-    outputState.set<filtering::Position<3>>(outputState.get<filtering::Position<3>>().stableNormalized());
-    return outputState;
+/*! Renormalize the heading (normalizeHeading) in the working state and in the last-measurement anchor
+ *  (which the next propagation starts from), each with its covariance, so that neither changes a prediction. */
+void SunlineFilterAlgorithm::regularize() {
+    StateAndCovariance const working = normalizeHeading(this->srukf.getState(), this->srukf.getCovariance());
+    this->srukf.setState(working.state);
+    this->srukf.setCovariance(working.covariance);
+    StateAndCovariance const anchor =
+        normalizeHeading(this->srukf.getStateAtLastMeasurement(), this->srukf.getCovarianceAtLastMeasurement());
+    this->srukf.setStateLastMeasurement(anchor.state);
+    this->srukf.setCovarianceLastMeasurement(anchor.covariance);
 }
 
 /*! Re-seed the bias from the initial conditions when it left [biasLowerBound, biasUpperBound] in the working

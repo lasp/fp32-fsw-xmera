@@ -59,7 +59,25 @@ inline void fuzzRateMeasurementDoesNotIncreaseCovariance(Eigen::Vector3f rawRHat
         rawRHat_SB_B, omega, bias, covDiag, rate);
 }
 
+inline void fuzzNormalizeHeadingKeepsPredictionAndCovarianceValid(Eigen::Vector3f rawDirection,
+                                                                  float length,
+                                                                  float bias,
+                                                                  Vector7 covDiag,
+                                                                  Vector7 correlation) {
+    filtering::sunlineFilter::propertyNormalizeHeadingKeepsPredictionAndCovarianceValid(
+        rawDirection, length, bias, covDiag, correlation);
+}
+
 }  // namespace
+
+// The heading renormalization preserves b * s, returns a unit heading and a valid covariance with no radial heading
+// variance, for heading lengths and biases well beyond what one update produces.
+FUZZ_TEST(SunlineFilterPropertyFuzz, fuzzNormalizeHeadingKeepsPredictionAndCovarianceValid)
+    .WithDomains(xmera::fuzz::Vector3fInRange(-1.0F, 1.0F),
+                 fuzztest::InRange(0.5F, 1.5F),
+                 fuzztest::InRange(-1.5F, 1.5F),
+                 xmera::fuzz::EigenVectorOf<float, 7>(fuzztest::InRange(-1.0F, 1.0F)),
+                 xmera::fuzz::EigenVectorOf<float, 7>(fuzztest::InRange(-1.0F, 1.0F)));
 
 // Heading direction, body rate, bias, initial-covariance diagonal, CSS cos-values, gyro rate, and
 // the propagation time are all finite and bounded. The helper builds a valid config and checks the
