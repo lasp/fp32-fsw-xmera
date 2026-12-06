@@ -29,8 +29,11 @@ static constexpr int32_t DEFAULT_CENTRAL_POINT_X = static_cast<int32_t>(MAX_IMAG
 //!< [px] Default reference row (image center).
 static constexpr int32_t DEFAULT_CENTRAL_POINT_Y = static_cast<int32_t>(MAX_IMAGE_ROWS / 2U);
 
-//!< alphaAreaPruneScaling: any value below 0 bypasses the cost function (rank by distance only); a value in [0, 2]
-//!< uses the area exponent (alpha - 1) in the cost, which lies in [-1, 1]. Values above 2 and NaN are rejected.
+//!< alphaAreaPruneScaling: exactly ALPHA_BYPASS_COST_FUNCTION (-1) bypasses the cost function (rank by distance
+//!< only); a value in [0, 2] uses the area exponent (alpha - 1) in the cost, which lies in [-1, 1]. Any other
+//!< value, NaN included, is rejected.
+static constexpr float ALPHA_BYPASS_COST_FUNCTION = -1.0F;       //!< [-] The one value that bypasses the cost
+static constexpr float MIN_ALPHA_AREA_PRUNE_SCALING = 0.0F;      //!< [-] Lowest cost value (exponent -1)
 static constexpr float MAX_ALPHA_AREA_PRUNE_SCALING = 2.0F;      //!< [-] Highest accepted value (exponent +1)
 static constexpr float DEFAULT_ALPHA_AREA_PRUNE_SCALING = 1.0F;  //!< [-] Default: exponent 0, area ignored
 
@@ -73,7 +76,7 @@ struct RoiBinGrid {
  *
  *  Used through the whole pipeline (built, tile-filtered, costed, ranked in place, then cut).
  *  update() returns at most ROI_CANDIDATES_OUT_MAX, with the cut slots zeroed, sorted by cost (scaledIntensity)
- *  descending, ties broken by distance to the reference point ascending (in bypass, alpha < 0: by distance
+ *  descending, ties broken by distance to the reference point ascending (in bypass, alpha = -1: by distance
  *  ascending, ties keeping the order the boxes were formed in).
  */
 struct RoiCandidates {
@@ -89,8 +92,9 @@ struct RoiCandidates {
  *  (DEFAULT_CENTRAL_POINT_X, DEFAULT_CENTRAL_POINT_Y).
  *
  *  alphaAreaPruneScaling selects how boxes are ranked:
- *    - below 0: the cost function is bypassed. Boxes are ranked by distance alone, equally close boxes keep
- *      the order they were formed in (closer row span first, then closer col span), and scaledIntensity is 0.
+ *    - ALPHA_BYPASS_COST_FUNCTION (-1): the cost function is bypassed. Boxes are ranked by distance alone,
+ *      equally close boxes keep the order they were formed in (closer row span first, then closer col span),
+ *      and scaledIntensity is 0.
  *    - in [0, 2]: boxes are ranked by the cost
  *          scaledIntensity = intensity / (area^(alpha - 1) * M * (1 + d / distanceScale)^distanceExponent),
  *      the exponent alpha - 1 lying in [-1, 1]; equal costs are ordered by distance. alpha 1 ignores the area, 2
@@ -99,10 +103,11 @@ struct RoiCandidates {
  *  distanceScale and distanceExponent are not used in bypass.
  *
  *  An instance can only exist if centralPoint.x() is in [0, MAX_IMAGE_COLS], centralPoint.y() is in
- *  [0, MAX_IMAGE_ROWS], alphaAreaPruneScaling is at most MAX_ALPHA_AREA_PRUNE_SCALING and not NaN (any negative
- *  value is accepted), distanceScale is above 0 and finite, and distanceExponent is in [0, MAX_DISTANCE_EXPONENT].
- *  Construct via RegionsOfInterestPruneConfig::create(...); distanceScale and distanceExponent default to
- *  DEFAULT_DISTANCE_SCALE and DEFAULT_DISTANCE_EXPONENT (distance term off).
+ *  [0, MAX_IMAGE_ROWS], alphaAreaPruneScaling is ALPHA_BYPASS_COST_FUNCTION or in
+ *  [MIN_ALPHA_AREA_PRUNE_SCALING, MAX_ALPHA_AREA_PRUNE_SCALING], distanceScale is above 0 and finite, and
+ *  distanceExponent is in [0, MAX_DISTANCE_EXPONENT]. Construct via RegionsOfInterestPruneConfig::create(...);
+ *  distanceScale and distanceExponent default to DEFAULT_DISTANCE_SCALE and DEFAULT_DISTANCE_EXPONENT (distance
+ *  term off).
  */
 class RegionsOfInterestPruneConfig final {
    public:
@@ -118,7 +123,7 @@ class RegionsOfInterestPruneConfig final {
         }
         if (!isValidAlphaAreaPruneScaling(alphaAreaPruneScaling)) {
             FSW_THROW_INVALID_ARGUMENT(
-                "regionsOfInterestPrune: alphaAreaPruneScaling must be <= 2 (negative bypasses the cost function)");
+                "regionsOfInterestPrune: alphaAreaPruneScaling must be in [0, 2], or -1 to bypass the cost function");
         }
         if (!isValidDistanceScale(distanceScale)) {
             FSW_THROW_INVALID_ARGUMENT("regionsOfInterestPrune: distanceScale must be above 0 and finite");
@@ -132,9 +137,11 @@ class RegionsOfInterestPruneConfig final {
     // Eigen::Vector2i is signed, so a negative coordinate is possible and rejected here.
     static bool isValidCentralPointX(int32_t x) { return x >= 0 && static_cast<uint32_t>(x) <= MAX_IMAGE_COLS; }
     static bool isValidCentralPointY(int32_t y) { return y >= 0 && static_cast<uint32_t>(y) <= MAX_IMAGE_ROWS; }
-    // NaN fails the comparison and +infinity is above the maximum; any negative value, -infinity included, is a
-    // valid request to bypass the cost function.
-    static bool isValidAlphaAreaPruneScaling(float alpha) { return alpha <= MAX_ALPHA_AREA_PRUNE_SCALING; }
+    // Exactly -1 requests the bypass; otherwise [0, 2]. NaN fails every comparison, and +/-infinity is out of range.
+    static bool isValidAlphaAreaPruneScaling(float alpha) {
+        return alpha == ALPHA_BYPASS_COST_FUNCTION ||
+               (alpha >= MIN_ALPHA_AREA_PRUNE_SCALING && alpha <= MAX_ALPHA_AREA_PRUNE_SCALING);
+    }
     // NaN fails both comparisons; +infinity is above the largest finite float.
     static bool isValidDistanceScale(float distanceScale) {
         return distanceScale > 0.0F && distanceScale <= std::numeric_limits<float>::max();
@@ -161,7 +168,7 @@ class RegionsOfInterestPruneConfig final {
           distanceExponent(distanceExponent) {}
 
     Eigen::Vector2i centralPoint;  //!< [px] Reference point (x() = column, y() = row)
-    float alphaAreaPruneScaling;   //!< [-] Below 0: bypass; otherwise the area exponent is alpha - 1
+    float alphaAreaPruneScaling;   //!< [-] -1: bypass; otherwise in [0, 2], the area exponent is alpha - 1
     float distanceScale;           //!< [px] d0 in the distance term (1 + d / d0)^g
     float distanceExponent;        //!< [-] g in the distance term; 0 turns it off
 };
@@ -178,7 +185,7 @@ class RegionsOfInterestPruneConfig final {
  *       disagree gets a larger M (see buildCandidates); M = 1 for any other span layout.
  *    3. Drop boxes that overlap no lit bin-grid tile.
  *    4. Cost scaledIntensity = intensity / (area^(alpha - 1) * M * (1 + d / distanceScale)^distanceExponent), d the
- *       distance from the box center to the reference point; skipped (0) when alpha < 0 (bypass).
+ *       distance from the box center to the reference point; skipped (0) when alpha = -1 (bypass).
  *    5. Sort by cost descending; ties by distance to the reference point ascending. In bypass, sort by
  *       distance ascending, ties keeping the order the boxes were formed in.
  *    6. Return the first ROI_CANDIDATES_OUT_MAX.
@@ -237,7 +244,9 @@ class RegionsOfInterestPruneAlgorithm final {
                             const RegionsOfInterestPruneConfig& config,
                             float referenceRow,
                             float referenceCol);
-    static bool isCostFunctionBypassed(float alphaAreaPruneScaling) { return alphaAreaPruneScaling < 0.0F; }
+    static bool isCostFunctionBypassed(float alphaAreaPruneScaling) {
+        return alphaAreaPruneScaling == ALPHA_BYPASS_COST_FUNCTION;
+    }
 
     // Step 5: sort candidates in place by cost descending, ties by distance to the reference point ascending; in
     // bypass by distance ascending, ties kept in formation order.

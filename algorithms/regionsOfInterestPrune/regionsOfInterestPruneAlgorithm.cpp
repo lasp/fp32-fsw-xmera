@@ -15,7 +15,7 @@ void RegionsOfInterestPruneAlgorithm::setConfig(const RegionsOfInterestPruneConf
  *  the pipeline steps and returns a fully populated RoiCandidates.
  @return RoiCandidates  At most ROI_CANDIDATES_OUT_MAX candidates, sorted by cost (scaledIntensity, descending),
                         ties broken by distance from the box center to the reference point (ascending). When
-                        alphaAreaPruneScaling < 0 bypasses the cost function: sorted by distance (ascending), ties
+                        alphaAreaPruneScaling = -1 bypasses the cost function: sorted by distance (ascending), ties
                         kept in formation order.
  @param imageSize       [px] Image the arrays describe: x() = numCols (width), y() = numRows (height).
  @param rowSums         Pointer to the per-row above-threshold pixel sums (length numRows).
@@ -56,7 +56,7 @@ RoiCandidates RegionsOfInterestPruneAlgorithm::update(const Eigen::Vector2<uint3
     }
     RoiCandidates rankedCandidates = filterByLitTiles(allCandidates, binGrid);
 
-    // Step 4: cost = intensity / (area^(alpha - 1) * M * (1 + d / d0)^g), unless alpha < 0 bypasses the cost function.
+    // Step 4: cost = intensity / (area^(alpha - 1) * M * (1 + d / d0)^g), unless alpha = -1 bypasses the cost function.
     const bool bypassCost = isCostFunctionBypassed(this->cfg.getAlphaAreaPruneScaling());
     if (!bypassCost) {
         computeCost(rankedCandidates, this->cfg, referenceRow, referenceCol);
@@ -273,7 +273,7 @@ RoiCandidates RegionsOfInterestPruneAlgorithm::filterByLitTiles(const RoiCandida
  *  buildCandidates (>= 1), d the distance from the box center to the reference point, d0 = distanceScale (> 0) and
  *  g = distanceExponent (in [0, MAX_DISTANCE_EXPONENT]). The exponent alpha - 1 lies in [-1, 1]: alpha = 1 ignores
  *  the area, 2 divides by it, 0 multiplies by it. The distance penalty (1 + d / d0)^g is >= 1 and equals 1 on the
- *  reference point; g = 0 makes it exactly 1, leaving the cost unchanged. Not called when alpha < 0.
+ *  reference point; g = 0 makes it exactly 1, leaving the cost unchanged. Not called when alpha = -1.
  @param candidates    Candidates to update in place.
  @param config        Validated configuration: alphaAreaPruneScaling in [0, 2], distanceScale, distanceExponent.
  @param referenceRow  [px] Reference point row coordinate (centralPoint.y()).
@@ -307,7 +307,7 @@ void RegionsOfInterestPruneAlgorithm::computeCost(RoiCandidates& candidates,
  @param candidates    Candidate list (scaledIntensity set unless bypassed); sorted in place.
  @param referenceRow  [px] Reference point row coordinate (centralPoint.y()).
  @param referenceCol  [px] Reference point column coordinate (centralPoint.x()).
- @param bypassCost    true when alphaAreaPruneScaling < 0: rank by distance only.
+ @param bypassCost    true when alphaAreaPruneScaling = -1: rank by distance only.
 */
 // NOLINTBEGIN(bugprone-easily-swappable-parameters) -- referenceRow/referenceCol are a legitimately
 // paired 2-D point; this shape is intentional.

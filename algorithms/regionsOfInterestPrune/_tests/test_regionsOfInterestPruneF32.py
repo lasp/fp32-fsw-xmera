@@ -179,7 +179,10 @@ def test_unlinked_input_raises(missing):
     ("centralPoint", [CENTRAL_POINT_X, -1], r"centralPoint\.y"),
     ("alphaAreaPruneScaling", 5.0, "alphaAreaPruneScaling"),
     ("alphaAreaPruneScaling", 2.5, "alphaAreaPruneScaling"),
+    ("alphaAreaPruneScaling", -0.5, "alphaAreaPruneScaling"),
+    ("alphaAreaPruneScaling", -2.0, "alphaAreaPruneScaling"),
     ("alphaAreaPruneScaling", float("inf"), "alphaAreaPruneScaling"),
+    ("alphaAreaPruneScaling", float("-inf"), "alphaAreaPruneScaling"),
     ("alphaAreaPruneScaling", float("nan"), "alphaAreaPruneScaling"),
     ("distanceScale", 0.0, "distanceScale"),
     ("distanceScale", -1.0, "distanceScale"),
@@ -191,8 +194,8 @@ def test_unlinked_input_raises(missing):
     ("distanceExponent", float("nan"), "distanceExponent"),
 ])
 def test_invalid_config_raises(field, value, message):
-    """reset() rejects a reference point outside the full image (negative included), an alpha above 2 or NaN (any negative alpha
-    is valid: it bypasses the cost function), a distanceScale that is not above 0 and finite, or a distanceExponent
+    """reset() rejects a reference point outside the full image (negative included), an alpha outside [0, 2] other than -1, or NaN
+    (-1 is valid: it bypasses the cost function), a distanceScale that is not above 0 and finite, or a distanceExponent
     outside [0, 5] or NaN."""
     pruner = make_pruner()
     setattr(pruner, field, value)
@@ -253,7 +256,7 @@ def test_highest_cost_region_first():
 
 
 def test_bypass_closest_region_first():
-    """Same scene with the cost function bypassed (alpha < 0): the region closer to centralPoint is
+    """Same scene with the cost function bypassed (alpha = -1): the region closer to centralPoint is
     published first, even though the other is brighter and larger."""
     near = (90, 160, 10, 10, 100)
     far = (20, 20, 30, 30, 250)

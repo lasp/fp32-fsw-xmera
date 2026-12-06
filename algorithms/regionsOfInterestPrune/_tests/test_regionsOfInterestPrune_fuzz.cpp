@@ -9,8 +9,8 @@
 // Frames are built from fuzzed raw arrays (see frameFromRaw): counts in [0, 2] so zeros split the
 // arrays into many spans, arbitrary uint32 intensities, tile sizes 1..16 and small lit counts so the
 // tile filter both keeps and drops boxes. Arrays are capped at 64 entries to keep iterations fast.
-// The reference point covers the frame and a margin beyond it; alpha covers the cost range [0, 2] and
-// negative values (cost bypassed).
+// The reference point covers the frame and a margin beyond it; alpha is either the cost range [0, 2]
+// or -1 (cost bypassed).
 
 namespace {
 void fuzzOutputIsWellFormed(std::vector<uint16_t> rowSums,
@@ -63,7 +63,8 @@ FUZZ_TEST(RegionsOfInterestPruneFuzz, fuzzOutputIsWellFormed)
                  litCountsDomain(),
                  fuzztest::InRange<int32_t>(0, 80),
                  fuzztest::InRange<int32_t>(0, 80),
-                 fuzztest::InRange<float>(-2.0F, 2.0F));
+                 fuzztest::OneOf(fuzztest::Just(ALPHA_BYPASS_COST_FUNCTION),
+                                 fuzztest::InRange<float>(MIN_ALPHA_AREA_PRUNE_SCALING, MAX_ALPHA_AREA_PRUNE_SCALING)));
 
 FUZZ_TEST(RegionsOfInterestPruneFuzz, fuzzMatchesReference)
     .WithDomains(countsDomain(),
@@ -74,4 +75,5 @@ FUZZ_TEST(RegionsOfInterestPruneFuzz, fuzzMatchesReference)
                  litCountsDomain(),
                  fuzztest::InRange<int32_t>(0, 80),
                  fuzztest::InRange<int32_t>(0, 80),
-                 fuzztest::InRange<float>(-2.0F, 2.0F));
+                 fuzztest::OneOf(fuzztest::Just(ALPHA_BYPASS_COST_FUNCTION),
+                                 fuzztest::InRange<float>(MIN_ALPHA_AREA_PRUNE_SCALING, MAX_ALPHA_AREA_PRUNE_SCALING)));

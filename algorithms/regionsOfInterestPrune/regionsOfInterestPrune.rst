@@ -110,10 +110,11 @@ the valid range causes an ``fsw::invalid_argument`` exception, and the module do
       - [px] Reference point ``[x, y]`` (``Eigen::Vector2i``): x is the column, y the row. The default is
         ``[2048, 1500]``.
     * - ``alphaAreaPruneScaling``
-      - :math:`-\infty` to 2
+      - 0 to 2, or -1
       - [-] Effect of the box area on the cost. From 0 to 2, the area exponent of the cost is :math:`\alpha - 1`.
-        Below 0, the cost function is bypassed and the boxes are sorted by distance only. Values above 2,
-        :math:`+\infty` and NaN are not valid. The default is 1 (the area has no effect).
+        At -1 (``ALPHA_BYPASS_COST_FUNCTION``), the cost function is bypassed and the boxes are sorted by
+        distance only. All other values, :math:`\pm\infty` and NaN are not valid. The default is 1 (the area has
+        no effect).
     * - ``distanceScale``
       - more than 0, finite
       - [px] The distance :math:`d_0` in the distance term of the cost. 0, negative values, :math:`\pm\infty`
@@ -319,7 +320,7 @@ where
   \text{height}/2)` to the reference point,
 - :math:`d_0` is ``distanceScale`` and :math:`g` is ``distanceExponent``.
 
-When :math:`\alpha` is less than zero, the cost function is bypassed: the algorithm does not do this step, and
+When :math:`\alpha` is -1, the cost function is bypassed: the algorithm does not do this step, and
 :math:`S` is zero for each box. ``distanceScale`` and ``distanceExponent`` then have no effect.
 
 Area Term
@@ -335,7 +336,7 @@ when :math:`M = 1` and :math:`g = 0`.
     * - :math:`\alpha`
       - Cost :math:`S`
       - First box
-    * - less than 0
+    * - -1
       - 0 (bypassed)
       - The box nearest to the reference point (Step 5).
     * - 0

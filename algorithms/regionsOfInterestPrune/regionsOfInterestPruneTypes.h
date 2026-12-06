@@ -75,8 +75,8 @@ typedef struct {
  *  - centralPoint [px]: absolute reference point (x = column, y = row). Must satisfy
  *    0 <= centralPoint.x <= MAX_IMAGE_COLS (4096) and 0 <= centralPoint.y <= MAX_IMAGE_ROWS (3000)
  *    (regionsOfInterestPruneAlgorithm.h).
- *  - alphaAreaPruneScaling [-]: at most 2, not NaN. Any negative value bypasses the cost function (rank by
- *    distance only); otherwise the area exponent in the cost is alphaAreaPruneScaling - 1.
+ *  - alphaAreaPruneScaling [-]: in [0, 2], or exactly -1 to bypass the cost function (rank by distance only).
+ *    In [0, 2] the area exponent in the cost is alphaAreaPruneScaling - 1. Any other value is rejected.
  *  - distanceScale [px]: above 0 and finite; d0 in the cost's distance term (1 + d / d0)^g. Default 50
  *    (DEFAULT_DISTANCE_SCALE).
  *  - distanceExponent [-]: in [0, 5] (MAX_DISTANCE_EXPONENT), not NaN; g in the distance term, 0 turns it off.

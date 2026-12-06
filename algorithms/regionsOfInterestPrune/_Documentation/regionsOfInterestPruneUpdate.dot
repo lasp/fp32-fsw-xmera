@@ -27,7 +27,7 @@ digraph regionsOfInterestPruneUpdate {
     litFilter   [group=main,
                  label="Step 3: filterByLitTiles\ntile sum = Σ litCounts over tiles the box covers\nDrop boxes with tile sum = 0\n(litPixelCount unchanged)"];
     alphaCheck  [group=main, shape=diamond, style=filled, fillcolor="#fff4cc",
-                 label="alphaAreaPruneScaling < 0?\n(cost function bypassed)"];
+                 label="alphaAreaPruneScaling = -1?\n(cost function bypassed)"];
     scale       [group=main,
                  label="Step 4: computeCost\nscaledIntensity = intensity / (area^(α − 1) · M · (1 + d / d0)^g)\narea = width × height\nd = distance box center → centralPoint\n(g = 0: distance term off)"];
     noScale     [fillcolor="#e6f2e6",

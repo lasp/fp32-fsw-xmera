@@ -338,26 +338,24 @@ TEST(RegionsOfInterestPruneTest, AlphaSweepSwitchesToSmallBoxAboveCrossover) {
     }
 }
 
-// Bypass: any negative alpha switches the cost function off. On the equal-distance scene, where the cost
+// Bypass: alpha = -1 switches the cost function off. On the equal-distance scene, where the cost
 // decides with alpha in [0, 2], the boxes now keep the order they were formed in: the row spans tie on
 // distance, so the earlier one (the small box's, row 10) comes first, and the large box second, although it
 // is 8x brighter. scaledIntensity is not computed (0).
-TEST(RegionsOfInterestPruneTest, NegativeAlphaBypassesCostFunction) {
+TEST(RegionsOfInterestPruneTest, AlphaMinusOneBypassesCostFunction) {
     const Frame f = equalDistanceSmallAndLarge();
-    for (const float alpha : {-0.001F, -1.0F, -5.0F, -1000.0F, -std::numeric_limits<float>::infinity()}) {
-        const RoiCandidates out = testRegionsOfInterestPrune(f, kCentralPoint, alpha);
-        ASSERT_EQ(out.numCandidates, 2U) << "alpha " << alpha;
-        EXPECT_EQ(out.candidates[0].row, kSmallRow) << "alpha " << alpha;
-        EXPECT_EQ(out.candidates[1].row, kLargeRow) << "alpha " << alpha;
-        EXPECT_EQ(out.candidates[0].scaledIntensity, 0.0F) << "alpha " << alpha;
-        EXPECT_EQ(out.candidates[1].scaledIntensity, 0.0F) << "alpha " << alpha;
-    }
+    const RoiCandidates out = testRegionsOfInterestPrune(f, kCentralPoint, ALPHA_BYPASS_COST_FUNCTION);
+    ASSERT_EQ(out.numCandidates, 2U);
+    EXPECT_EQ(out.candidates[0].row, kSmallRow);
+    EXPECT_EQ(out.candidates[1].row, kLargeRow);
+    EXPECT_EQ(out.candidates[0].scaledIntensity, 0.0F);
+    EXPECT_EQ(out.candidates[1].scaledIntensity, 0.0F);
 }
 
 // Bypass changes only the tie-break: boxes at different distances are still ranked closest first.
-TEST(RegionsOfInterestPruneTest, NegativeAlphaStillRanksClosestFirst) {
+TEST(RegionsOfInterestPruneTest, BypassStillRanksClosestFirst) {
     const Frame f = makeFrame(kRows, kCols, kTile, {{10, 10, 4, 4, 300}, {40, 40, 4, 4, 200}, {70, 70, 4, 4, 100}});
-    const RoiCandidates out = testRegionsOfInterestPrune(f, Eigen::Vector2i(72, 72), -1.0F);
+    const RoiCandidates out = testRegionsOfInterestPrune(f, Eigen::Vector2i(72, 72), ALPHA_BYPASS_COST_FUNCTION);
     ASSERT_EQ(out.numCandidates, 2U);
     EXPECT_EQ(out.candidates[0].row, 70U);
     EXPECT_EQ(out.candidates[1].row, 40U);
@@ -441,8 +439,9 @@ TEST(RegionsOfInterestPruneTest, DistanceExponentAtMaximumIsUsable) {
 // same as without it.
 TEST(RegionsOfInterestPruneTest, DistanceTermIgnoredInBypass) {
     const Frame f = makeFrame(kRows, kCols, kTile, {{10, 10, 4, 4, 300}, {40, 40, 4, 4, 200}, {70, 70, 4, 4, 100}});
-    const RoiCandidates plain = testRegionsOfInterestPrune(f, kCentralPoint, -1.0F);
-    const RoiCandidates out = testRegionsOfInterestPrune(f, kCentralPoint, -1.0F, 10.0F, MAX_DISTANCE_EXPONENT);
+    const RoiCandidates plain = testRegionsOfInterestPrune(f, kCentralPoint, ALPHA_BYPASS_COST_FUNCTION);
+    const RoiCandidates out =
+        testRegionsOfInterestPrune(f, kCentralPoint, ALPHA_BYPASS_COST_FUNCTION, 10.0F, MAX_DISTANCE_EXPONENT);
     ASSERT_EQ(out.numCandidates, plain.numCandidates);
     for (uint32_t i = 0; i < out.numCandidates; ++i) {
         EXPECT_EQ(out.candidates[i].row, plain.candidates[i].row) << "candidate " << i;
@@ -620,12 +619,17 @@ TEST(RegionsOfInterestPruneTest, SceneStreakDistanceTermRestoresTarget) {
 
 TEST(RegionsOfInterestPruneTest, SetupTest) { testRegionsOfInterestPruneSetup(); }
 
-// An alpha above 2 (e.g. 5, exponent 4) or NaN cannot make a config, so the algorithm never runs with it:
-// create() throws, and an algorithm keeps the last valid config it was given. Negative values are valid
-// (bypass) and covered by NegativeAlphaBypassesCostFunction.
-TEST(RegionsOfInterestPruneTest, AlphaAboveTwoIsRejected) {
-    for (const float alpha :
-         {5.0F, 2.01F, std::numeric_limits<float>::infinity(), std::numeric_limits<float>::quiet_NaN()}) {
+// An alpha outside [0, 2] other than -1 (e.g. 5, -0.5, -5) or NaN cannot make a config, so the algorithm never
+// runs with it: create() throws, and an algorithm keeps the last valid config it was given. -1 is valid (bypass)
+// and covered by AlphaMinusOneBypassesCostFunction.
+TEST(RegionsOfInterestPruneTest, AlphaOutOfRangeIsRejected) {
+    for (const float alpha : {5.0F,
+                              2.01F,
+                              -0.5F,
+                              -5.0F,
+                              std::numeric_limits<float>::infinity(),
+                              -std::numeric_limits<float>::infinity(),
+                              std::numeric_limits<float>::quiet_NaN()}) {
         EXPECT_THROW((void)RegionsOfInterestPruneConfig::create(kCentralPoint, alpha), fsw::invalid_argument)
             << "alpha " << alpha;
     }
@@ -685,7 +689,7 @@ TEST(RegionsOfInterestPruneTest, OutputIsWellFormedOnSampleFrames) {
         makeFrame(kRows, kCols, 1U, grid),
     };
     for (const Frame& f : frames) {
-        for (const float alpha : {-1.0F, -0.3F, 0.0F, 0.5F, 1.0F, 1.5F, 2.0F}) {
+        for (const float alpha : {ALPHA_BYPASS_COST_FUNCTION, 0.0F, 0.5F, 1.0F, 1.5F, 2.0F}) {
             propertyRegionsOfInterestPruneOutputIsWellFormed(f, kCentralPoint, alpha);
             propertyRegionsOfInterestPruneOutputIsWellFormed(f, Eigen::Vector2i(0, static_cast<int>(kRows)), alpha);
         }
