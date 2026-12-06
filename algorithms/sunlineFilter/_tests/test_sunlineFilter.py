@@ -65,12 +65,14 @@ def setup_filter_data(filter_object):
                                        [0.0, 0.0, 0.0, 0.0001, 0.0, 0.0, 0.0],
                                        [0.0, 0.0, 0.0, 0.0, 0.0001, 0.0, 0.0],
                                        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0001, 0.0],
-                                       [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1]]
+                                       [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.15 ** 2]]  # 3 sigma within the bias bounds
 
     filter_object.cssMeasurementNoiseStd = 0.0001
     filter_object.gyroMeasurementNoiseStd = 0.00001
-    sigmaSun = (1E-5) ** 2
-    sigmaRate = (1E-5) ** 2
+    # Process noise per 1 s step: a standard deviation of a tenth of the sensor noise for the heading (CSS) and the
+    # rate (gyro), and a slow bias drift. Matches referenceTuning() in sunlineFilterTestHelpers.hpp.
+    sigmaSun = (0.1 * filter_object.cssMeasurementNoiseStd) ** 2
+    sigmaRate = (0.1 * filter_object.gyroMeasurementNoiseStd) ** 2
     sigmaBias = (1E-5) ** 2
     filter_object.processNoise = [[sigmaSun, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
                                   [0.0, sigmaSun, 0.0, 0.0, 0.0, 0.0, 0.0],
@@ -257,7 +259,7 @@ def state_update_flyby(initial_error, show_plots=False):
                                               [0.0, 0.0, 0.0, 0.001, 0.0, 0.0, 0.0],
                                               [0.0, 0.0, 0.0, 0.0, 0.001, 0.0, 0.0],
                                               [0.0, 0.0, 0.0, 0.0, 0.0, 0.001, 0.0],
-                                              [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.5]]
+                                              [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.15 ** 2]]
 
     cssDataMsg = messaging.CSSArraySensorMsgF32Payload()
     cssMsg = messaging.CSSArraySensorMsgF32()
@@ -347,11 +349,15 @@ def state_update_flyby(initial_error, show_plots=False):
                                atol=0.2,
                                err_msg='bias estimation error',
                                verbose=True)
-    # testing that covariance is shrinking
-    np.testing.assert_array_less(np.diag(covariance_data_log[half_time, 1:7*7+1].reshape([7, 7])),
-                                np.diag(covariance_data_log[0, 1:7*7+1].reshape([7, 7])),
-                                err_msg='covariance error',
-                                verbose=True)
+    # testing that covariance is shrinking. The heading covariance has no radial variance (the renormalization removes
+    # the unobservable heading length), so its per-axis entries depend on where the heading points; compare its trace,
+    # the total tangential variance, and the rate and bias variances.
+    def shrinking_measures(row):
+        covar = covariance_data_log[row, 1:7*7+1].reshape([7, 7])
+        return np.concatenate(([np.trace(covar[0:3, 0:3])], np.diag(covar)[3:7]))
+    np.testing.assert_array_less(shrinking_measures(half_time), shrinking_measures(0),
+                                 err_msg='covariance error',
+                                 verbose=True)
 
     diff = np.copy(state_data_log)
     diff[:, 1:] -= expected[:, 1:]
