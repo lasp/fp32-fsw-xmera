@@ -907,6 +907,106 @@ TEST(SunlineFilterBiasStability, WrongStartConvergesAndThenMatchesItsCovariance)
 }
 
 // ============================================================================
+// Rank-deficient covariance: after the heading renormalization the covariance has no variance along the unobservable
+// scaling, so it is positive semidefinite with rank 6 until the next propagation adds process noise.
+// ============================================================================
+
+namespace {
+
+// Which reading arrives one call late, time-tagged at the previous call's last measurement time.
+enum class LateReading { Css, Rate };
+
+// Alternate the two readings between calls so that, every other call, one reading is applied with a zero-dt time
+// update on the renormalized (rank-6) last-measurement covariance: call k delivers one reading at t_k, call k + 1
+// delivers the other reading at t_k and the first at t_{k+1}. Every late reading must be applied (its residuals
+// valid) and leave a finite, symmetric, positive semidefinite covariance.
+void expectLateReadingsApplied(NoiseTuning const& tuning, float alpha, LateReading late, unsigned seed) {
+    Scenario const scenario = steadyScenario();
+    SunlineFilterAlgorithm algo = makeScenarioFilter(alpha, tuning, scenario);
+    Gaussian gaussian(seed);
+    algo.update(0.0, CssData{}, RateData{});
+
+    auto cssAt = [&](double t) {
+        return CssData{.timeTag = t, .cosValues = noisyCosValues(truthHeading(scenario, t), tuning.cssStd, gaussian)};
+    };
+    auto rateAt = [&](double t) {
+        return RateData{.timeTag = t, .rate = noisyRate(scenario.omegaTrue, tuning.gyroStd, gaussian)};
+    };
+
+    // Call 1: only the on-time reading at t = 1.
+    if (late == LateReading::Css) {
+        algo.update(1.0, CssData{}, rateAt(1.0));
+    } else {
+        algo.update(1.0, cssAt(1.0), RateData{});
+    }
+    for (int k = 2; k <= scenario.steps; ++k) {
+        double const t = k;
+        double const previous = t - 1.0;
+        SunlineFilterOutput const out = (late == LateReading::Css) ? algo.update(t, cssAt(previous), rateAt(t))
+                                                                   : algo.update(t, cssAt(t), rateAt(previous));
+        bool const lateApplied = (late == LateReading::Css) ? out.cssResiduals.valid : out.rateResiduals.valid;
+        ASSERT_TRUE(lateApplied) << "late reading rejected at call " << k;
+        ASSERT_TRUE(isValidCovariance<7>(algo.getCovariance())) << "call " << k;
+    }
+}
+
+}  // namespace
+
+// A reading time-tagged at the last measurement time but delivered one call later (for example a gyro sample that
+// arrives after the CSS sample with the same time tag) is applied on the renormalized covariance directly, with no
+// process noise in between. That update must succeed.
+TEST(SunlineFilterRankDeficientCovariance, ReadingAtTheLastMeasurementTimeIsApplied) {
+    for (NoiseCase const& nc : {NoiseCase{"reference", referenceTuning()}, NoiseCase{"doc", documentationTuning()}}) {
+        for (float const alpha : kAlphas) {
+            for (LateReading const late : {LateReading::Css, LateReading::Rate}) {
+                for (unsigned seed = 1; seed <= 5; ++seed) {
+                    SCOPED_TRACE(::testing::Message()
+                                 << nc.name << " alpha " << alpha << " late "
+                                 << (late == LateReading::Css ? "CSS" : "rate") << " seed " << seed);
+                    expectLateReadingsApplied(nc.tuning, alpha, late, seed);
+                }
+            }
+        }
+    }
+}
+
+// With the heading on a body axis, that axis's heading variance is the radial variance the renormalization removes,
+// zero up to rounding. The reported covariance must still have a finite, non-negative diagonal, so a consumer can
+// take its square root, and be a valid (positive semidefinite) covariance.
+TEST(SunlineFilterRankDeficientCovariance, HeadingOnABodyAxisKeepsANonNegativeDiagonal) {
+    std::vector<Eigen::Vector3f> const axes = {Eigen::Vector3f::UnitX(),
+                                               Eigen::Vector3f::UnitY(),
+                                               Eigen::Vector3f::UnitZ(),
+                                               -Eigen::Vector3f::UnitX(),
+                                               -Eigen::Vector3f::UnitY(),
+                                               -Eigen::Vector3f::UnitZ()};
+    for (NoiseCase const& nc : {NoiseCase{"reference", referenceTuning()}, NoiseCase{"doc", documentationTuning()}}) {
+        for (float const alpha : kAlphas) {
+            for (std::size_t a = 0; a < axes.size(); ++a) {
+                // Not rotating, so the truth heading stays on the axis.
+                Scenario scenario = steadyScenario();
+                scenario.sunTrue0 = axes[a];
+                scenario.sunInitial = axes[a];
+                scenario.omegaTrue = Eigen::Vector3f::Zero();
+                scenario.omegaInitial = Eigen::Vector3f::Zero();
+                scenario.steps = 50;
+                for (unsigned seed = 1; seed <= 5; ++seed) {
+                    std::vector<StepRecord> const records = runScenario(alpha, nc.tuning, scenario, 1.0F, seed);
+                    for (std::size_t k = 0; k < records.size(); ++k) {
+                        Matrix7 const& P = records[k].covariance;
+                        ASSERT_TRUE(P.diagonal().allFinite() && P.diagonal().minCoeff() >= 0.0F)
+                            << nc.name << " alpha " << alpha << " axis " << a << " seed " << seed << " step " << k + 1
+                            << ": diagonal " << P.diagonal().transpose();
+                        ASSERT_TRUE(isValidCovariance<7>(P))
+                            << nc.name << " alpha " << alpha << " axis " << a << " seed " << seed << " step " << k + 1;
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ============================================================================
 // SRuKF static helpers: numerical helpers.
 // ============================================================================
 
