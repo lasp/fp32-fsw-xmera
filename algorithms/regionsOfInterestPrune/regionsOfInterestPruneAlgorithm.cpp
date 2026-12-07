@@ -155,12 +155,16 @@ RegionsOfInterestPruneAlgorithm::ClosestSpans<Capacity> RegionsOfInterestPruneAl
         } else {
             continue;
         }
-        // Bubble the new span up past strictly farther spans to keep data[0..count) sorted.
-        while (slot > 0 && closest.data[slot - 1].distance > distance) {
-            closest.data[slot] = closest.data[slot - 1];
-            --slot;
-        }
-        closest.data[slot] = span;
+        // Insert the new span after every kept span that is not farther, so data[0..count) stays sorted and equally
+        // close spans keep their scan order. upper_bound finds that place; shift_right moves the farther spans one
+        // slot right (dropping the farthest when the list was full).
+        const std::span<SpanEntry> kept{closest.data};
+        const auto insertAt =
+            std::upper_bound(kept.begin(), kept.begin() + slot, span, [](const SpanEntry& a, const SpanEntry& b) {
+                return a.distance < b.distance;
+            });
+        std::shift_right(insertAt, kept.begin() + slot + 1, 1);
+        *insertAt = span;
     }
     return closest;
 }
@@ -301,9 +305,10 @@ void RegionsOfInterestPruneAlgorithm::computeCost(RoiCandidates& candidates,
 
 /*! Sorts candidates in place by cost scaledIntensity (descending — higher cost wins). Candidates with equal cost
  *  are ordered by squared distance from the box center to the reference point (ascending — closer wins). When the
- *  cost function is bypassed, candidates are sorted by distance alone. The sort is a stable insertion sort, so
- *  candidates equal on every key keep the order buildCandidates formed them in (closer row span first, then
- *  closer col span); the list holds at most ROI_CANDIDATES_MAX entries.
+ *  cost function is bypassed, candidates are sorted by distance alone. The sort is a stable insertion sort
+ *  (std::upper_bound + std::shift_right, no allocation), so candidates equal on every key keep the order
+ *  buildCandidates formed them in (closer row span first, then closer col span); the list holds at most
+ *  ROI_CANDIDATES_MAX entries.
  @param candidates    Candidate list (scaledIntensity set unless bypassed); sorted in place.
  @param referenceRow  [px] Reference point row coordinate (centralPoint.y()).
  @param referenceCol  [px] Reference point column coordinate (centralPoint.x()).
@@ -323,14 +328,14 @@ void RegionsOfInterestPruneAlgorithm::rankCandidates(RoiCandidates& candidates,
         return squaredDistanceToReference(a, referenceRow, referenceCol) <
                squaredDistanceToReference(b, referenceRow, referenceCol);
     };
+    // Insertion sort: upper_bound finds the place after every entry that ranks before or ties with the new one, so
+    // ties keep their order; shift_right moves the entries after it one slot right to make room.
+    const std::span<RoiCandidateEntry> list{candidates.candidates};
     for (uint32_t i = 1; i < candidates.numCandidates; ++i) {
-        const RoiCandidateEntry entry = candidates.candidates[i];
-        uint32_t slot = i;
-        while (slot > 0 && rankedBefore(entry, candidates.candidates[slot - 1])) {
-            candidates.candidates[slot] = candidates.candidates[slot - 1];
-            --slot;
-        }
-        candidates.candidates[slot] = entry;
+        const RoiCandidateEntry entry = list[i];
+        const auto insertAt = std::upper_bound(list.begin(), list.begin() + i, entry, rankedBefore);
+        std::shift_right(insertAt, list.begin() + i + 1, 1);
+        *insertAt = entry;
     }
 }
 // NOLINTEND(bugprone-easily-swappable-parameters)
