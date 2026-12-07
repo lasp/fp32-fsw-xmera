@@ -68,7 +68,6 @@ class CenterOfBrightnessConfig final {
 class CenterOfBrightnessAlgorithm final {
    public:
     explicit CenterOfBrightnessAlgorithm(const CenterOfBrightnessConfig& config);
-    ~CenterOfBrightnessAlgorithm();
 
     CenterOfBrightnessResult update(const ImageView_c& image, const CobRegionOfInterest_c& roi);
     void reset();
@@ -80,7 +79,7 @@ class CenterOfBrightnessAlgorithm final {
     void updateBrightnessHistory(float brightness);
 
     CenterOfBrightnessConfig cfg;
-    Eigen::VectorXf brightnessHistory{};  //!< [-] brightness history to be used for rolling average
+    Eigen::VectorXf brightnessHistory;  //!< [-] brightness history to be used for rolling average
 };
 
 #endif  // F32XMERA_CENTER_OF_BRIGHTNESS_ALGORITHM_H
