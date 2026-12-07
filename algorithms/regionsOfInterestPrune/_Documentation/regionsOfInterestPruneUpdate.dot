@@ -25,7 +25,7 @@ digraph regionsOfInterestPruneUpdate {
     emptyResult [fillcolor="#f6d5d5",
                  label="Return empty RoiCandidates\n(numCandidates = 0)"];
     litFilter   [group=main,
-                 label="Step 3: filterByLitTiles\ntile sum = Σ litCounts over tiles the box covers\nDrop boxes with tile sum = 0\n(litPixelCount unchanged)"];
+                 label="Step 3: filterByLitTiles\ntouchesLitTile: any tile the box covers with litCount > 0\nDrop boxes that touch no lit tile\n(litPixelCount unchanged)"];
     alphaCheck  [group=main, shape=diamond, style=filled, fillcolor="#fff4cc",
                  label="bypassCostFunction?\n(cost function bypassed)"];
     scale       [group=main,

@@ -24,6 +24,13 @@ static_assert(ROI_CANDIDATES_OUT_MAX <= ROI_CANDIDATES_MAX, "cannot return more 
 static constexpr uint32_t MAX_IMAGE_ROWS = 3000;  //!< [px] Full camera image height
 static constexpr uint32_t MAX_IMAGE_COLS = 4096;  //!< [px] Full camera image width
 
+//!< [-] Largest lit-pixel sum a span can have: one count per row or column of the full image (update() rejects a
+//!< larger image), each at most UINT16_MAX. It fits in uint32_t, so litPixelCount needs no runtime cap.
+static constexpr uint64_t MAX_SPAN_LIT_PIXELS =
+    static_cast<uint64_t>(MAX_IMAGE_COLS > MAX_IMAGE_ROWS ? MAX_IMAGE_COLS : MAX_IMAGE_ROWS) *
+    std::numeric_limits<uint16_t>::max();
+static_assert(MAX_SPAN_LIT_PIXELS <= std::numeric_limits<uint32_t>::max(), "litPixelCount must fit in uint32_t");
+
 //!< [px] Default reference column (image center). Signed, like the Eigen::Vector2i centralPoint it initializes.
 static constexpr int32_t DEFAULT_CENTRAL_POINT_X = static_cast<int32_t>(MAX_IMAGE_COLS / 2U);
 //!< [px] Default reference row (image center).
@@ -241,7 +248,7 @@ class RegionsOfInterestPruneAlgorithm final {
     // Step 3: drop candidates that overlap no lit tile of the bin grid.
     static RoiCandidates filterByLitTiles(const RoiCandidates& candidates, const RoiBinGrid& binGrid);
     static bool isBinGridUsable(const RoiBinGrid& binGrid, const Eigen::Vector2<uint32_t>& imageSize);
-    static uint32_t sumLitTiles(const RoiCandidateEntry& candidate, const RoiBinGrid& binGrid);
+    static bool touchesLitTile(const RoiCandidateEntry& candidate, const RoiBinGrid& binGrid);
 
     // Step 4: set each candidate's score = intensity / (area^alpha * M * (1 + d / d0)^g).
     static void computeCost(RoiCandidates& candidates,

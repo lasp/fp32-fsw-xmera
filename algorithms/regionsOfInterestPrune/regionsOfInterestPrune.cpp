@@ -7,6 +7,10 @@
 #include <limits>
 #include <stdexcept>
 
+// numberOfPixels is an int: the largest litPixelCount must fit, so it is published with a plain cast.
+static_assert(MAX_SPAN_LIT_PIXELS <= static_cast<uint64_t>(std::numeric_limits<int>::max()),
+              "litPixelCount must fit in the int numberOfPixels field");
+
 /*! @brief Reset internal state, validate that rowColSumInMsg and binGridInMsg are connected, and
  *         construct the algorithm from the currently-set config properties.
  *  @param callTime Current simulation time in nanoseconds (unused).
@@ -80,9 +84,7 @@ void RegionsOfInterestPrune::updateState(uint64_t callTime) {
         output.cornerY[k] = static_cast<int>(candidate.row);
         output.width[k] = static_cast<int>(candidate.width);
         output.height[k] = static_cast<int>(candidate.height);
-        // litPixelCount is saturated at UINT32_MAX; clamp so the int field cannot wrap negative.
-        output.numberOfPixels[k] =
-            static_cast<int>(std::min(candidate.litPixelCount, static_cast<uint32_t>(std::numeric_limits<int>::max())));
+        output.numberOfPixels[k] = static_cast<int>(candidate.litPixelCount);
         output.intensity[k] = static_cast<float>(candidate.intensity);
     }
     this->regionsIdentifiedOutMsg.write(output, moduleID, callTime);

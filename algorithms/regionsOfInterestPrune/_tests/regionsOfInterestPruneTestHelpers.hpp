@@ -119,7 +119,7 @@ inline RoiCandidates runAlgorithm(const Frame& f,
 //      ROW_SPANS_MAX / COL_SPANS_MAX whose midpoints are closest to the reference row / col, centralPoint.y() /
 //      centralPoint.x() (stable: an earlier span wins a distance tie),
 //   2. row x col cross-product, intensity = min(row-span intensity, col-span intensity), litPixelCount =
-//      min(row-span pixels, col-span pixels) (saturated); with 2 row and
+//      min(row-span pixels, col-span pixels); with 2 row and
 //      2 col spans, mismatchFactor M = 1 + relative mismatch of the box's row/col span pixels + intensities,
 //      otherwise M = 1,
 //   3. drop boxes whose covered tiles sum to 0 lit pixels; an unusable grid yields nothing,
@@ -196,15 +196,15 @@ inline bool referenceGridUsable(const Frame& f) {
            static_cast<uint64_t>(f.numRegionRows) * f.numRegionCols == f.litCounts.size();
 }
 
-//! Sum of litCounts over the tiles a box covers, saturated at UINT32_MAX (grid must be usable).
-inline uint32_t referenceLitTileSum(const Frame& f, const RoiCandidateEntry& e) {
+//! Sum of litCounts over the tiles a box covers (grid must be usable); 64-bit, so it cannot wrap.
+inline uint64_t referenceLitTileSum(const Frame& f, const RoiCandidateEntry& e) {
     uint64_t sum = 0;
     for (uint32_t tr = e.row / f.regionSize; tr <= (e.row + e.height - 1U) / f.regionSize; ++tr) {
         for (uint32_t tc = e.col / f.regionSize; tc <= (e.col + e.width - 1U) / f.regionSize; ++tc) {
             sum += f.litCounts[(static_cast<size_t>(tr) * f.numRegionCols) + tc];
         }
     }
-    return static_cast<uint32_t>(std::min<uint64_t>(sum, std::numeric_limits<uint32_t>::max()));
+    return sum;
 }
 
 //! Steps 1-5: every surviving candidate, ranked (step 6's cut is applied by the caller).
@@ -215,6 +215,9 @@ inline std::vector<RoiCandidateEntry> referenceRegionsOfInterestPrune(
     float distanceScale = DEFAULT_DISTANCE_SCALE,
     float distanceExponent = DEFAULT_DISTANCE_EXPONENT,
     bool bypassCostFunction = false) {
+    if (f.numRows > MAX_IMAGE_ROWS || f.numCols > MAX_IMAGE_COLS) {
+        return {};
+    }
     const auto referenceRow = static_cast<float>(centralPoint.y());
     const auto referenceCol = static_cast<float>(centralPoint.x());
     const auto rowSpans = referenceClosestSpans(f.rowSums, f.rowIntensities, referenceRow, ROW_SPANS_MAX);
@@ -236,8 +239,7 @@ inline std::vector<RoiCandidateEntry> referenceRegionsOfInterestPrune(
             if (referenceLitTileSum(f, e) == 0U) {
                 continue;
             }
-            e.litPixelCount = static_cast<uint32_t>(
-                std::min<uint64_t>(std::min(r.pixels, c.pixels), std::numeric_limits<uint32_t>::max()));
+            e.litPixelCount = static_cast<uint32_t>(std::min(r.pixels, c.pixels));
             e.intensity = std::min(r.intensity, c.intensity);
             e.mismatchFactor = 1.0F + (canFormGhosts ? referencePairMismatch(r, c) : 0.0F);
             if (!bypassCost) {
@@ -427,10 +429,7 @@ inline void propertyRegionsOfInterestPruneOutputIsWellFormed(const Frame& f,
         ASSERT_LE(c.col + c.width, f.numCols) << "candidate " << i;
         EXPECT_GT(c.litPixelCount, 0U) << "candidate " << i;
         EXPECT_GT(referenceLitTileSum(f, c), 0U) << "candidate " << i << " touches no lit tile";
-        EXPECT_EQ(
-            c.litPixelCount,
-            std::min<uint64_t>(std::min(rangeSum(f.rowSums, c.row, c.height), rangeSum(f.colSums, c.col, c.width)),
-                               std::numeric_limits<uint32_t>::max()))
+        EXPECT_EQ(c.litPixelCount, std::min(rangeSum(f.rowSums, c.row, c.height), rangeSum(f.colSums, c.col, c.width)))
             << "candidate " << i;
         EXPECT_EQ(c.intensity,
                   std::min(rangeSum(f.rowIntensities, c.row, c.height), rangeSum(f.colIntensities, c.col, c.width)))

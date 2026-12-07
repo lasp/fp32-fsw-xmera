@@ -38,7 +38,8 @@ The module has two layers:
 
 - The **algorithm** (``regionsOfInterestPruneAlgorithm.h``/``.cpp``) has no framework dependencies. It keeps a
   validated ``RegionsOfInterestPruneConfig``. Its ``update()`` receives the row and column arrays and the bin grid of
-  one image, and it gives a ``RoiCandidates`` list. ``update()`` does not cause an exception and does not allocate
+  one image, and it gives a ``RoiCandidates`` list. An image larger than the full camera image (4096 x 3000) gives
+  an empty list. ``update()`` does not cause an exception and does not allocate
   memory. The algorithm has no runtime state. Thus, the result of an update does not change the result of the next
   update.
 - The **Xmera adapter** (``regionsOfInterestPrune.h``/``.cpp``) is a subclass of ``SysModel`` and does all of the
@@ -316,11 +317,14 @@ Step 3: Remove the Boxes on Unlit Tiles
 The bin grid divides the image into square tiles of ``regionSize`` pixels. The tiles at the right and bottom edges
 can be smaller.
 
-- For each box, the algorithm adds the lit pixel counts of all of the tiles that the box covers.
-- If the sum is zero, the box is not on a lit pixel, and the algorithm removes it. A ghost box of two objects in
-  different tiles is usually on unlit tiles. Thus, this step removes most of the ghost boxes.
-- The sum is used only for this check. It includes all of the pixels of each covered tile, also the pixels outside
-  the box, so it is not the lit pixel count of the box. The published ``numberOfPixels`` comes from Step 2.
+- For each box, the algorithm looks at the lit pixel counts of the tiles that the box covers, and stops at the
+  first tile that is lit.
+- If no covered tile is lit (their sum is zero), the box is not on a lit pixel, and the algorithm removes it. A
+  ghost box of two objects in different tiles is usually on unlit tiles. Thus, this step removes most of the ghost
+  boxes.
+- The tile counts are used only for this check. They include all of the pixels of each covered tile, also the
+  pixels outside the box, so they do not give the lit pixel count of the box. The published ``numberOfPixels``
+  comes from Step 2.
 
 .. figure:: _Documentation/Figures/roi_prune_step3_lit_tiles.png
     :width: 100%

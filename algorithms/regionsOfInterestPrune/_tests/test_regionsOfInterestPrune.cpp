@@ -242,6 +242,23 @@ TEST(RegionsOfInterestPruneTest, UnusableGridYieldsNoCandidates) {
     EXPECT_EQ(testRegionsOfInterestPrune(f, kCentralPoint, kIntensityOnly).numCandidates, 0U) << "tile size vs grid";
 }
 
+// An image larger than the full camera image (MAX_IMAGE_COLS x MAX_IMAGE_ROWS) yields no candidates. update()
+// returns before reading the arrays, so the small test arrays are never read past their end.
+TEST(RegionsOfInterestPruneTest, OversizedImageYieldsNoCandidates) {
+    const Frame f = makeFrame(kRows, kCols, kTile, {{20, 20, 4, 4, 100}});
+    const RegionsOfInterestPruneAlgorithm alg{RegionsOfInterestPruneConfig::create(kCentralPoint, kIntensityOnly)};
+    const auto run = [&f, &alg](uint32_t numCols, uint32_t numRows) {
+        return alg.update(Eigen::Vector2<uint32_t>(numCols, numRows),
+                          f.rowSums.data(),
+                          f.rowIntensities.data(),
+                          f.colSums.data(),
+                          f.colIntensities.data(),
+                          f.binGrid());
+    };
+    EXPECT_EQ(run(MAX_IMAGE_COLS + 1U, kRows).numCandidates, 0U) << "too wide";
+    EXPECT_EQ(run(kCols, MAX_IMAGE_ROWS + 1U).numCandidates, 0U) << "too tall";
+}
+
 // litPixelCount = min(row-span pixels, col-span pixels), not the covered-tile sum: a 1-pixel object in the same
 // tile (4,4) as a 4x4 object does not add to the 4x4 box (the tile sum would give 17).
 TEST(RegionsOfInterestPruneTest, LitPixelCountIgnoresOtherObjectsInTheTile) {
@@ -276,7 +293,7 @@ TEST(RegionsOfInterestPruneTest, LitPixelCountTakesTheSmallerSpan) {
     }
 }
 
-// Saturated tile counts only decide the lit-tile check; they do not reach litPixelCount.
+// Very large tile counts only decide the lit-tile check; they do not reach litPixelCount.
 TEST(RegionsOfInterestPruneTest, LitPixelCountIgnoresTileCounts) {
     Frame f = makeFrame(kRows, kCols, kTile, {{48, 48, 4, 4, 100}});
     std::fill(f.litCounts.begin(), f.litCounts.end(), std::numeric_limits<uint32_t>::max());
