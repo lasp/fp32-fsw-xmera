@@ -87,9 +87,11 @@ struct RoiCandidates {
 /*! @brief Validated configuration for the regions-of-interest pruning algorithm.
  *
  *  The reference point used for span selection and candidate ranking is the absolute pixel
- *  position centralPoint: centralPoint.x() is the column, centralPoint.y() the row, in the same coordinates
- *  as the published cornerX/cornerY. Defaults to the full-image center
- *  (DEFAULT_CENTRAL_POINT_X, DEFAULT_CENTRAL_POINT_Y).
+ *  position centralPoint: centralPoint.x() is the column, centralPoint.y() the row, in full-image pixels.
+ *  It is a position on the pixel edges (pixel p covers [p, p + 1], its center is p + 0.5, the image spans
+ *  [0, MAX_IMAGE_COLS] x [0, MAX_IMAGE_ROWS]), the same as the box centers (corner + size / 2) it is compared
+ *  with. The published cornerX/cornerY are pixel numbers instead (0 to MAX_IMAGE_COLS - 1). Defaults to the
+ *  full-image center (DEFAULT_CENTRAL_POINT_X, DEFAULT_CENTRAL_POINT_Y).
  *
  *  alphaAreaPruneScaling selects how boxes are ranked:
  *    - ALPHA_BYPASS_COST_FUNCTION (-1): the cost function is bypassed. Boxes are ranked by distance alone,

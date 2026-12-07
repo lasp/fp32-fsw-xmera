@@ -72,7 +72,8 @@ typedef struct {
 
 /**
  * @brief Plain-old-data mirror of the C++ RegionsOfInterestPruneConfig.
- *  - centralPoint [px]: absolute reference point (x = column, y = row). Must satisfy
+ *  - centralPoint [px]: absolute reference point (x = column, y = row) as a position on the pixel edges:
+ *    pixel p covers [p, p + 1], so its center is p + 0.5 (cornerX/cornerY are pixel numbers). Must satisfy
  *    0 <= centralPoint.x <= MAX_IMAGE_COLS (4096) and 0 <= centralPoint.y <= MAX_IMAGE_ROWS (3000)
  *    (regionsOfInterestPruneAlgorithm.h).
  *  - alphaAreaPruneScaling [-]: in [0, 2], or exactly -1 to bypass the cost function (rank by distance only).
