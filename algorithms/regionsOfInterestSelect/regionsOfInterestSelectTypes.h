@@ -21,7 +21,7 @@ typedef struct {
  */
 typedef struct {
     double timeTag;                /*!< [s] time tag of the image which provided the region */
-    Vector2i_c regionCenter;       /*!< [px] center pixel coordinate (x, y) */
+    Vector2i_c regionCorner;       /*!< [px] top-left corner pixel coordinate (x, y) */
     Vector2i_c regionSize;         /*!< [px] width and height of the region */
     Vector2i_c centerOfBrightness; /*!< [px] center of brightness coordinate (x, y) */
     int32_t numberOfPixels;        /*!< [-] number of pixels in the region */

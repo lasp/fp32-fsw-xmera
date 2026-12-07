@@ -157,9 +157,10 @@ void RegionsOfInterestSelectAlgorithm::computeWindow() {
  * 3. Counts how many regions are close to this barycenter (within maxSeparation)
  * 4. If fewer than two regions are close to the barycenter: returns the largest region
  * 5. If multiple regions are close: merges them into a composite region
- *    - Center of brightness and region center become the barycenter
+ *    - Center of brightness becomes the barycenter
  *    - Total pixel count is sum of all valid regions
- * 6. In both cases, the region size is set to the square inscribed in the maxSeparation circle
+ * 6. In both cases, the region size is set to the square inscribed in the maxSeparation circle, and the
+ *    region's top-left corner is set so that the region is centered on the center of brightness
  *
  * The barycentric approach handles cases where a single object has been split
  * into multiple detected regions due to image processing artifacts.
@@ -214,7 +215,6 @@ RegionOfInterest RegionsOfInterestSelectAlgorithm::identifyRoi(
         } else {
             // Multiple close regions - create merged region at barycenter
             keyRegion.centerOfBrightness = cobBarycenter;
-            keyRegion.regionCenter = cobBarycenter;
             keyRegion.numberOfPixels = totalPixels > INT32_MAX ? INT32_MAX : static_cast<int32_t>(totalPixels);
         }
 
@@ -222,6 +222,8 @@ RegionOfInterest RegionsOfInterestSelectAlgorithm::identifyRoi(
         const auto sizePx =
             static_cast<int32_t>(floorf(static_cast<float>(maxSeparation) / std::numbers::sqrt2_v<float>));
         keyRegion.regionSize = Eigen::Vector2i(sizePx, sizePx);
+        // Top-left corner of the region centered on the center of brightness
+        keyRegion.regionCorner = keyRegion.centerOfBrightness - (keyRegion.regionSize / 2);
     }
 
     return keyRegion;

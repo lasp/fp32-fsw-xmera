@@ -18,7 +18,7 @@
  */
 struct RegionOfInterest {
     double timeTag{};                                        //!< [sec] Time tag of the image which provided the region
-    Eigen::Vector2i regionCenter = Eigen::Vector2i::Zero();  //!< [pix] Center pixel coordinate (x, y)
+    Eigen::Vector2i regionCorner = Eigen::Vector2i::Zero();  //!< [pix] Top-left corner pixel coordinate (x, y)
     Eigen::Vector2i regionSize = Eigen::Vector2i::Zero();    //!< [pix] Width and height of the region
     Eigen::Vector2i centerOfBrightness = Eigen::Vector2i::Zero();  //!< [pix] Center of brightness coordinate (x, y)
     int numberOfPixels{};                                          //!< [-] Number of pixels in the region

@@ -6,8 +6,8 @@ Executive Summary
 -----------------
 
 The regions of interest module processes an array of detected regions from image processing and identifies the
-primary region of interest representing the target object. Each input region is characterized by its center
-coordinates, dimensions, pixel count, and center of brightness. The module employs a multi-stage algorithm to
+primary region of interest representing the target object. Each input region is characterized by its top-left
+corner coordinates, dimensions, pixel count, and center of brightness. The module employs a multi-stage algorithm to
 select or merge regions based on size, spatial proximity, and optional windowing constraints.
 
 The algorithm first applies spatial windowing to restrict the search area, then orders regions by pixel count as
@@ -44,9 +44,9 @@ provides information on what this message is used for.
         size, number of pixels, and time tag.
     * - roisInMsg
       - :ref:`RegionsIdentifiedMsgF32Payload`
-      - Input message containing an array of detected regions from image processing, each with center coordinates,
-        dimensions, pixel count, and time tag. It has no center-of-brightness fields: the adapter uses each region's
-        center as its center of brightness.
+      - Input message containing an array of detected regions from image processing, each with top-left corner
+        coordinates, dimensions, pixel count, and time tag. It has no center-of-brightness fields: the adapter uses
+        each region's center, corner + size / 2, as its center of brightness.
 
 Module Parameters
 -----------------
@@ -117,7 +117,7 @@ The module implementation relies on the following assumptions regarding input da
    distant detection pulls the barycenter, and therefore the output window, away from the target. Distinct objects are
    only discriminated when no merge occurs.
 #. **Center of Brightness:** The input message has no center-of-brightness fields, so the adapter uses each region's
-   center. Windowing and the barycenter therefore act on region centers.
+   center, corner + size / 2. Windowing and the barycenter therefore act on region centers.
 #. **Edge Pixels:** Window bounds are exclusive, so the full-image window always excludes the first column and row
    (``x = 0``, ``y = 0``). For an odd image width or height, integer halving also excludes the last column or row.
 #. **Output Size Precision:** The region size is computed in ``float``. For ``maxRoiSeparation >= 4756`` it can be 1 px
@@ -129,8 +129,9 @@ Module Architecture
 The module has two layers:
 
 - **Adapter (``regionsOfInterestSelect.h/.cpp``, ``class RegionsOfInterestSelect : SysModel``).** It reads the
-  input message and converts each region to a ``RegionOfInterest``, using the region center as the center of
-  brightness. Then it uses the algorithm and writes the output message. The adapter holds the algorithm in a
+  input message and converts each region to a ``RegionOfInterest`` (top-left corner and size), using the region
+  center, corner + size / 2, as the center of brightness. Then it uses the algorithm and writes the output
+  message, whose region center is computed as corner + size / 2. The adapter holds the algorithm in a
   ``std::unique_ptr``. It constructs the algorithm in ``reset()``, after it makes sure that ``roisInMsg`` is
   linked.
 - **Algorithm (``regionsOfInterestSelectAlgorithm.h/.cpp``, ``class RegionsOfInterestSelectAlgorithm``).** Pure
@@ -234,7 +235,7 @@ norm. This count determines the subsequent merging behavior:
     * - Condition
       - Action
     * - :math:`N_{\mathrm{close}} < 2`
-      - Return the largest region without modification, as only one significant region exists
+      - Return the largest region, as only one significant region exists
     * - :math:`N_{\mathrm{close}} \geq 2`
       - Merge all valid regions into a composite region centered at the barycenter
 
@@ -251,11 +252,11 @@ inherits the following characteristics:
 
 **Spatial Location:**
 
-Both the center of brightness and geometric center are assigned to the computed barycenter position:
+The center of brightness is assigned to the computed barycenter position:
 
 .. math::
 
-    p_{\mathrm{ROI,cob}} = p_{\mathrm{ROI,center}} = p_{\mathrm{barycenter}}
+    p_{\mathrm{ROI,cob}} = p_{\mathrm{barycenter}}
 
 This ensures the merged region is centered at the pixel-weighted centroid of all contributing detections.
 
@@ -282,6 +283,13 @@ This sizing strategy ensures the bounding box encompasses all regions within the
 the barycenter. If some bright pixels that were not part of the center of brightness computation are included in this
 new window, they will be included in downstream center of brightness computations.
 
+For both a merged and a passed-through region, the top-left corner is set so that the region is centered on its
+center of brightness:
+
+.. math::
+
+    p_{\mathrm{ROI,corner}} = p_{\mathrm{ROI,cob}} - \left\lfloor \frac{1}{2}\left[ w_{\mathrm{ROI}} , h_{\mathrm{ROI}} \right]^T \right\rfloor
+
 Algorithm Behavior and Parameter Selection
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
@@ -294,7 +302,7 @@ processing modules that no valid target was identified in the current frame.
 **Single Region Case:**
 
 When exactly one region exceeds the detection threshold, the barycenter equals its center of brightness, so it is
-the only close region and is returned unchanged except for its size.
+the only close region and is returned unchanged except for its size and corner.
 
 **Windowing Priority:**
 
@@ -352,8 +360,8 @@ software simulation. The following steps demonstrate the standard configuration 
 
     roiModule.roisInMsg.subscribeTo(regionsInMsg)
 
-   The input message must contain an array of detected regions, each characterized by center coordinates,
-   dimensions, and pixel count.
+   The input message must contain an array of detected regions, each characterized by top-left corner
+   coordinates, dimensions, and pixel count.
 
 #. Register the module with the simulation task manager. ``reset()`` runs at ``InitializeSimulation()``. It
    raises ``RuntimeError`` if ``roisInMsg`` is not linked or a parameter is not in its limits::

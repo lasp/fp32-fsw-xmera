@@ -95,11 +95,12 @@ inline RegionOfInterest referenceRegionsOfInterestSelect(
         out = windowed.front();
     } else {
         out.centerOfBrightness = barycenter;
-        out.regionCenter = barycenter;
         out.numberOfPixels = static_cast<int>(std::min<int64_t>(totalPixels, INT32_MAX));
     }
     const auto sizePx = static_cast<int32_t>(std::floor(p.maxSeparation / std::sqrt(2.0)));
     out.regionSize = Eigen::Vector2i(sizePx, sizePx);
+    // The output region is centered on the center of brightness
+    out.regionCorner = out.centerOfBrightness - (out.regionSize / 2);
     return out;
 }
 
@@ -107,14 +108,15 @@ inline RegionOfInterest referenceRegionsOfInterestSelect(
 // Regression test helper
 // ---------------------------------------------------------------------------
 
-/*! @brief Builds a region whose region center is offset from its center of brightness, so the two are
- *  distinguishable in the output */
+/*! @brief Builds a region whose box center (corner + size / 2) is offset from its center of brightness, so the
+ *  test fails if the output keeps the input corner instead of centering the output region on the center of
+ *  brightness */
 inline RegionOfInterest makeRegion(int pixels, int32_t cobX, int32_t cobY, double timeTag = 1.0) {
     RegionOfInterest region{};
     region.timeTag = timeTag;
     region.centerOfBrightness << cobX, cobY;
-    region.regionCenter << cobX + 1, cobY - 1;
     region.regionSize << 10, 10;
+    region.regionCorner << cobX + 1 - 5, cobY - 1 - 5;
     region.numberOfPixels = pixels;
     return region;
 }
@@ -131,7 +133,7 @@ inline void testRegionsOfInterestSelect(const std::array<RegionOfInterest, MAX_N
     const RegionOfInterest ref = referenceRegionsOfInterestSelect(regions, p);
 
     EXPECT_EQ(out.timeTag, ref.timeTag);
-    EXPECT_EQ(out.regionCenter, ref.regionCenter);
+    EXPECT_EQ(out.regionCorner, ref.regionCorner);
     EXPECT_EQ(out.regionSize, ref.regionSize);
     EXPECT_EQ(out.centerOfBrightness, ref.centerOfBrightness);
     EXPECT_EQ(out.numberOfPixels, ref.numberOfPixels);

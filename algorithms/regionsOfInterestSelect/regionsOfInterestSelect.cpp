@@ -52,18 +52,18 @@ void RegionsOfInterestSelect::updateState(const uint64_t currentSimNanos) {
         RegionOfInterest regionInput{};
         regionInput.timeTag = regionsMsgPayload.timeTag[index];
         regionInput.regionSize << regionsMsgPayload.width[index], regionsMsgPayload.height[index];
-        // The input regions are top-left corner + size; the region center is corner + size / 2
-        const Eigen::Vector2i regionCorner(regionsMsgPayload.cornerX[index], regionsMsgPayload.cornerY[index]);
-        regionInput.regionCenter = regionCorner + regionInput.regionSize / 2;
-        regionInput.centerOfBrightness = regionInput.regionCenter;
+        regionInput.regionCorner << regionsMsgPayload.cornerX[index], regionsMsgPayload.cornerY[index];
+        // The input payload has no center of brightness; use the region center, corner + size / 2
+        regionInput.centerOfBrightness = regionInput.regionCorner + (regionInput.regionSize / 2);
         regionInput.numberOfPixels = regionsMsgPayload.numberOfPixels[index];
         regionsInput.at(index) = regionInput;
     }
 
     // Process regions through algorithm
-    const auto [timeTag, regionCenter, regionSize, centerOfBrightness, numberOfPixels] =
+    const auto [timeTag, regionCorner, regionSize, centerOfBrightness, numberOfPixels] =
         this->algorithm->update(regionsInput);
-    // Convert result back to message payload format
+    // Convert result back to message payload format. The output message gives the region center, corner + size / 2
+    const Eigen::Vector2i regionCenter = regionCorner + (regionSize / 2);
     const RegionOfInterestMsgF32Payload regionOutMsgPayload{.timeTag = timeTag,
                                                             .centerX = regionCenter.x(),
                                                             .centerY = regionCenter.y(),

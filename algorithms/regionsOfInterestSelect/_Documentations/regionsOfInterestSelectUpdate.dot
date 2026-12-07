@@ -23,10 +23,10 @@ digraph regionsOfInterestSelectUpdate {
     close [label="Count the valid regions near that center\nN_close = #{ ‖pᵢ − p̄‖ < d_max }"];
     merge [label="Two or more regions\nnear the center?\nN_close ≥ 2", shape=diamond, style="filled", fillcolor="#fff4cc"];
 
-    passThrough [label="Regions are far apart\nreturn the largest region as is", fillcolor="#e6f2e6"];
+    passThrough [label="Regions are far apart\nreturn the largest region", fillcolor="#e6f2e6"];
     merged [label="Nearby regions are pieces of one target\nmerge all valid regions at the center\np = p̄,  N = Σ Nᵢ,  timeTag = 0", fillcolor="#e6f2e6"];
 
-    size [label="Set the output box size\nw = h = ⌊d_max / √2⌋"];
+    size [label="Set the output box size and corner,\ncentered on the center of brightness p\nw = h = ⌊d_max / √2⌋,  corner = p − ⌊[w, h] / 2⌋"];
     publish [label="Return the selected region", fillcolor="#d5ecd5"];
 
     start -> window;

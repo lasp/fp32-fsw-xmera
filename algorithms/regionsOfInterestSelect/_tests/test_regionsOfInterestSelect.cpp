@@ -127,7 +127,7 @@ TEST_F(RegionsOfInterestSelectAlgorithmTest, SingleRegion) {
 
     regions[0].numberOfPixels = 100;
     regions[0].centerOfBrightness << 512, 384;
-    regions[0].regionCenter << 512, 384;
+    regions[0].regionCorner << 487, 359;  // center (512, 384)
     regions[0].regionSize << 50, 50;
 
     RegionOfInterest result = algorithm.update(regions);
@@ -435,7 +435,7 @@ TEST(RegionsOfInterestSelectTest, SingleBrightTarget) {
 
     regions[0].numberOfPixels = 250;
     regions[0].centerOfBrightness << 512, 384;
-    regions[0].regionCenter << 512, 384;
+    regions[0].regionCorner << 502, 374;  // center (512, 384)
     regions[0].regionSize << 20, 20;
     regions[0].timeTag = 1.0;
 
@@ -632,7 +632,7 @@ TEST(RegionsOfInterestSelectPropertyTest, OutputIndependentOfInputOrder) {
             }
             const RegionOfInterest result = algorithm.update(regions);
             EXPECT_EQ(expected.timeTag, result.timeTag);
-            EXPECT_EQ(expected.regionCenter, result.regionCenter);
+            EXPECT_EQ(expected.regionCorner, result.regionCorner);
             EXPECT_EQ(expected.regionSize, result.regionSize);
             EXPECT_EQ(expected.centerOfBrightness, result.centerOfBrightness);
             EXPECT_EQ(expected.numberOfPixels, result.numberOfPixels);

@@ -127,7 +127,7 @@ void fuzzOutputInvariants(int32_t maxSeparation,
     if (out.numberOfPixels == 0) {
         EXPECT_EQ(out.timeTag, 0.0);
         EXPECT_TRUE(out.centerOfBrightness.isZero());
-        EXPECT_TRUE(out.regionCenter.isZero());
+        EXPECT_TRUE(out.regionCorner.isZero());
         EXPECT_TRUE(out.regionSize.isZero());
         return;
     }
@@ -163,13 +163,16 @@ void fuzzOutputInvariants(int32_t maxSeparation,
     EXPECT_LE(2 * n * n, sepSquared);
     EXPECT_GT(2 * (n + 1) * (n + 1), sepSquared);
 
-    // Output is either one input region passed through, or a merge at the barycenter
-    const bool merged = out.timeTag == 0.0 && out.regionCenter == out.centerOfBrightness;
+    // Output region is centered on its center of brightness
+    EXPECT_EQ(out.regionCorner, out.centerOfBrightness - (out.regionSize / 2));
+
+    // Output is either one input region passed through, or a merge at the barycenter (zero time tag)
+    const bool merged = out.timeTag == 0.0;
     bool passedThrough = false;
     for (const auto& region : s.regions) {
-        passedThrough = passedThrough || (out.timeTag == region.timeTag && out.regionCenter == region.regionCenter &&
-                                          out.centerOfBrightness == region.centerOfBrightness &&
-                                          out.numberOfPixels == region.numberOfPixels);
+        passedThrough =
+            passedThrough || (out.timeTag == region.timeTag && out.centerOfBrightness == region.centerOfBrightness &&
+                              out.numberOfPixels == region.numberOfPixels);
     }
     EXPECT_TRUE(merged || passedThrough);
 }
