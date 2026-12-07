@@ -83,6 +83,7 @@ void RegionsOfInterestPrune::updateState(uint64_t callTime) {
         // litPixelCount is saturated at UINT32_MAX; clamp so the int field cannot wrap negative.
         output.numberOfPixels[k] =
             static_cast<int>(std::min(candidate.litPixelCount, static_cast<uint32_t>(std::numeric_limits<int>::max())));
+        output.intensity[k] = static_cast<float>(candidate.intensity);
     }
     this->regionsIdentifiedOutMsg.write(output, moduleID, callTime);
 }

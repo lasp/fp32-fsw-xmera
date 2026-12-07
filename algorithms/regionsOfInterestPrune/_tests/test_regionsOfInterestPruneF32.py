@@ -8,7 +8,7 @@ adapter adds and what downstream modules rely on:
     test_unlinked_input_raises     reset() rejects a missing rowColSumInMsg or binGridInMsg
     test_invalid_config_raises     reset() rejects centralPoint, alphaAreaPruneScaling, distanceScale or distanceExponent
                                    out of range
-    test_single_object_published   corner, size, numberOfPixels and timeTag of one published region
+    test_single_object_published   corner, size, numberOfPixels, intensity and timeTag of one published region
     test_at_most_two_published     no more than the algorithm's 2 candidates are published
     test_highest_cost_region_first regions are published highest cost first, not closest first
     test_bypass_closest_region_first with the cost function bypassed, the region closest to centralPoint is first
@@ -138,6 +138,7 @@ def published(recorder, step=-1):
             "width": recorder.width[step][k],
             "height": recorder.height[step][k],
             "numberOfPixels": recorder.numberOfPixels[step][k],
+            "intensity": recorder.intensity[step][k],
             "timeTag": recorder.timeTag[step][k],
         }
         for k in range(recorder.numberOfRegions[step])
@@ -213,6 +214,7 @@ def test_invalid_config_raises(field, value, message):
 def test_single_object_published():
     """One object: the published region carries its top-left corner (cornerX = column,
     cornerY = row), its size, its 120 lit pixels (min of the row-span and col-span pixel counts),
+    its intensity (10 x 12 pixels of value 200 = 24000, the min of the row-span and col-span sums)
     and the step time.
     """
     pruner = make_pruner()
@@ -225,6 +227,7 @@ def test_single_object_published():
     assert (region["cornerX"], region["cornerY"]) == (145, 95)
     assert (region["width"], region["height"]) == (12, 10)
     assert region["numberOfPixels"] == 120
+    assert region["intensity"] == 24000
     assert region["timeTag"] == pytest.approx(STEP_SEC)
 
 
@@ -239,6 +242,7 @@ def test_at_most_two_published():
     assert recorder.numberOfRegions[0] == CANDIDATES_OUT_MAX
     for k in range(CANDIDATES_OUT_MAX, MAX_NUMBER_REGIONS):
         assert recorder.width[0][k] == 0 and recorder.height[0][k] == 0 and recorder.numberOfPixels[0][k] == 0
+        assert recorder.intensity[0][k] == 0
 
 
 def test_highest_cost_region_first():

@@ -12,6 +12,7 @@ typedef struct {
     int width[MAX_NUMBER_REGIONS];           //!< [pix] region width
     int height[MAX_NUMBER_REGIONS];          //!< [pix] region height
     int numberOfPixels[MAX_NUMBER_REGIONS];  //!< [-] number of pixels in the region
+    float intensity[MAX_NUMBER_REGIONS];     //!< [-] estimated intensity: sum of blurred pixel values in the region
 } RegionsIdentifiedMsgF32Payload;
 
 #endif

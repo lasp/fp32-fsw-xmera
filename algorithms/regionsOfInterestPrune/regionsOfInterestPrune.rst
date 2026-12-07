@@ -88,6 +88,11 @@ Published Fields
 - ``cornerX`` is the first column and ``cornerY`` is the first row of the box.
 - ``width`` and ``height`` are the size of the box in pixels.
 - ``numberOfPixels`` is the lit pixel count of the box (Step 2).
+- ``intensity`` is the estimated intensity of the box, :math:`I_\text{box}` (Step 2): the sum of the blurred pixel
+  values above the threshold, as the smaller of the row-span and column-span sums. It is a ``float``, because the
+  sum for a large box can be larger than the 32-bit integer range. It is exact up to :math:`2^{24}` (about 16.7
+  million) and has about 7 significant digits above, the same precision as the cost in Step 4. Like
+  ``numberOfPixels``, it can include light from outside the box (see Limitations).
 - ``timeTag`` is the simulation time of the update, in seconds.
 
 The entries after ``numberOfRegions`` are zero.
@@ -415,8 +420,9 @@ Assumptions and Limitations
   also occurs when a streak shares columns (or rows) with the target: the spans merge, the box of the target becomes
   as wide as the streak, and with :math:`\alpha = 1` its cost decreases. A distance term (:math:`g > 0`) puts the
   target first again.
-- **numberOfPixels can be too large.** :math:`\min(P_r, P_c)` includes the lit pixels outside the box on its rows
-  and on its columns. When the target shares rows with one object and columns with another, both counts include
-  other pixels, and ``numberOfPixels`` is larger than the number of lit pixels in the box.
+- **numberOfPixels and intensity can be too large.** :math:`\min(P_r, P_c)` and :math:`\min(I_r, I_c)` include the
+  lit pixels outside the box on its rows and on its columns. When the target shares rows with one object and
+  columns with another, both sums include other pixels, and ``numberOfPixels`` and ``intensity`` are larger than
+  the values for the box alone.
 - **The module does not have a minimum object size.** A single lit pixel, for example a hot pixel or a star, has a
   small area. With :math:`\alpha = 1` its cost can be high, and it can become R1.
