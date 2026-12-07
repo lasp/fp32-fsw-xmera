@@ -12,7 +12,8 @@ pytestmark = pytest.mark.skipif(
 )
 
 # Outputs are integer pixel values computed exactly, so all checks are exact.
-# The input payload has no center-of-brightness fields; the adapter uses centerX/centerY.
+# The input regions are top-left corner + size. The payload has no center-of-brightness fields; the adapter uses
+# each region's center, cornerX/cornerY + width/height // 2.
 
 @pytest.mark.parametrize('num_regions, use_windowing', [
     (1, False),
@@ -119,8 +120,8 @@ def test_single_region_basic(show_plots):
     # Create input message with single region (slot 1; slots 0 and 2 are empty)
     regions_msg_payload = messaging.RegionsIdentifiedMsgF32Payload()
     regions_msg_payload.numberOfPixels      = [0,   250, 0]
-    regions_msg_payload.centerX             = [0,   512, 0]
-    regions_msg_payload.centerY             = [0,   384, 0]
+    regions_msg_payload.cornerX             = [0,   502, 0]  # center 512
+    regions_msg_payload.cornerY             = [0,   374, 0]  # center 384
     regions_msg_payload.width               = [0,    20, 0]
     regions_msg_payload.height              = [0,    20, 0]
     regions_msg_payload.timeTag             = [0.0, 0.0, 0.0]
@@ -198,8 +199,9 @@ def test_region_merging(show_plots):
     # Create two close regions
     regions_msg_payload = messaging.RegionsIdentifiedMsgF32Payload()
     regions_msg_payload.numberOfPixels      = [100, 80, 0]
-    regions_msg_payload.centerX             = [500, 510, 0]
-    regions_msg_payload.centerY             = [400, 405, 0]
+    # Zero width and height, so each corner is also the region center
+    regions_msg_payload.cornerX             = [500, 510, 0]
+    regions_msg_payload.cornerY             = [400, 405, 0]
 
     regions_input_msg = messaging.RegionsIdentifiedMsgF32().write(regions_msg_payload)
     roi_module.roisInMsg.subscribeTo(regions_input_msg)
@@ -246,8 +248,9 @@ def test_windowing(show_plots):
     # Create regions: one inside window, one outside
     regions_msg_payload = messaging.RegionsIdentifiedMsgF32Payload()
     regions_msg_payload.numberOfPixels      = [100, 200, 0]
-    regions_msg_payload.centerX             = [500, 100, 0]
-    regions_msg_payload.centerY             = [380, 100, 0]
+    # Zero width and height, so each corner is also the region center
+    regions_msg_payload.cornerX             = [500, 100, 0]
+    regions_msg_payload.cornerY             = [380, 100, 0]
 
     regions_input_msg = messaging.RegionsIdentifiedMsgF32().write(regions_msg_payload)
     roi_module.roisInMsg.subscribeTo(regions_input_msg)
@@ -306,10 +309,12 @@ def region_identification(show_plots, num_regions, use_windowing):
 
     n = min(num_regions, len(test_regions))
     regions_msg_payload.numberOfPixels      = [test_regions[i]['pixels'] if i < n else 0   for i in range(3)]
-    regions_msg_payload.centerX             = [test_regions[i]['x']      if i < n else 0   for i in range(3)]
-    regions_msg_payload.centerY             = [test_regions[i]['y']      if i < n else 0   for i in range(3)]
-    regions_msg_payload.width               = [15                         if i < n else 0   for i in range(3)]
-    regions_msg_payload.height              = [15                         if i < n else 0   for i in range(3)]
+    # The test regions give centers; the payload takes the top-left corner, center - size // 2
+    size = 15
+    regions_msg_payload.cornerX             = [test_regions[i]['x'] - size // 2 if i < n else 0 for i in range(3)]
+    regions_msg_payload.cornerY             = [test_regions[i]['y'] - size // 2 if i < n else 0 for i in range(3)]
+    regions_msg_payload.width               = [size                         if i < n else 0   for i in range(3)]
+    regions_msg_payload.height              = [size                         if i < n else 0   for i in range(3)]
     regions_msg_payload.timeTag             = [i * 0.1                   if i < n else 0.0 for i in range(3)]
     regions_input_msg = messaging.RegionsIdentifiedMsgF32().write(regions_msg_payload)
     roi_module.roisInMsg.subscribeTo(regions_input_msg)

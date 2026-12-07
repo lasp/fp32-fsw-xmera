@@ -28,8 +28,9 @@ void RegionsOfInterestSelect::reset(uint64_t /*currentSimNanos*/) {
  *
  * This method performs the complete processing workflow:
  * 1. Reads the input message containing an array of detected regions
- * 2. Converts the message payload format to RegionOfInterest structures (the center of
- *    brightness is set to the region center, as the input payload carries no brightness centroid)
+ * 2. Converts the message payload format to RegionOfInterest structures. The input regions are top-left
+ *    corner + size, so the region center is computed as corner + size / 2. The center of brightness is set
+ *    to the region center, as the input payload carries no brightness centroid
  * 3. Calls the algorithm's update method to identify the key ROI
  * 4. Converts the result back to message payload format
  * 5. Writes the output message with timing information
@@ -50,9 +51,11 @@ void RegionsOfInterestSelect::updateState(const uint64_t currentSimNanos) {
     for (size_t index = 0; index < MAX_NUMBER_REGIONS; ++index) {
         RegionOfInterest regionInput{};
         regionInput.timeTag = regionsMsgPayload.timeTag[index];
-        regionInput.regionCenter << regionsMsgPayload.centerX[index], regionsMsgPayload.centerY[index];
         regionInput.regionSize << regionsMsgPayload.width[index], regionsMsgPayload.height[index];
-        regionInput.centerOfBrightness << regionsMsgPayload.centerX[index], regionsMsgPayload.centerY[index];
+        // The input regions are top-left corner + size; the region center is corner + size / 2
+        const Eigen::Vector2i regionCorner(regionsMsgPayload.cornerX[index], regionsMsgPayload.cornerY[index]);
+        regionInput.regionCenter = regionCorner + regionInput.regionSize / 2;
+        regionInput.centerOfBrightness = regionInput.regionCenter;
         regionInput.numberOfPixels = regionsMsgPayload.numberOfPixels[index];
         regionsInput.at(index) = regionInput;
     }
