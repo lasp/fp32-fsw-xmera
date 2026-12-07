@@ -79,9 +79,29 @@ TEST(RegionsOfInterestPruneTest, ReferencePointSelectsSpans) {
     EXPECT_EQ(corners(testRegionsOfInterestPrune(f, Eigen::Vector2i(99, 99), kIntensityOnly)), bottomRight);
 }
 
-// Row spans at distances 0, 10, 10, 20, 20 from centralPoint.y() = 50: the second slot is a tie between the span
-// at row 39 (earlier) and row 59 (later); the earlier one is kept.
-TEST(RegionsOfInterestPruneTest, EarlierSpanWinsDistanceTieAtCutoff) {
+// Distance ties at the cutoff: row spans at distances 0, 10, 10 (and 20, 20) from centralPoint.y() = 50, all on
+// one col span. The second slot is a tie between the span at row 39 (earlier) and the span at row 59 (later).
+
+// Equally close: the brighter span wins, even with fewer lit pixels. Row 39: 2x4 at 50 (8 px, intensity 400);
+// row 59: 2x2 at 200 (4 px, intensity 800).
+TEST(RegionsOfInterestPruneTest, BrighterSpanWinsDistanceTie) {
+    const Frame f = makeFrame(kRows, kCols, kTile, {{49, 10, 2, 2, 100}, {39, 10, 2, 4, 50}, {59, 10, 2, 2, 200}});
+    const RoiCandidates out = testRegionsOfInterestPrune(f, kCentralPoint, kIntensityOnly);
+    const std::set<std::pair<uint32_t, uint32_t>> expected{{49, 10}, {59, 10}};
+    EXPECT_EQ(corners(out), expected);
+}
+
+// Equally close and equally bright: the span with more lit pixels wins. Row 39: 2x2 at 100 (4 px, intensity 400);
+// row 59: 2x4 at 50 (8 px, intensity 400).
+TEST(RegionsOfInterestPruneTest, LargerSpanWinsDistanceAndIntensityTie) {
+    const Frame f = makeFrame(kRows, kCols, kTile, {{49, 10, 2, 2, 100}, {39, 10, 2, 2, 100}, {59, 10, 2, 4, 50}});
+    const RoiCandidates out = testRegionsOfInterestPrune(f, kCentralPoint, kIntensityOnly);
+    const std::set<std::pair<uint32_t, uint32_t>> expected{{49, 10}, {59, 10}};
+    EXPECT_EQ(corners(out), expected);
+}
+
+// Equal distance, intensity and pixel count (identical 2x2 objects): the earlier span (row 39) is kept.
+TEST(RegionsOfInterestPruneTest, EarlierSpanWinsFullTieAtCutoff) {
     const Frame f = makeFrame(
         kRows,
         kCols,
@@ -356,16 +376,16 @@ TEST(RegionsOfInterestPruneTest, AlphaSweepSwitchesToSmallBoxAboveCrossover) {
 }
 
 // Bypass: bypassCostFunction switches the cost function off. On the equal-distance scene, where the cost
-// decides with alpha in [-1, 1], the boxes now keep the order they were formed in: the row spans tie on
-// distance, so the earlier one (the small box's, row 10) comes first, and the large box second, although it
-// is 8x brighter. score is not computed (0).
+// decides with alpha in [-1, 1], the boxes now keep the order they were formed in. The row spans tie on
+// distance, so Step 1's tie-break puts the brighter one (the large box's, row 85, intensity 3200 vs 400) first,
+// and the large box is formed and ranked first. score is not computed (0).
 TEST(RegionsOfInterestPruneTest, BypassFlagSkipsCostFunction) {
     const Frame f = equalDistanceSmallAndLarge();
     const RoiCandidates out = testRegionsOfInterestPrune(
         f, kCentralPoint, kIntensityOnly, DEFAULT_DISTANCE_SCALE, DEFAULT_DISTANCE_EXPONENT, true);
     ASSERT_EQ(out.numCandidates, 2U);
-    EXPECT_EQ(out.candidates[0].row, kSmallRow);
-    EXPECT_EQ(out.candidates[1].row, kLargeRow);
+    EXPECT_EQ(out.candidates[0].row, kLargeRow);
+    EXPECT_EQ(out.candidates[1].row, kSmallRow);
     EXPECT_EQ(out.candidates[0].score, 0.0F);
     EXPECT_EQ(out.candidates[1].score, 0.0F);
 }

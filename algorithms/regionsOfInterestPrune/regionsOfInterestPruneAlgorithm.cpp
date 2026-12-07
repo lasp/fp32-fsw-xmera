@@ -115,9 +115,11 @@ float distanceToReference(const RoiCandidateEntry& candidate, float referenceRow
 
 /*! Scans a 1-D count array for contiguous non-zero spans and keeps the Capacity spans whose midpoints
  *  (start + length/2) are closest to the reference coordinate, in a single forward pass.  Each
- *  finished span is insertion-sorted into a fixed-capacity buffer (O(N * Capacity)); when the buffer
- *  is full, a span replaces the current farthest only if it is strictly closer, so on ties the
- *  earlier span wins.  Spans are found from the counts; each span also sums the matching intensities.
+ *  finished span is insertion-sorted into a fixed-capacity buffer (O(N * Capacity)). Spans are ranked by
+ *  distance ascending; equally close spans by intensity descending, then by lit pixel count descending; spans
+ *  equal on all three keep their scan order (the earlier span wins). When the buffer is full, a span replaces
+ *  the current last one only if it ranks strictly before it.  Spans are found from the counts; each span also
+ *  sums the matching intensities.
  @return ClosestSpans holding at most Capacity spans, sorted by distance ascending.
  @param counts       Span over the 1-D above-threshold pixel count array.
  @param intensities  Span over the 1-D intensity array, same length as counts.
@@ -128,6 +130,17 @@ RegionsOfInterestPruneAlgorithm::ClosestSpans<Capacity> RegionsOfInterestPruneAl
     std::span<const uint16_t> counts,
     std::span<const uint32_t> intensities,
     float reference) {
+    // Closer first; equally close: brighter first, then more lit pixels first.
+    const auto ranksBefore = [](const SpanEntry& a, const SpanEntry& b) {
+        if (a.distance < b.distance || b.distance < a.distance) {
+            return a.distance < b.distance;
+        }
+        if (a.intensity != b.intensity) {
+            return a.intensity > b.intensity;
+        }
+        return a.litPixels > b.litPixels;
+    };
+
     ClosestSpans<Capacity> closest;
     const auto n = static_cast<uint32_t>(counts.size());
     uint32_t pos = 0;
@@ -151,23 +164,20 @@ RegionsOfInterestPruneAlgorithm::ClosestSpans<Capacity> RegionsOfInterestPruneAl
         const SpanEntry span{
             .start = spanStart, .length = length, .litPixels = litPixels, .intensity = intensity, .distance = distance};
 
-        // Append if there is room, otherwise overwrite the farthest kept span if this one is closer.
+        // Append if there is room, otherwise overwrite the last kept span if this one ranks before it.
         uint32_t slot = 0;
         if (closest.count < Capacity) {
             slot = closest.count++;
-        } else if (distance < closest.data[Capacity - 1].distance) {
+        } else if (ranksBefore(span, closest.data[Capacity - 1])) {
             slot = Capacity - 1;
         } else {
             continue;
         }
-        // Insert the new span after every kept span that is not farther, so data[0..count) stays sorted and equally
-        // close spans keep their scan order. upper_bound finds that place; shift_right moves the farther spans one
-        // slot right (dropping the farthest when the list was full).
+        // Insert the new span after every kept span that does not rank after it, so data[0..count) stays sorted and
+        // fully tied spans keep their scan order. upper_bound finds that place; shift_right moves the later spans one
+        // slot right (dropping the last when the list was full).
         const std::span<SpanEntry> kept{closest.data};
-        const auto insertAt =
-            std::upper_bound(kept.begin(), kept.begin() + slot, span, [](const SpanEntry& a, const SpanEntry& b) {
-                return a.distance < b.distance;
-            });
+        const auto insertAt = std::upper_bound(kept.begin(), kept.begin() + slot, span, ranksBefore);
         std::shift_right(insertAt, kept.begin() + slot + 1, 1);
         *insertAt = span;
     }

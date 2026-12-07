@@ -190,7 +190,8 @@ class RegionsOfInterestPruneConfig final {
  *  and returns a RoiCandidates.  Pipeline stages:
  *    1. Single pass over rowSums / colSums: find contiguous non-zero spans, accumulate per-span
  *       pixel counts and intensities, and keep the ROW_SPANS_MAX / COL_SPANS_MAX spans whose
- *       midpoints are closest to the reference row / col.
+ *       midpoints are closest to the reference row / col (equally close: higher intensity, then more lit
+ *       pixels, then the earlier span).
  *    2. Cross-product of the kept spans → bounding boxes with intensity = min(row, col span intensity) and,
  *       with 2 row and 2 col spans, mismatch factor M = 1 + m(row span, col span), so a ghost box whose spans
  *       disagree gets a larger M (see buildCandidates); M = 1 for any other span layout.
@@ -226,7 +227,8 @@ class RegionsOfInterestPruneAlgorithm final {
         uint64_t intensity{};  //!< [-] Accumulated intensity over the span
         float distance{};      //!< [px] |span midpoint - reference coordinate|
     };
-    //!< Fixed-capacity closest-K span list: data[0..count) are valid, sorted by distance ascending.
+    //!< Fixed-capacity closest-K span list: data[0..count) are valid, sorted by distance ascending (ties: intensity,
+    //!< then lit pixels, both descending).
     template <uint32_t Capacity>
     struct ClosestSpans {
         uint32_t count{};

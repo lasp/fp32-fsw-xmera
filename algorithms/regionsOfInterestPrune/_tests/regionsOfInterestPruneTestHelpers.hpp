@@ -117,7 +117,8 @@ inline RoiCandidates runAlgorithm(const Frame& f,
 // code with the algorithm under test:
 //   1. contiguous non-zero count spans, each summing its counts (pixels) and intensities; keep the
 //      ROW_SPANS_MAX / COL_SPANS_MAX whose midpoints are closest to the reference row / col, centralPoint.y() /
-//      centralPoint.x() (stable: an earlier span wins a distance tie),
+//      centralPoint.x(); equally close spans rank by intensity, then pixels, both descending (stable: an earlier
+//      span wins a full tie),
 //   2. row x col cross-product, intensity = min(row-span intensity, col-span intensity), litPixelCount =
 //      min(row-span pixels, col-span pixels); with 2 row and
 //      2 col spans, mismatchFactor M = 1 + relative mismatch of the box's row/col span pixels + intensities,
@@ -160,8 +161,16 @@ inline std::vector<RefSpan> referenceClosestSpans(const std::vector<uint16_t>& c
         s.distance = fabsf((static_cast<float>(s.start) + (static_cast<float>(s.length) / 2.0F)) - reference);
         spans.push_back(s);
     }
-    std::stable_sort(
-        spans.begin(), spans.end(), [](const RefSpan& a, const RefSpan& b) { return a.distance < b.distance; });
+    // Closer first; equally close: brighter first, then more pixels first; fully tied spans keep scan order.
+    std::stable_sort(spans.begin(), spans.end(), [](const RefSpan& a, const RefSpan& b) {
+        if (a.distance != b.distance) {
+            return a.distance < b.distance;
+        }
+        if (a.intensity != b.intensity) {
+            return a.intensity > b.intensity;
+        }
+        return a.pixels > b.pixels;
+    });
     if (spans.size() > keep) {
         spans.resize(keep);
     }

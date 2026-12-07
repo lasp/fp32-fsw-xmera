@@ -224,7 +224,9 @@ where :math:`s` is the first row of the span and :math:`L` is its length. For a 
   smallest distance.
 - It keeps these spans in a small list that is sorted by distance. Thus, the algorithm does not keep all of the
   spans, and the memory does not change with the image size.
-- If two spans have the same distance at the cutoff, the earlier span stays.
+- If two spans have the same distance, the span with the larger intensity :math:`I` comes first. If the intensities
+  are also equal, the span with more lit pixels :math:`P` comes first. If all three are equal, the earlier span
+  comes first.
 
 .. figure:: _Documentation/Figures/fig_step1_row_scan.png
     :width: 100%
