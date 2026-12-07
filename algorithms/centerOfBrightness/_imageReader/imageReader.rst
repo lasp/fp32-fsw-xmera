@@ -5,18 +5,17 @@ The ``ImageReaderInterface`` defines a common API for reading and pre-processing
 center-of-brightness module. Two concrete implementations are provided:
 
 - **ImageReaderFromFile** — reads images from disk via OpenCV.
-- **ImageReaderFromMessage** — reads images from a :ref:`CameraImageMsgPayload` message containing encoded
+- **ImageReaderFromMessage** — reads images from a :ref:`CameraImageMsgF32Payload` message containing encoded
   image bytes.
 
-Both implementations share the same image-processing pipeline: BGR-to-grayscale conversion, box blur,
-binary thresholding, non-zero pixel extraction, and windowed filtering. The output is an array of pixel
-coordinates representing the locations of bright pixels within the requested window.
+Both implementations share the same image-processing pipeline: BGR-to-grayscale conversion, box blur and
+binary thresholding. The output is a single-channel 8-bit image where bright pixels are 255 and all others are 0.
 
 
 Interface
 ---------
 
-``ImageReaderInterface`` is an abstract base class with three pure virtual methods:
+``ImageReaderInterface`` is an abstract base class with two pure virtual methods:
 
 .. list-table:: Interface Methods
     :widths: 30 70
@@ -26,16 +25,15 @@ Interface
       - Description
     * - ``getCurrentImageTimeTag(previousTimeTag)``
       - Returns the new image time tag if a newer image is available, or 0 otherwise.
-    * - ``getImageAsArray(center, windowSize, output)``
-      - Reads and processes the image, then writes the pixel coordinates of all bright pixels
-        within the specified window into ``output``. Unused slots are filled with the sentinel
-        value ``(0, 0)``.
+    * - ``getImage()``
+      - Reads and processes the image, then returns the thresholded image (``CV_8UC1``). Returns an empty
+        image if no image is available.
 
 
 Image Processing Pipeline
---------------------------
+-------------------------
 
-Both implementations perform the following steps inside ``getImageAsArray``:
+Both implementations perform the following steps inside ``getImage``:
 
 #. **Load image** — from file (``ImageReaderFromFile``) or from an encoded byte buffer in a message
    (``ImageReaderFromMessage``).
@@ -43,15 +41,13 @@ Both implementations perform the following steps inside ``getImageAsArray``:
 #. **Box blur** — ``cv::blur`` with a kernel of size ``blurSize × blurSize`` pixels.
 #. **Binary threshold** — pixels with intensity above ``pixelThreshold`` are set to 255; all others
    are set to 0.
-#. **Find non-zero pixels** — ``cv::findNonZero`` returns the coordinates of all white pixels.
-#. **Window filtering** — only coordinates that fall within the window
-   ``[center - size/2, center + size/2)`` are kept. The result is written into the output array.
 
-The maximum supported window size is 1024 × 1024 pixels (``kMaxWindowSize = 1,048,576``).
+The region of interest is not used by the reader. The center of brightness algorithm selects the bright pixels
+within the region of interest.
 
 
 ImageReaderFromFile
----------------
+-------------------
 
 Reads images from disk using ``cv::imread``.
 
@@ -64,7 +60,7 @@ Reads images from disk using ``cv::imread``.
       - Description
     * - ``setFileName`` / ``getFileName``
       - \-
-      - Path to the image file to read. Must be set before calling ``getImageAsArray``.
+      - Path to the image file to read. Must be set before calling ``getImage``.
     * - ``setBlurSize`` / ``getBlurSize``
       - px
       - Box blur kernel size. Set to 1 for no blurring.
@@ -76,16 +72,16 @@ Reads images from disk using ``cv::imread``.
 
 Python example::
 
-    reader = centerOfBrightness.ImageReaderFromFile()
+    reader = centerOfBrightnessF32.ImageReaderFromFile()
     reader.setFileName("/path/to/image.png")
     reader.setBlurSize(5)
     reader.setPixelThreshold(50)
 
 
 ImageReaderFromMessage
------------------
+----------------------
 
-Reads images from a :ref:`CameraImageMsgPayload` message. The payload must contain a pointer to
+Reads images from a :ref:`CameraImageMsgF32Payload` message. The payload must contain a pointer to
 encoded image bytes (JPEG or PNG) and set ``valid = 1``.
 
 .. list-table:: Configuration
@@ -110,7 +106,7 @@ encoded image bytes (JPEG or PNG) and set ``valid = 1``.
       - Msg Type
       - Description
     * - imageInMsg
-      - :ref:`CameraImageMsgPayload`
+      - :ref:`CameraImageMsgF32Payload`
       - Input message containing encoded image bytes and metadata.
 
 ``getCurrentImageTimeTag`` reads the message and compares ``timeTag`` against the provided
@@ -118,7 +114,7 @@ encoded image bytes (JPEG or PNG) and set ``valid = 1``.
 
 Python example::
 
-    reader = centerOfBrightness.ImageReaderFromMessage()
+    reader = centerOfBrightnessF32.ImageReaderFromMessage()
     reader.setBlurSize(5)
     reader.setPixelThreshold(50)
     reader.imageInMsg.subscribeTo(cameraImageMsg)
