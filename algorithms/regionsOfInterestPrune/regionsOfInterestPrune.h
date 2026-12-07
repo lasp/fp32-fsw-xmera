@@ -27,9 +27,10 @@ class RegionsOfInterestPrune : public SysModel {
     void reconfigure() const;
 
     // Phase 1: Public config properties -- set before reset().
-    //!< [px] Reference point: x() = column in [0, MAX_IMAGE_COLS], y() = row in [0, MAX_IMAGE_ROWS], as positions
-    //!< on the pixel edges (pixel p's center is p + 0.5); the published cornerX/cornerY are pixel numbers
-    Eigen::Vector2i centralPoint{DEFAULT_CENTRAL_POINT_X, DEFAULT_CENTRAL_POINT_Y};
+    //!< [px] Reference point: x() = column in (0, MAX_IMAGE_COLS), y() = row in (0, MAX_IMAGE_ROWS), image edges
+    //!< excluded, as fractional positions on the pixel edges (pixel p's center is p + 0.5); the published
+    //!< cornerX/cornerY are pixel numbers
+    Eigen::Vector2f centralPoint{DEFAULT_CENTRAL_POINT_X, DEFAULT_CENTRAL_POINT_Y};
     float alphaAreaPruneScaling = DEFAULT_ALPHA_AREA_PRUNE_SCALING;  //!< [-] In [-1, 1]; the area term of the cost
     float distanceScale = DEFAULT_DISTANCE_SCALE;        //!< [px] > 0; d0 in the cost's distance term (1 + d / d0)^g
     float distanceExponent = DEFAULT_DISTANCE_EXPONENT;  //!< [-] In [0, 5]; g in the distance term, 0 = off

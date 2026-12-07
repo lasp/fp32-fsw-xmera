@@ -112,9 +112,11 @@ the valid range causes an ``fsw::invalid_argument`` exception, and the module do
       - Valid range
       - Description
     * - ``centralPoint``
-      - x: 0 to 4096 (``MAX_IMAGE_COLS``), y: 0 to 3000 (``MAX_IMAGE_ROWS``)
-      - [px] Reference point ``[x, y]`` (``Eigen::Vector2i``): x is the column, y the row, as positions on the
-        pixel edges (see below). The default is ``[2048, 1500]``, the center of the full image.
+      - x: more than 0 and less than 4096 (``MAX_IMAGE_COLS``), y: more than 0 and less than 3000
+        (``MAX_IMAGE_ROWS``)
+      - Reference point ``[x, y]``: x is the column, y the row, as fractional positions on the pixel edges
+        (see below). The image edges (0, 4096, 3000), positions outside the image, :math:`\pm\infty` and NaN
+        are not valid. The default is ``[2048, 1500]``, the center of the full image.
     * - ``alphaAreaPruneScaling``
       - -1 to 1
       - [-] Effect of the box area on the cost: the area exponent of the cost is :math:`\alpha`. Values below
@@ -140,8 +142,9 @@ the valid range causes an ``fsw::invalid_argument`` exception, and the module do
 - ``cornerX`` and ``cornerY`` are **pixel numbers**: the first column and row of the box. They go from 0 to
   4095 and from 0 to 2999.
 - ``centralPoint`` is a **position on the pixel edges**, like the marks on a ruler. Pixel :math:`p` covers the
-  positions :math:`p` to :math:`p + 1`, so its center is at :math:`p + 0.5`. The positions go from 0 (the left
-  or top edge of the image) to 4096 or 3000 (the right or bottom edge).
+  positions :math:`p` to :math:`p + 1`, so its center is at :math:`p + 0.5`. The image goes from 0 (the left
+  or top edge) to 4096 or 3000 (the right or bottom edge). ``centralPoint`` can be any position strictly inside
+  the image, fractions included; the edges themselves are not valid.
 
 ::
 
@@ -153,10 +156,9 @@ often between two pixels. A box with corner :math:`c` and width :math:`w` has it
 example, a box over the columns 2 to 5 has its center at position 4, which is the line between pixel 3 and
 pixel 4. The center of the full image is the position ``[2048, 1500]``, which is the default.
 
-To put the reference point on the center of pixel :math:`(p_x, p_y)`, the exact value is
-:math:`(p_x + 0.5, \; p_y + 0.5)`. ``centralPoint`` is an integer, so ``[p_x, p_y]`` puts it at the top-left corner
-of that pixel, half a pixel from its center. This difference has an effect only when two boxes are at almost the
-same distance.
+To put the reference point on the center of pixel :math:`(p_x, p_y)`, use
+:math:`[p_x + 0.5, \; p_y + 0.5]`. ``[p_x, p_y]`` is the top-left corner of that pixel, half a pixel from its
+center. This difference has an effect only when two boxes are at almost the same distance.
 
 Two-Phase Initialization
 ~~~~~~~~~~~~~~~~~~~~~~~~

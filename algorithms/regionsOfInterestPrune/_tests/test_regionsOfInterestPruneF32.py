@@ -175,10 +175,16 @@ def test_unlinked_input_raises(missing):
 
 
 @pytest.mark.parametrize("field, value, message", [
-    ("centralPoint", [MAX_COLS + 1, CENTRAL_POINT_Y], r"centralPoint\.x"),
-    ("centralPoint", [CENTRAL_POINT_X, MAX_ROWS + 1], r"centralPoint\.y"),
-    ("centralPoint", [-1, CENTRAL_POINT_Y], r"centralPoint\.x"),
-    ("centralPoint", [CENTRAL_POINT_X, -1], r"centralPoint\.y"),
+    ("centralPoint", [0.0, CENTRAL_POINT_Y], r"centralPoint\.x"),
+    ("centralPoint", [CENTRAL_POINT_X, 0.0], r"centralPoint\.y"),
+    ("centralPoint", [MAX_COLS, CENTRAL_POINT_Y], r"centralPoint\.x"),
+    ("centralPoint", [CENTRAL_POINT_X, MAX_ROWS], r"centralPoint\.y"),
+    ("centralPoint", [MAX_COLS + 0.5, CENTRAL_POINT_Y], r"centralPoint\.x"),
+    ("centralPoint", [CENTRAL_POINT_X, MAX_ROWS + 0.5], r"centralPoint\.y"),
+    ("centralPoint", [-0.5, CENTRAL_POINT_Y], r"centralPoint\.x"),
+    ("centralPoint", [CENTRAL_POINT_X, -0.5], r"centralPoint\.y"),
+    ("centralPoint", [float("nan"), CENTRAL_POINT_Y], r"centralPoint\.x"),
+    ("centralPoint", [CENTRAL_POINT_X, float("nan")], r"centralPoint\.y"),
     ("alphaAreaPruneScaling", 5.0, "alphaAreaPruneScaling"),
     ("alphaAreaPruneScaling", 1.5, "alphaAreaPruneScaling"),
     ("alphaAreaPruneScaling", -1.5, "alphaAreaPruneScaling"),
@@ -196,7 +202,7 @@ def test_unlinked_input_raises(missing):
     ("distanceExponent", float("nan"), "distanceExponent"),
 ])
 def test_invalid_config_raises(field, value, message):
-    """reset() rejects a reference point outside the full image (negative included), an alpha outside [-1, 1] or NaN
+    """reset() rejects a reference point on or outside the full image edges (NaN included), an alpha outside [-1, 1] or NaN
     (a negative alpha no longer bypasses the cost function: bypassCostFunction does), a distanceScale that is not above 0 and finite, or a distanceExponent
     outside [0, 5] or NaN."""
     pruner = make_pruner()

@@ -94,7 +94,7 @@ inline Frame makeFrame(uint32_t numRows,
 }
 
 inline RoiCandidates runAlgorithm(const Frame& f,
-                                  const Eigen::Vector2i& centralPoint,
+                                  const Eigen::Vector2f& centralPoint,
                                   float alpha,
                                   float distanceScale = DEFAULT_DISTANCE_SCALE,
                                   float distanceExponent = DEFAULT_DISTANCE_EXPONENT,
@@ -219,7 +219,7 @@ inline uint64_t referenceLitTileSum(const Frame& f, const RoiCandidateEntry& e) 
 //! Steps 1-5: every surviving candidate, ranked (step 6's cut is applied by the caller).
 inline std::vector<RoiCandidateEntry> referenceRegionsOfInterestPrune(
     const Frame& f,
-    const Eigen::Vector2i& centralPoint,
+    const Eigen::Vector2f& centralPoint,
     float alpha,
     float distanceScale = DEFAULT_DISTANCE_SCALE,
     float distanceExponent = DEFAULT_DISTANCE_EXPONENT,
@@ -227,8 +227,8 @@ inline std::vector<RoiCandidateEntry> referenceRegionsOfInterestPrune(
     if (f.numRows > MAX_IMAGE_ROWS || f.numCols > MAX_IMAGE_COLS) {
         return {};
     }
-    const auto referenceRow = static_cast<float>(centralPoint.y());
-    const auto referenceCol = static_cast<float>(centralPoint.x());
+    const float referenceRow = centralPoint.y();
+    const float referenceCol = centralPoint.x();
     const auto rowSpans = referenceClosestSpans(f.rowSums, f.rowIntensities, referenceRow, ROW_SPANS_MAX);
     const auto colSpans = referenceClosestSpans(f.colSums, f.colIntensities, referenceCol, COL_SPANS_MAX);
     if (!referenceGridUsable(f)) {
@@ -299,7 +299,7 @@ inline void expectSameCandidates(const RoiCandidates& out, const std::vector<Roi
 
 //! Run the algorithm on a frame and require it to match the independent reference exactly.
 inline RoiCandidates testRegionsOfInterestPrune(const Frame& f,
-                                                const Eigen::Vector2i& centralPoint,
+                                                const Eigen::Vector2f& centralPoint,
                                                 float alpha,
                                                 float distanceScale = DEFAULT_DISTANCE_SCALE,
                                                 float distanceExponent = DEFAULT_DISTANCE_EXPONENT,
@@ -317,11 +317,19 @@ inline RoiCandidates testRegionsOfInterestPrune(const Frame& f,
 // ---------------------------------------------------------------------------
 
 inline void testRegionsOfInterestPruneSetup() {
-    constexpr auto kMaxCol = static_cast<int32_t>(MAX_IMAGE_COLS);
-    constexpr auto kMaxRow = static_cast<int32_t>(MAX_IMAGE_ROWS);
-    const Eigen::Vector2i kDefaultCentralPoint{DEFAULT_CENTRAL_POINT_X, DEFAULT_CENTRAL_POINT_Y};
-    EXPECT_NO_THROW((void)RegionsOfInterestPruneConfig::create(Eigen::Vector2i(0, 0), 1.0F));
-    EXPECT_NO_THROW((void)RegionsOfInterestPruneConfig::create(Eigen::Vector2i(kMaxCol, kMaxRow), 1.0F));
+    constexpr auto kMaxCol = static_cast<float>(MAX_IMAGE_COLS);
+    constexpr auto kMaxRow = static_cast<float>(MAX_IMAGE_ROWS);
+    constexpr float kInf = std::numeric_limits<float>::infinity();
+    constexpr float kNaN = std::numeric_limits<float>::quiet_NaN();
+    const Eigen::Vector2f kDefaultCentralPoint{DEFAULT_CENTRAL_POINT_X, DEFAULT_CENTRAL_POINT_Y};
+    // centralPoint: anywhere strictly inside the image, fractional included: the nearest floats to the edges, a
+    // pixel center and an arbitrary fraction.
+    for (const Eigen::Vector2f& good : {Eigen::Vector2f(std::nextafter(0.0F, 1.0F), std::nextafter(0.0F, 1.0F)),
+                                        Eigen::Vector2f(std::nextafter(kMaxCol, 0.0F), std::nextafter(kMaxRow, 0.0F)),
+                                        Eigen::Vector2f(0.5F, 0.5F),
+                                        Eigen::Vector2f(2047.25F, 1499.75F)}) {
+        EXPECT_NO_THROW((void)RegionsOfInterestPruneConfig::create(good, 1.0F)) << "centralPoint " << good.transpose();
+    }
     // alpha: [-1, 1], with the cost function on or bypassed.
     for (const float alpha : {-1.0F, 0.0F, 1.0F}) {
         for (const bool bypass : {false, true}) {
@@ -331,11 +339,21 @@ inline void testRegionsOfInterestPruneSetup() {
         }
     }
 
-    // Each coordinate is rejected above its image limit and, since Eigen::Vector2i is signed, below 0.
-    for (const Eigen::Vector2i& bad : {Eigen::Vector2i(kMaxCol + 1, DEFAULT_CENTRAL_POINT_Y),
-                                       Eigen::Vector2i(DEFAULT_CENTRAL_POINT_X, kMaxRow + 1),
-                                       Eigen::Vector2i(-1, DEFAULT_CENTRAL_POINT_Y),
-                                       Eigen::Vector2i(DEFAULT_CENTRAL_POINT_X, -1)}) {
+    // Each coordinate is rejected on the image edges (0 and the image limit), beyond them, at +/-infinity and NaN.
+    for (const Eigen::Vector2f& bad : {Eigen::Vector2f(0.0F, DEFAULT_CENTRAL_POINT_Y),
+                                       Eigen::Vector2f(DEFAULT_CENTRAL_POINT_X, 0.0F),
+                                       Eigen::Vector2f(kMaxCol, DEFAULT_CENTRAL_POINT_Y),
+                                       Eigen::Vector2f(DEFAULT_CENTRAL_POINT_X, kMaxRow),
+                                       Eigen::Vector2f(kMaxCol + 0.5F, DEFAULT_CENTRAL_POINT_Y),
+                                       Eigen::Vector2f(DEFAULT_CENTRAL_POINT_X, kMaxRow + 0.5F),
+                                       Eigen::Vector2f(-0.5F, DEFAULT_CENTRAL_POINT_Y),
+                                       Eigen::Vector2f(DEFAULT_CENTRAL_POINT_X, -0.5F),
+                                       Eigen::Vector2f(kInf, DEFAULT_CENTRAL_POINT_Y),
+                                       Eigen::Vector2f(DEFAULT_CENTRAL_POINT_X, kInf),
+                                       Eigen::Vector2f(-kInf, DEFAULT_CENTRAL_POINT_Y),
+                                       Eigen::Vector2f(DEFAULT_CENTRAL_POINT_X, -kInf),
+                                       Eigen::Vector2f(kNaN, DEFAULT_CENTRAL_POINT_Y),
+                                       Eigen::Vector2f(DEFAULT_CENTRAL_POINT_X, kNaN)}) {
         EXPECT_THROW((void)RegionsOfInterestPruneConfig::create(bad, 1.0F), fsw::invalid_argument)
             << "centralPoint " << bad.transpose();
     }
@@ -358,8 +376,6 @@ inline void testRegionsOfInterestPruneSetup() {
     }
 
     // distanceScale: above 0 and finite. distanceExponent: in [0, MAX_DISTANCE_EXPONENT], not NaN.
-    constexpr float kInf = std::numeric_limits<float>::infinity();
-    constexpr float kNaN = std::numeric_limits<float>::quiet_NaN();
     for (const float distanceScale : {std::numeric_limits<float>::min(), 1.0F, std::numeric_limits<float>::max()}) {
         EXPECT_NO_THROW((void)RegionsOfInterestPruneConfig::create(kDefaultCentralPoint, 1.0F, distanceScale))
             << "distanceScale " << distanceScale;
@@ -387,9 +403,9 @@ inline void testRegionsOfInterestPruneSetup() {
     EXPECT_FALSE(defaults.getBypassCostFunction());
 
     const RegionsOfInterestPruneConfig cfg =
-        RegionsOfInterestPruneConfig::create(Eigen::Vector2i(12, 34), 0.5F, 25.0F, 1.5F, true);
-    EXPECT_EQ(cfg.getCentralPoint().x(), 12);
-    EXPECT_EQ(cfg.getCentralPoint().y(), 34);
+        RegionsOfInterestPruneConfig::create(Eigen::Vector2f(12.25F, 34.75F), 0.5F, 25.0F, 1.5F, true);
+    EXPECT_EQ(cfg.getCentralPoint().x(), 12.25F);
+    EXPECT_EQ(cfg.getCentralPoint().y(), 34.75F);
     EXPECT_EQ(cfg.getAlphaAreaPruneScaling(), 0.5F);
     EXPECT_EQ(cfg.getDistanceScale(), 25.0F);
     EXPECT_EQ(cfg.getDistanceExponent(), 1.5F);
@@ -417,7 +433,7 @@ inline uint64_t rangeSum(const std::vector<T>& v, uint32_t start, uint32_t lengt
 //! bypassCostFunction is set), sorted by score descending then distance ascending (bypass: distance
 //! only), and every slot after numCandidates zero.
 inline void propertyRegionsOfInterestPruneOutputIsWellFormed(const Frame& f,
-                                                             const Eigen::Vector2i& centralPoint,
+                                                             const Eigen::Vector2f& centralPoint,
                                                              float alpha,
                                                              bool bypassCostFunction = false) {
     RoiCandidates out{};
@@ -428,8 +444,8 @@ inline void propertyRegionsOfInterestPruneOutputIsWellFormed(const Frame& f,
         ASSERT_TRUE(referenceGridUsable(f)) << "candidates returned for an unusable grid";
     }
 
-    const auto refRow = static_cast<float>(centralPoint.y());
-    const auto refCol = static_cast<float>(centralPoint.x());
+    const float refRow = centralPoint.y();
+    const float refCol = centralPoint.x();
     for (uint32_t i = 0; i < out.numCandidates; ++i) {
         const auto& c = out.candidates[i];
         ASSERT_GT(c.height, 0U) << "candidate " << i;

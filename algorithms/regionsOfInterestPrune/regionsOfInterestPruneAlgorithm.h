@@ -31,10 +31,10 @@ static constexpr uint64_t MAX_SPAN_LIT_PIXELS =
     std::numeric_limits<uint16_t>::max();
 static_assert(MAX_SPAN_LIT_PIXELS <= std::numeric_limits<uint32_t>::max(), "litPixelCount must fit in uint32_t");
 
-//!< [px] Default reference column (image center). Signed, like the Eigen::Vector2i centralPoint it initializes.
-static constexpr int32_t DEFAULT_CENTRAL_POINT_X = static_cast<int32_t>(MAX_IMAGE_COLS / 2U);
+//!< [px] Default reference column (image center).
+static constexpr float DEFAULT_CENTRAL_POINT_X = static_cast<float>(MAX_IMAGE_COLS) / 2.0F;
 //!< [px] Default reference row (image center).
-static constexpr int32_t DEFAULT_CENTRAL_POINT_Y = static_cast<int32_t>(MAX_IMAGE_ROWS / 2U);
+static constexpr float DEFAULT_CENTRAL_POINT_Y = static_cast<float>(MAX_IMAGE_ROWS) / 2.0F;
 
 //!< alphaAreaPruneScaling: in [-1, 1], the area exponent alpha in the cost. Any other value, NaN included, is
 //!< rejected. The cost function is switched off with bypassCostFunction, not with alpha.
@@ -94,9 +94,10 @@ struct RoiCandidates {
  *
  *  The reference point used for span selection and candidate ranking is the absolute pixel
  *  position centralPoint: centralPoint.x() is the column, centralPoint.y() the row, in full-image pixels.
- *  It is a position on the pixel edges (pixel p covers [p, p + 1], its center is p + 0.5, the image spans
- *  [0, MAX_IMAGE_COLS] x [0, MAX_IMAGE_ROWS]), the same as the box centers (corner + size / 2) it is compared
- *  with. The published cornerX/cornerY are pixel numbers instead (0 to MAX_IMAGE_COLS - 1). Defaults to the
+ *  It is a fractional position on the pixel edges (pixel p covers [p, p + 1], its center is p + 0.5, the image
+ *  spans [0, MAX_IMAGE_COLS] x [0, MAX_IMAGE_ROWS] edge to edge), the same as the box centers
+ *  (corner + size / 2) it is compared with, so it can be placed anywhere inside the image, between pixel centers
+ *  included. The published cornerX/cornerY are pixel numbers instead (0 to MAX_IMAGE_COLS - 1). Defaults to the
  *  full-image center (DEFAULT_CENTRAL_POINT_X, DEFAULT_CENTRAL_POINT_Y).
  *
  *  bypassCostFunction selects how boxes are ranked:
@@ -109,24 +110,25 @@ struct RoiCandidates {
  *      the reference point: distanceExponent 0 ignores it, larger values favor boxes closer to the reference point.
  *  alphaAreaPruneScaling, distanceScale and distanceExponent are not used in bypass, but are still validated.
  *
- *  An instance can only exist if centralPoint.x() is in [0, MAX_IMAGE_COLS], centralPoint.y() is in
- *  [0, MAX_IMAGE_ROWS], alphaAreaPruneScaling is in [MIN_ALPHA_AREA_PRUNE_SCALING, MAX_ALPHA_AREA_PRUNE_SCALING],
- *  distanceScale is above 0 and finite, and distanceExponent is in [0, MAX_DISTANCE_EXPONENT]. Construct via
- *  RegionsOfInterestPruneConfig::create(...); distanceScale and distanceExponent default to DEFAULT_DISTANCE_SCALE
- *  and DEFAULT_DISTANCE_EXPONENT (distance term off), and bypassCostFunction to false (cost used).
+ *  An instance can only exist if centralPoint is strictly inside the image, 0 < centralPoint.x() < MAX_IMAGE_COLS
+ *  and 0 < centralPoint.y() < MAX_IMAGE_ROWS (the image edges are excluded), alphaAreaPruneScaling is in
+ *  [MIN_ALPHA_AREA_PRUNE_SCALING, MAX_ALPHA_AREA_PRUNE_SCALING], distanceScale is above 0 and finite, and
+ *  distanceExponent is in [0, MAX_DISTANCE_EXPONENT]. Construct via RegionsOfInterestPruneConfig::create(...);
+ *  distanceScale and distanceExponent default to DEFAULT_DISTANCE_SCALE and DEFAULT_DISTANCE_EXPONENT (distance
+ *  term off), and bypassCostFunction to false (cost used).
  */
 class RegionsOfInterestPruneConfig final {
    public:
-    static RegionsOfInterestPruneConfig create(const Eigen::Vector2i& centralPoint,
+    static RegionsOfInterestPruneConfig create(const Eigen::Vector2f& centralPoint,
                                                float alphaAreaPruneScaling,
                                                float distanceScale = DEFAULT_DISTANCE_SCALE,
                                                float distanceExponent = DEFAULT_DISTANCE_EXPONENT,
                                                bool bypassCostFunction = false) {
         if (!isValidCentralPointX(centralPoint.x())) {
-            FSW_THROW_INVALID_ARGUMENT("regionsOfInterestPrune: centralPoint.x must be in [0, MAX_IMAGE_COLS]");
+            FSW_THROW_INVALID_ARGUMENT("regionsOfInterestPrune: centralPoint.x must be in (0, MAX_IMAGE_COLS)");
         }
         if (!isValidCentralPointY(centralPoint.y())) {
-            FSW_THROW_INVALID_ARGUMENT("regionsOfInterestPrune: centralPoint.y must be in [0, MAX_IMAGE_ROWS]");
+            FSW_THROW_INVALID_ARGUMENT("regionsOfInterestPrune: centralPoint.y must be in (0, MAX_IMAGE_ROWS)");
         }
         if (!isValidAlphaAreaPruneScaling(alphaAreaPruneScaling)) {
             FSW_THROW_INVALID_ARGUMENT(
@@ -142,9 +144,10 @@ class RegionsOfInterestPruneConfig final {
         return {centralPoint, alphaAreaPruneScaling, distanceScale, distanceExponent, bypassCostFunction};
     }
 
-    // Eigen::Vector2i is signed, so a negative coordinate is possible and rejected here.
-    static bool isValidCentralPointX(int32_t x) { return x >= 0 && static_cast<uint32_t>(x) <= MAX_IMAGE_COLS; }
-    static bool isValidCentralPointY(int32_t y) { return y >= 0 && static_cast<uint32_t>(y) <= MAX_IMAGE_ROWS; }
+    // Strictly inside the image: the edges 0 and MAX_IMAGE_COLS / MAX_IMAGE_ROWS are rejected. NaN fails both
+    // comparisons, and +/-infinity is out of range.
+    static bool isValidCentralPointX(float x) { return x > 0.0F && x < static_cast<float>(MAX_IMAGE_COLS); }
+    static bool isValidCentralPointY(float y) { return y > 0.0F && y < static_cast<float>(MAX_IMAGE_ROWS); }
     // NaN fails both comparisons, and +/-infinity is out of range.
     static bool isValidAlphaAreaPruneScaling(float alpha) {
         return alpha >= MIN_ALPHA_AREA_PRUNE_SCALING && alpha <= MAX_ALPHA_AREA_PRUNE_SCALING;
@@ -158,7 +161,7 @@ class RegionsOfInterestPruneConfig final {
         return distanceExponent >= 0.0F && distanceExponent <= MAX_DISTANCE_EXPONENT;
     }
 
-    Eigen::Vector2i getCentralPoint() const { return centralPoint; }
+    Eigen::Vector2f getCentralPoint() const { return centralPoint; }
     float getAlphaAreaPruneScaling() const { return alphaAreaPruneScaling; }
     float getDistanceScale() const { return distanceScale; }
     float getDistanceExponent() const { return distanceExponent; }
@@ -166,7 +169,7 @@ class RegionsOfInterestPruneConfig final {
 
    private:
     // Private; only reached through the validated create().
-    RegionsOfInterestPruneConfig(const Eigen::Vector2i& centralPoint,
+    RegionsOfInterestPruneConfig(const Eigen::Vector2f& centralPoint,
                                  float alphaAreaPruneScaling,
                                  float distanceScale,
                                  float distanceExponent,
@@ -177,7 +180,7 @@ class RegionsOfInterestPruneConfig final {
           distanceExponent(distanceExponent),
           bypassCostFunction(bypassCostFunction) {}
 
-    Eigen::Vector2i centralPoint;  //!< [px] Reference point (x() = column, y() = row)
+    Eigen::Vector2f centralPoint;  //!< [px] Reference point (x() = column, y() = row)
     float alphaAreaPruneScaling;   //!< [-] In [-1, 1]; the area exponent in the cost
     float distanceScale;           //!< [px] d0 in the distance term (1 + d / d0)^g
     float distanceExponent;        //!< [-] g in the distance term; 0 turns it off

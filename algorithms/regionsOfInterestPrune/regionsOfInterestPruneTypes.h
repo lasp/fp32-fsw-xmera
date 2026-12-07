@@ -64,19 +64,19 @@ typedef struct {
 } RoiBinGrid_c;
 
 /**
- * @brief POD representation of a signed integer 2-vector (Eigen::Vector2i): x is the column, y the row [px].
+ * @brief POD representation of a float 2-vector (Eigen::Vector2f): x is the column, y the row [px].
  */
 typedef struct {
-    int32_t x;
-    int32_t y;
-} Vector2i_c;
+    float x;
+    float y;
+} Vector2f_c;
 
 /**
  * @brief Plain-old-data mirror of the C++ RegionsOfInterestPruneConfig.
- *  - centralPoint [px]: absolute reference point (x = column, y = row) as a position on the pixel edges:
- *    pixel p covers [p, p + 1], so its center is p + 0.5 (cornerX/cornerY are pixel numbers). Must satisfy
- *    0 <= centralPoint.x <= MAX_IMAGE_COLS (4096) and 0 <= centralPoint.y <= MAX_IMAGE_ROWS (3000)
- *    (regionsOfInterestPruneAlgorithm.h).
+ *  - centralPoint [px]: absolute reference point (x = column, y = row) as a fractional position on the pixel
+ *    edges: pixel p covers [p, p + 1], so its center is p + 0.5 (cornerX/cornerY are pixel numbers). Must be
+ *    strictly inside the image, 0 < centralPoint.x < MAX_IMAGE_COLS (4096) and
+ *    0 < centralPoint.y < MAX_IMAGE_ROWS (3000) (regionsOfInterestPruneAlgorithm.h); NaN is rejected.
  *  - alphaAreaPruneScaling [-]: in [-1, 1]; the area exponent in the cost. Any other
  *    value is rejected.
  *  - distanceScale [px]: above 0 and finite; d0 in the cost's distance term (1 + d / d0)^g. Default 50
@@ -88,7 +88,7 @@ typedef struct {
  *  but are still validated.
  */
 typedef struct {
-    Vector2i_c centralPoint;
+    Vector2f_c centralPoint;
     float alphaAreaPruneScaling;
     float distanceScale;
     float distanceExponent;

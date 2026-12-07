@@ -8,7 +8,7 @@ namespace {
 constexpr uint32_t kRows = 100;
 constexpr uint32_t kCols = 100;
 constexpr uint32_t kTile = 10;
-const Eigen::Vector2i kCentralPoint{50, 50};
+const Eigen::Vector2f kCentralPoint{50.0F, 50.0F};
 //! alphaAreaPruneScaling whose area exponent alpha is 0: score is the plain intensity.
 constexpr float kIntensityOnly = 0.0F;
 
@@ -70,13 +70,13 @@ TEST(RegionsOfInterestPruneTest, ClosestSpansAreKept) {
     EXPECT_EQ(corners(out), expected);
 }
 
-// Moving the reference point to a corner changes which spans are closest.
+// Moving the reference point to a corner (the corner pixels' centers) changes which spans are closest.
 TEST(RegionsOfInterestPruneTest, ReferencePointSelectsSpans) {
     const Frame f = fiveObjectDiagonal();
     const std::set<std::pair<uint32_t, uint32_t>> topLeft{{10, 10}, {30, 30}};
     const std::set<std::pair<uint32_t, uint32_t>> bottomRight{{70, 70}, {90, 90}};
-    EXPECT_EQ(corners(testRegionsOfInterestPrune(f, Eigen::Vector2i(0, 0), kIntensityOnly)), topLeft);
-    EXPECT_EQ(corners(testRegionsOfInterestPrune(f, Eigen::Vector2i(99, 99), kIntensityOnly)), bottomRight);
+    EXPECT_EQ(corners(testRegionsOfInterestPrune(f, Eigen::Vector2f(0.5F, 0.5F), kIntensityOnly)), topLeft);
+    EXPECT_EQ(corners(testRegionsOfInterestPrune(f, Eigen::Vector2f(99.0F, 99.0F), kIntensityOnly)), bottomRight);
 }
 
 // Distance ties at the cutoff: row spans at distances 0, 10, 10 (and 20, 20) from centralPoint.y() = 50, all on
@@ -110,6 +110,17 @@ TEST(RegionsOfInterestPruneTest, EarlierSpanWinsFullTieAtCutoff) {
     const RoiCandidates out = testRegionsOfInterestPrune(f, kCentralPoint, kIntensityOnly);
     const std::set<std::pair<uint32_t, uint32_t>> expected{{39, 10}, {49, 10}};
     EXPECT_EQ(corners(out), expected);
+}
+
+// A fractional reference point breaks the tie above: identical 2x2 objects with row-span midpoints 40, 50, 60.
+// At centralPoint.y() = 50 the spans at 40 and 60 tie (the earlier is kept); half a pixel up or down makes one of
+// them strictly closer (9.5 vs 10.5).
+TEST(RegionsOfInterestPruneTest, FractionalReferencePointSelectsSpans) {
+    const Frame f = makeFrame(kRows, kCols, kTile, {{49, 10, 2, 2, 100}, {39, 10, 2, 2, 100}, {59, 10, 2, 2, 100}});
+    const std::set<std::pair<uint32_t, uint32_t>> upper{{39, 10}, {49, 10}};
+    const std::set<std::pair<uint32_t, uint32_t>> lower{{49, 10}, {59, 10}};
+    EXPECT_EQ(corners(testRegionsOfInterestPrune(f, Eigen::Vector2f(50.0F, 49.5F), kIntensityOnly)), upper);
+    EXPECT_EQ(corners(testRegionsOfInterestPrune(f, Eigen::Vector2f(50.0F, 50.5F), kIntensityOnly)), lower);
 }
 
 // ---------------------------------------------------------------------------
@@ -394,7 +405,7 @@ TEST(RegionsOfInterestPruneTest, BypassFlagSkipsCostFunction) {
 TEST(RegionsOfInterestPruneTest, BypassStillRanksClosestFirst) {
     const Frame f = makeFrame(kRows, kCols, kTile, {{10, 10, 4, 4, 300}, {40, 40, 4, 4, 200}, {70, 70, 4, 4, 100}});
     const RoiCandidates out = testRegionsOfInterestPrune(
-        f, Eigen::Vector2i(72, 72), kIntensityOnly, DEFAULT_DISTANCE_SCALE, DEFAULT_DISTANCE_EXPONENT, true);
+        f, Eigen::Vector2f(72.0F, 72.0F), kIntensityOnly, DEFAULT_DISTANCE_SCALE, DEFAULT_DISTANCE_EXPONENT, true);
     ASSERT_EQ(out.numCandidates, 2U);
     EXPECT_EQ(out.candidates[0].row, 70U);
     EXPECT_EQ(out.candidates[1].row, 40U);
@@ -454,7 +465,7 @@ TEST(RegionsOfInterestPruneTest, DistanceExponentZeroLeavesCostUnchanged) {
 //   g = 2: 3200 / 3.42 ~  936 < 1600 -> the box on the reference point ranks first.
 TEST(RegionsOfInterestPruneTest, DistanceExponentPenalisesFarBoxes) {
     const Frame f = makeFrame(kRows, kCols, kTile, {{10, 10, 4, 4, 300}, {40, 40, 4, 4, 200}, {70, 70, 4, 4, 100}});
-    const Eigen::Vector2i reference{72, 72};
+    const Eigen::Vector2f reference{72.0F, 72.0F};
     constexpr float kDistanceScale = 50.0F;
 
     const RoiCandidates gOne = testRegionsOfInterestPrune(f, reference, kIntensityOnly, kDistanceScale, 1.0F);
@@ -473,7 +484,7 @@ TEST(RegionsOfInterestPruneTest, DistanceExponentPenalisesFarBoxes) {
 TEST(RegionsOfInterestPruneTest, DistanceExponentAtMaximumIsUsable) {
     const Frame f = makeFrame(kRows, kCols, kTile, {{10, 10, 4, 4, 300}, {40, 40, 4, 4, 200}, {70, 70, 4, 4, 100}});
     const RoiCandidates out =
-        testRegionsOfInterestPrune(f, Eigen::Vector2i(72, 72), kIntensityOnly, 50.0F, MAX_DISTANCE_EXPONENT);
+        testRegionsOfInterestPrune(f, Eigen::Vector2f(72.0F, 72.0F), kIntensityOnly, 50.0F, MAX_DISTANCE_EXPONENT);
     ASSERT_EQ(out.numCandidates, 2U);
     EXPECT_EQ(out.candidates[0].row, 70U);
 }
@@ -501,7 +512,7 @@ TEST(RegionsOfInterestPruneTest, DistanceTermIgnoredInBypass) {
 // ranks first (the brightest, at 10, is not among the closest spans).
 TEST(RegionsOfInterestPruneTest, RankedByCost) {
     const Frame f = makeFrame(kRows, kCols, kTile, {{10, 10, 4, 4, 300}, {40, 40, 4, 4, 200}, {70, 70, 4, 4, 100}});
-    const RoiCandidates out = testRegionsOfInterestPrune(f, Eigen::Vector2i(72, 72), kIntensityOnly);
+    const RoiCandidates out = testRegionsOfInterestPrune(f, Eigen::Vector2f(72.0F, 72.0F), kIntensityOnly);
     ASSERT_EQ(out.numCandidates, 2U);
     EXPECT_EQ(out.candidates[0].row, 40U);
     EXPECT_EQ(out.candidates[1].row, 70U);
@@ -532,7 +543,7 @@ TEST(RegionsOfInterestPruneTest, BoxSizeIsNotATieBreak) {
 
 TEST(RegionsOfInterestPruneTest, EmptyFrameYieldsNoCandidates) {
     const Frame f = makeFrame(0U, 0U, kTile, {});
-    EXPECT_EQ(testRegionsOfInterestPrune(f, Eigen::Vector2i(0, 0), kIntensityOnly).numCandidates, 0U);
+    EXPECT_EQ(testRegionsOfInterestPrune(f, Eigen::Vector2f(0.5F, 0.5F), kIntensityOnly).numCandidates, 0U);
 }
 
 TEST(RegionsOfInterestPruneTest, DarkFrameYieldsNoCandidates) {
@@ -563,7 +574,7 @@ TEST(RegionsOfInterestPruneTest, ObjectsOnImageBorder) {
 
 TEST(RegionsOfInterestPruneTest, SinglePixelFrame) {
     const Frame f = makeFrame(1U, 1U, 64U, {{0, 0, 1, 1, 9}});
-    const RoiCandidates out = testRegionsOfInterestPrune(f, Eigen::Vector2i(0, 0), kIntensityOnly);
+    const RoiCandidates out = testRegionsOfInterestPrune(f, Eigen::Vector2f(0.5F, 0.5F), kIntensityOnly);
     ASSERT_EQ(out.numCandidates, 1U);
     EXPECT_EQ(out.candidates[0].litPixelCount, 1U);
 }
@@ -595,7 +606,7 @@ namespace {
 constexpr uint32_t kSceneRows = 500;
 constexpr uint32_t kSceneCols = 682;
 constexpr uint32_t kSceneTile = 64;
-const Eigen::Vector2i kSceneCentralPoint{341, 250};
+const Eigen::Vector2f kSceneCentralPoint{341.0F, 250.0F};
 constexpr float kSceneAlpha = 1.0F;  // intensity / area
 
 //! The target's center lies inside R1.
@@ -693,7 +704,8 @@ TEST(RegionsOfInterestPruneTest, AlphaOutOfRangeIsRejected) {
 // setConfig() changes the reference point and alpha used by the next update().
 TEST(RegionsOfInterestPruneTest, SetConfigUpdatesReferencePointAndAlpha) {
     const Frame diagonal = fiveObjectDiagonal();
-    RegionsOfInterestPruneAlgorithm alg{RegionsOfInterestPruneConfig::create(Eigen::Vector2i(0, 0), kIntensityOnly)};
+    RegionsOfInterestPruneAlgorithm alg{
+        RegionsOfInterestPruneConfig::create(Eigen::Vector2f(0.5F, 0.5F), kIntensityOnly)};
     const auto run = [&alg](const Frame& f) {
         return alg.update(Eigen::Vector2<uint32_t>(f.numCols, f.numRows),
                           f.rowSums.data(),
@@ -703,7 +715,7 @@ TEST(RegionsOfInterestPruneTest, SetConfigUpdatesReferencePointAndAlpha) {
                           f.binGrid());
     };
     EXPECT_EQ(corners(run(diagonal)).count({90U, 90U}), 0U);
-    alg.setConfig(RegionsOfInterestPruneConfig::create(Eigen::Vector2i(99, 99), kIntensityOnly));
+    alg.setConfig(RegionsOfInterestPruneConfig::create(Eigen::Vector2f(99.0F, 99.0F), kIntensityOnly));
     EXPECT_EQ(corners(run(diagonal)).count({90U, 90U}), 1U);
     EXPECT_EQ(corners(run(diagonal)).count({10U, 10U}), 0U);
 
@@ -737,7 +749,7 @@ TEST(RegionsOfInterestPruneTest, OutputIsWellFormedOnSampleFrames) {
             for (const bool bypass : {false, true}) {
                 propertyRegionsOfInterestPruneOutputIsWellFormed(f, kCentralPoint, alpha, bypass);
                 propertyRegionsOfInterestPruneOutputIsWellFormed(
-                    f, Eigen::Vector2i(0, static_cast<int>(kRows)), alpha, bypass);
+                    f, Eigen::Vector2f(0.5F, static_cast<float>(kRows)), alpha, bypass);
             }
         }
     }

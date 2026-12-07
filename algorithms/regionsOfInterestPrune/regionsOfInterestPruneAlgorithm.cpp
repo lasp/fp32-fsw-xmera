@@ -39,9 +39,9 @@ RoiCandidates RegionsOfInterestPruneAlgorithm::update(const Eigen::Vector2<uint3
     }
 
     // Reference point (centralPoint.x() = col, centralPoint.y() = row).
-    const Eigen::Vector2i centralPoint = this->cfg.getCentralPoint();
-    const auto referenceRow = static_cast<float>(centralPoint.y());
-    const auto referenceCol = static_cast<float>(centralPoint.x());
+    const Eigen::Vector2f centralPoint = this->cfg.getCentralPoint();
+    const float referenceRow = centralPoint.y();
+    const float referenceCol = centralPoint.x();
 
     // Step 1: locate contiguous non-zero spans, keeping only the spans closest to the reference point
     // to bound the cross-product size.
