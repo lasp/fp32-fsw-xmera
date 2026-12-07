@@ -97,9 +97,10 @@ inline RoiCandidates runAlgorithm(const Frame& f,
                                   const Eigen::Vector2i& centralPoint,
                                   float alpha,
                                   float distanceScale = DEFAULT_DISTANCE_SCALE,
-                                  float distanceExponent = DEFAULT_DISTANCE_EXPONENT) {
+                                  float distanceExponent = DEFAULT_DISTANCE_EXPONENT,
+                                  bool bypassCostFunction = false) {
     const RegionsOfInterestPruneAlgorithm alg{
-        RegionsOfInterestPruneConfig::create(centralPoint, alpha, distanceScale, distanceExponent)};
+        RegionsOfInterestPruneConfig::create(centralPoint, alpha, distanceScale, distanceExponent, bypassCostFunction)};
     return alg.update(Eigen::Vector2<uint32_t>(f.numCols, f.numRows),
                       f.rowSums.data(),
                       f.rowIntensities.data(),
@@ -122,8 +123,8 @@ inline RoiCandidates runAlgorithm(const Frame& f,
 //      2 col spans, mismatchFactor M = 1 + relative mismatch of the box's row/col span pixels + intensities,
 //      otherwise M = 1,
 //   3. drop boxes whose covered tiles sum to 0 lit pixels; an unusable grid yields nothing,
-//   4. scaledIntensity = intensity / (area^(alpha - 1) * M * (1 + d / distanceScale)^distanceExponent), d the
-//      box-center distance to centralPoint; left at 0 when alpha = -1 (cost function bypassed),
+//   4. scaledIntensity = intensity / (area^alpha * M * (1 + d / distanceScale)^distanceExponent), d the
+//      box-center distance to centralPoint; left at 0 when bypassCostFunction is set,
 //   5. stable sort by scaledIntensity descending, then box-center distance to centralPoint ascending (bypass:
 //      distance only, so equally close boxes keep the order they were formed in: row span, then col span),
 //   6. keep the first ROI_CANDIDATES_OUT_MAX.
@@ -212,7 +213,8 @@ inline std::vector<RoiCandidateEntry> referenceRegionsOfInterestPrune(
     const Eigen::Vector2i& centralPoint,
     float alpha,
     float distanceScale = DEFAULT_DISTANCE_SCALE,
-    float distanceExponent = DEFAULT_DISTANCE_EXPONENT) {
+    float distanceExponent = DEFAULT_DISTANCE_EXPONENT,
+    bool bypassCostFunction = false) {
     const auto referenceRow = static_cast<float>(centralPoint.y());
     const auto referenceCol = static_cast<float>(centralPoint.x());
     const auto rowSpans = referenceClosestSpans(f.rowSums, f.rowIntensities, referenceRow, ROW_SPANS_MAX);
@@ -221,7 +223,7 @@ inline std::vector<RoiCandidateEntry> referenceRegionsOfInterestPrune(
         return {};
     }
 
-    const bool bypassCost = alpha == ALPHA_BYPASS_COST_FUNCTION;
+    const bool bypassCost = bypassCostFunction;
 
     const bool canFormGhosts = rowSpans.size() == 2U && colSpans.size() == 2U;
 
@@ -243,7 +245,7 @@ inline std::vector<RoiCandidateEntry> referenceRegionsOfInterestPrune(
                 const float distance = referenceDistance(e, referenceRow, referenceCol);
                 const float distancePenalty = powf(1.0F + (distance / distanceScale), distanceExponent);
                 e.scaledIntensity =
-                    static_cast<float>(e.intensity) / (powf(area, alpha - 1.0F) * e.mismatchFactor * distancePenalty);
+                    static_cast<float>(e.intensity) / (powf(area, alpha) * e.mismatchFactor * distancePenalty);
             }
             out.push_back(e);
         }
@@ -290,10 +292,13 @@ inline RoiCandidates testRegionsOfInterestPrune(const Frame& f,
                                                 const Eigen::Vector2i& centralPoint,
                                                 float alpha,
                                                 float distanceScale = DEFAULT_DISTANCE_SCALE,
-                                                float distanceExponent = DEFAULT_DISTANCE_EXPONENT) {
+                                                float distanceExponent = DEFAULT_DISTANCE_EXPONENT,
+                                                bool bypassCostFunction = false) {
     RoiCandidates out{};
-    EXPECT_NO_THROW(out = runAlgorithm(f, centralPoint, alpha, distanceScale, distanceExponent));
-    expectSameCandidates(out, referenceRegionsOfInterestPrune(f, centralPoint, alpha, distanceScale, distanceExponent));
+    EXPECT_NO_THROW(out = runAlgorithm(f, centralPoint, alpha, distanceScale, distanceExponent, bypassCostFunction));
+    expectSameCandidates(
+        out,
+        referenceRegionsOfInterestPrune(f, centralPoint, alpha, distanceScale, distanceExponent, bypassCostFunction));
     return out;
 }
 
@@ -307,9 +312,13 @@ inline void testRegionsOfInterestPruneSetup() {
     const Eigen::Vector2i kDefaultCentralPoint{DEFAULT_CENTRAL_POINT_X, DEFAULT_CENTRAL_POINT_Y};
     EXPECT_NO_THROW((void)RegionsOfInterestPruneConfig::create(Eigen::Vector2i(0, 0), 1.0F));
     EXPECT_NO_THROW((void)RegionsOfInterestPruneConfig::create(Eigen::Vector2i(kMaxCol, kMaxRow), 1.0F));
-    // alpha: [0, 2] uses the cost function; exactly -1 bypasses it.
-    for (const float alpha : {0.0F, 1.0F, 2.0F, ALPHA_BYPASS_COST_FUNCTION}) {
-        EXPECT_NO_THROW((void)RegionsOfInterestPruneConfig::create(kDefaultCentralPoint, alpha)) << "alpha " << alpha;
+    // alpha: [-1, 1], with the cost function on or bypassed.
+    for (const float alpha : {-1.0F, 0.0F, 1.0F}) {
+        for (const bool bypass : {false, true}) {
+            EXPECT_NO_THROW((void)RegionsOfInterestPruneConfig::create(
+                kDefaultCentralPoint, alpha, DEFAULT_DISTANCE_SCALE, DEFAULT_DISTANCE_EXPONENT, bypass))
+                << "alpha " << alpha << " bypass " << bypass;
+        }
     }
 
     // Each coordinate is rejected above its image limit and, since Eigen::Vector2i is signed, below 0.
@@ -320,19 +329,22 @@ inline void testRegionsOfInterestPruneSetup() {
         EXPECT_THROW((void)RegionsOfInterestPruneConfig::create(bad, 1.0F), fsw::invalid_argument)
             << "centralPoint " << bad.transpose();
     }
-    // Any other alpha is rejected: above 2, between -1 and 0, below -1, +/-infinity and NaN.
-    for (const float alpha : {2.01F,
+    // Any other alpha is rejected, whether the cost function is bypassed or not: below -1, above 1, +/-infinity
+    // and NaN.
+    for (const float alpha : {1.01F,
                               5.0F,
-                              -0.001F,
-                              -0.5F,
-                              -0.999F,
-                              -1.001F,
+                              -1.01F,
+                              -2.0F,
                               -1000.0F,
                               std::numeric_limits<float>::infinity(),
                               -std::numeric_limits<float>::infinity(),
                               std::numeric_limits<float>::quiet_NaN()}) {
-        EXPECT_THROW((void)RegionsOfInterestPruneConfig::create(kDefaultCentralPoint, alpha), fsw::invalid_argument)
-            << "alpha " << alpha;
+        for (const bool bypass : {false, true}) {
+            EXPECT_THROW((void)RegionsOfInterestPruneConfig::create(
+                             kDefaultCentralPoint, alpha, DEFAULT_DISTANCE_SCALE, DEFAULT_DISTANCE_EXPONENT, bypass),
+                         fsw::invalid_argument)
+                << "alpha " << alpha << " bypass " << bypass;
+        }
     }
 
     // distanceScale: above 0 and finite. distanceExponent: in [0, MAX_DISTANCE_EXPONENT], not NaN.
@@ -362,14 +374,16 @@ inline void testRegionsOfInterestPruneSetup() {
     const RegionsOfInterestPruneConfig defaults = RegionsOfInterestPruneConfig::create(kDefaultCentralPoint, 1.0F);
     EXPECT_EQ(defaults.getDistanceScale(), DEFAULT_DISTANCE_SCALE);
     EXPECT_EQ(defaults.getDistanceExponent(), DEFAULT_DISTANCE_EXPONENT);
+    EXPECT_FALSE(defaults.getBypassCostFunction());
 
     const RegionsOfInterestPruneConfig cfg =
-        RegionsOfInterestPruneConfig::create(Eigen::Vector2i(12, 34), 0.5F, 25.0F, 1.5F);
+        RegionsOfInterestPruneConfig::create(Eigen::Vector2i(12, 34), 0.5F, 25.0F, 1.5F, true);
     EXPECT_EQ(cfg.getCentralPoint().x(), 12);
     EXPECT_EQ(cfg.getCentralPoint().y(), 34);
     EXPECT_EQ(cfg.getAlphaAreaPruneScaling(), 0.5F);
     EXPECT_EQ(cfg.getDistanceScale(), 25.0F);
     EXPECT_EQ(cfg.getDistanceExponent(), 1.5F);
+    EXPECT_TRUE(cfg.getBypassCostFunction());
 }
 
 // ---------------------------------------------------------------------------
@@ -390,13 +404,15 @@ inline uint64_t rangeSum(const std::vector<T>& v, uint32_t start, uint32_t lengt
 //! Output is well-formed: at most ROI_CANDIDATES_OUT_MAX boxes, each non-empty and inside the image, each
 //! touching a lit tile, with litPixelCount equal to min(row-span, col-span) pixels and intensity equal to
 //! min(row-span, col-span) intensity, a mismatchFactor in [1, 3], a finite non-negative scaledIntensity (0 when
-//! alpha = -1 bypasses the cost), sorted by scaledIntensity descending then distance ascending (bypass: distance
+//! bypassCostFunction is set), sorted by scaledIntensity descending then distance ascending (bypass: distance
 //! only), and every slot after numCandidates zero.
 inline void propertyRegionsOfInterestPruneOutputIsWellFormed(const Frame& f,
                                                              const Eigen::Vector2i& centralPoint,
-                                                             float alpha) {
+                                                             float alpha,
+                                                             bool bypassCostFunction = false) {
     RoiCandidates out{};
-    EXPECT_NO_THROW(out = runAlgorithm(f, centralPoint, alpha));
+    EXPECT_NO_THROW(out = runAlgorithm(
+                        f, centralPoint, alpha, DEFAULT_DISTANCE_SCALE, DEFAULT_DISTANCE_EXPONENT, bypassCostFunction));
     ASSERT_LE(out.numCandidates, ROI_CANDIDATES_OUT_MAX);
     if (out.numCandidates > 0U) {
         ASSERT_TRUE(referenceGridUsable(f)) << "candidates returned for an unusable grid";
@@ -424,17 +440,17 @@ inline void propertyRegionsOfInterestPruneOutputIsWellFormed(const Frame& f,
         EXPECT_LE(c.mismatchFactor, 3.0F) << "candidate " << i;
         EXPECT_TRUE(std::isfinite(c.scaledIntensity)) << "candidate " << i;
         EXPECT_GE(c.scaledIntensity, 0.0F) << "candidate " << i;
-        if (alpha == ALPHA_BYPASS_COST_FUNCTION) {
+        if (bypassCostFunction) {
             EXPECT_EQ(c.scaledIntensity, 0.0F) << "candidate " << i << " (cost bypassed)";
         }
         if (i > 0) {
             const auto& p = out.candidates[i - 1];
             const float distanceP = referenceDistance(p, refRow, refCol);
             const float distanceC = referenceDistance(c, refRow, refCol);
-            if (alpha != ALPHA_BYPASS_COST_FUNCTION) {
+            if (!bypassCostFunction) {
                 EXPECT_GE(p.scaledIntensity, c.scaledIntensity) << "candidate " << i;
             }
-            if (alpha == ALPHA_BYPASS_COST_FUNCTION || p.scaledIntensity == c.scaledIntensity) {
+            if (bypassCostFunction || p.scaledIntensity == c.scaledIntensity) {
                 EXPECT_LE(distanceP, distanceC) << "candidate " << i;
             }
         }

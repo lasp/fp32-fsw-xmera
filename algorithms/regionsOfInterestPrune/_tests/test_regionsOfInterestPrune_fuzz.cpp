@@ -9,8 +9,8 @@
 // Frames are built from fuzzed raw arrays (see frameFromRaw): counts in [0, 2] so zeros split the
 // arrays into many spans, arbitrary uint32 intensities, tile sizes 1..16 and small lit counts so the
 // tile filter both keeps and drops boxes. Arrays are capped at 64 entries to keep iterations fast.
-// The reference point covers the frame and a margin beyond it; alpha is either the cost range [0, 2]
-// or -1 (cost bypassed).
+// The reference point covers the frame and a margin beyond it; alpha covers the cost range [-1, 1]
+// and the cost function is fuzzed both on and bypassed.
 
 namespace {
 void fuzzOutputIsWellFormed(std::vector<uint16_t> rowSums,
@@ -21,14 +21,16 @@ void fuzzOutputIsWellFormed(std::vector<uint16_t> rowSums,
                             std::vector<uint32_t> litCounts,
                             int32_t centralPointX,
                             int32_t centralPointY,
-                            float alpha) {
+                            float alpha,
+                            bool bypassCostFunction) {
     const Frame f = frameFromRaw(std::move(rowSums),
                                  std::move(colSums),
                                  std::move(rowIntensities),
                                  std::move(colIntensities),
                                  regionSize,
                                  std::move(litCounts));
-    propertyRegionsOfInterestPruneOutputIsWellFormed(f, Eigen::Vector2i(centralPointX, centralPointY), alpha);
+    propertyRegionsOfInterestPruneOutputIsWellFormed(
+        f, Eigen::Vector2i(centralPointX, centralPointY), alpha, bypassCostFunction);
 }
 
 void fuzzMatchesReference(std::vector<uint16_t> rowSums,
@@ -39,14 +41,20 @@ void fuzzMatchesReference(std::vector<uint16_t> rowSums,
                           std::vector<uint32_t> litCounts,
                           int32_t centralPointX,
                           int32_t centralPointY,
-                          float alpha) {
+                          float alpha,
+                          bool bypassCostFunction) {
     const Frame f = frameFromRaw(std::move(rowSums),
                                  std::move(colSums),
                                  std::move(rowIntensities),
                                  std::move(colIntensities),
                                  regionSize,
                                  std::move(litCounts));
-    (void)testRegionsOfInterestPrune(f, Eigen::Vector2i(centralPointX, centralPointY), alpha);
+    (void)testRegionsOfInterestPrune(f,
+                                     Eigen::Vector2i(centralPointX, centralPointY),
+                                     alpha,
+                                     DEFAULT_DISTANCE_SCALE,
+                                     DEFAULT_DISTANCE_EXPONENT,
+                                     bypassCostFunction);
 }
 
 auto countsDomain() { return fuzztest::VectorOf(fuzztest::InRange<uint16_t>(0U, 2U)).WithMaxSize(64U); }
@@ -63,8 +71,8 @@ FUZZ_TEST(RegionsOfInterestPruneFuzz, fuzzOutputIsWellFormed)
                  litCountsDomain(),
                  fuzztest::InRange<int32_t>(0, 80),
                  fuzztest::InRange<int32_t>(0, 80),
-                 fuzztest::OneOf(fuzztest::Just(ALPHA_BYPASS_COST_FUNCTION),
-                                 fuzztest::InRange<float>(MIN_ALPHA_AREA_PRUNE_SCALING, MAX_ALPHA_AREA_PRUNE_SCALING)));
+                 fuzztest::InRange<float>(MIN_ALPHA_AREA_PRUNE_SCALING, MAX_ALPHA_AREA_PRUNE_SCALING),
+                 fuzztest::Arbitrary<bool>());
 
 FUZZ_TEST(RegionsOfInterestPruneFuzz, fuzzMatchesReference)
     .WithDomains(countsDomain(),
@@ -75,5 +83,5 @@ FUZZ_TEST(RegionsOfInterestPruneFuzz, fuzzMatchesReference)
                  litCountsDomain(),
                  fuzztest::InRange<int32_t>(0, 80),
                  fuzztest::InRange<int32_t>(0, 80),
-                 fuzztest::OneOf(fuzztest::Just(ALPHA_BYPASS_COST_FUNCTION),
-                                 fuzztest::InRange<float>(MIN_ALPHA_AREA_PRUNE_SCALING, MAX_ALPHA_AREA_PRUNE_SCALING)));
+                 fuzztest::InRange<float>(MIN_ALPHA_AREA_PRUNE_SCALING, MAX_ALPHA_AREA_PRUNE_SCALING),
+                 fuzztest::Arbitrary<bool>());

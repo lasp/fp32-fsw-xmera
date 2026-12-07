@@ -15,7 +15,7 @@ struct RoiCandidateEntry;
 
 %include <architecture/_GeneralModuleFiles/sys_model.i>
 // NOTE: this module has no %exception mapping. An invalid config (centralPoint.x outside [0, MAX_IMAGE_COLS],
-// centralPoint.y outside [0, MAX_IMAGE_ROWS], alphaAreaPruneScaling above 2 or NaN, distanceScale not above 0 or not
+// centralPoint.y outside [0, MAX_IMAGE_ROWS], alphaAreaPruneScaling outside [-1, 1] or NaN, distanceScale not above 0 or not
 // finite, distanceExponent outside [0, 5] or NaN) raises a RuntimeError when applied through reset()
 // (the simulation's InitializeSimulation catches it), but terminates the Python process when passed to
 // RegionsOfInterestPruneConfig::create() or reconfigure() called directly. Validate first with

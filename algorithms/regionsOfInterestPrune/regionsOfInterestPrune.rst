@@ -110,11 +110,10 @@ the valid range causes an ``fsw::invalid_argument`` exception, and the module do
       - [px] Reference point ``[x, y]`` (``Eigen::Vector2i``): x is the column, y the row, as positions on the
         pixel edges (see below). The default is ``[2048, 1500]``, the center of the full image.
     * - ``alphaAreaPruneScaling``
-      - 0 to 2, or -1
-      - [-] Effect of the box area on the cost. From 0 to 2, the area exponent of the cost is :math:`\alpha - 1`.
-        At -1 (``ALPHA_BYPASS_COST_FUNCTION``), the cost function is bypassed and the boxes are sorted by
-        distance only. All other values, :math:`\pm\infty` and NaN are not valid. The default is 1 (the area has
-        no effect).
+      - -1 to 1
+      - [-] Effect of the box area on the cost: the area exponent of the cost is :math:`\alpha`. Values below
+        -1, values above 1, :math:`\pm\infty` and NaN are not valid. The default is 0 (the area has no
+        effect).
     * - ``distanceScale``
       - more than 0, finite
       - [px] The distance :math:`d_0` in the distance term of the cost. 0, negative values, :math:`\pm\infty`
@@ -123,6 +122,11 @@ the valid range causes an ``fsw::invalid_argument`` exception, and the module do
       - 0 to 5 (``MAX_DISTANCE_EXPONENT``)
       - [-] The exponent :math:`g` of the distance term of the cost. 0 turns the distance term off. Negative
         values, values above 5, :math:`\pm\infty` and NaN are not valid. The default is 0.
+    * - ``bypassCostFunction``
+      - ``True`` or ``False``
+      - [-] ``True`` bypasses the cost function: the boxes are sorted by the distance to ``centralPoint``
+        only, and ``alphaAreaPruneScaling``, ``distanceScale`` and ``distanceExponent`` have no effect (they
+        must still be valid). The default is ``False``.
 
 ``centralPoint`` and the published ``cornerX`` and ``cornerY`` are both in full-image pixels of the image in
 ``rowColSumInMsg``, but they count in different ways:
@@ -158,7 +162,7 @@ validates the configuration.
 
     pruner = regionsOfInterestPruneF32.RegionsOfInterestPrune()
     pruner.centralPoint = [341, 250]     # [px] reference point [column, row]
-    pruner.alphaAreaPruneScaling = 2.0   # [-] cost = intensity / area: prefer the denser box
+    pruner.alphaAreaPruneScaling = 1.0   # [-] cost = intensity / area: prefer the denser box
     pruner.distanceScale = 50.0          # [px] d0 of the distance term
     pruner.distanceExponent = 2.0        # [-] g of the distance term: prefer boxes near centralPoint
     pruner.rowColSumInMsg.subscribeTo(pipeline.rowColSumOutMsg)
@@ -170,8 +174,8 @@ validates the configuration.
 
     msg = pruner.regionsIdentifiedOutMsg.read()   # msg.cornerX[0], ... for R1
 
-To give changed ``centralPoint``, ``alphaAreaPruneScaling``, ``distanceScale`` and ``distanceExponent`` values to
-a running algorithm, call ``reconfigure()``. The change has no effect until this call.
+To give changed ``centralPoint``, ``alphaAreaPruneScaling``, ``distanceScale``, ``distanceExponent`` and
+``bypassCostFunction`` values to a running algorithm, call ``reconfigure()``. The change has no effect until this call.
 
 The adapter causes an exception in these cases:
 
@@ -298,7 +302,7 @@ Each box gets the mismatch factor
     Mismatch factor. Two objects give two row spans and two column spans, so the cross-product makes four boxes.
     The real boxes pair spans with the same pixel count and intensity (:math:`m = 0`, :math:`M = 1`). The ghost
     boxes pair the rows of one object with the columns of the other (:math:`m = 1.33`, :math:`M = 2.33`). With
-    :math:`\alpha = 1`, the cost of each ghost box is :math:`40 / 2.33 \approx 17`, less than the cost of both real
+    :math:`\alpha = 0`, the cost of each ghost box is :math:`40 / 2.33 \approx 17`, less than the cost of both real
     boxes (40 and 180). Inset: identical objects make each mismatch zero, so all four boxes get :math:`M = 1`.
 
 Step 3: Remove the Boxes on Unlit Tiles
@@ -330,7 +334,7 @@ For each box, the algorithm calculates the cost (the scaled intensity)
 
 .. math::
 
-    S = \frac{I_\text{box}}{A^{\,\alpha - 1} \cdot M \cdot \left(1 + d / d_0\right)^{g}},
+    S = \frac{I_\text{box}}{A^{\alpha} \cdot M \cdot \left(1 + d / d_0\right)^{g}},
     \qquad A = \text{width} \cdot \text{height}
 
 where
@@ -341,13 +345,14 @@ where
   \text{height}/2)` to the reference point,
 - :math:`d_0` is ``distanceScale`` and :math:`g` is ``distanceExponent``.
 
-When :math:`\alpha` is -1, the cost function is bypassed: the algorithm does not do this step, and
-:math:`S` is zero for each box. ``distanceScale`` and ``distanceExponent`` then have no effect.
+When ``bypassCostFunction`` is ``True``, the cost function is bypassed: the algorithm does not do this step,
+and :math:`S` is zero for each box. :math:`\alpha`, ``distanceScale`` and ``distanceExponent`` then have no
+effect.
 
 Area Term
 ^^^^^^^^^
 
-The exponent :math:`\alpha - 1` is in :math:`[-1, 1]`. The table that follows shows the effect of :math:`\alpha`
+The exponent :math:`\alpha` is in :math:`[-1, 1]`. The table that follows shows the effect of :math:`\alpha`
 when :math:`M = 1` and :math:`g = 0`.
 
 .. list-table:: Effect of alphaAreaPruneScaling
@@ -358,15 +363,12 @@ when :math:`M = 1` and :math:`g = 0`.
       - Cost :math:`S`
       - First box
     * - -1
-      - 0 (bypassed)
-      - The box nearest to the reference point (Step 5).
-    * - 0
       - :math:`I \cdot A`
       - The box with the larger product of intensity and area. Large boxes are preferred.
-    * - 1 (default)
+    * - 0 (default)
       - :math:`I`
       - The brighter box. The area has no effect.
-    * - 2
+    * - 1
       - :math:`I / A`
       - The box with the larger mean intensity per pixel. Small boxes are preferred.
 
@@ -411,10 +413,10 @@ Assumptions and Limitations
 - **A far, bright object can be R1.** With :math:`g = 0` (the default), the distance to the reference point is only
   a tie-break. A bright object or streak far from the reference point can then be R1, ahead of the target. This
   also occurs when a streak shares columns (or rows) with the target: the spans merge, the box of the target becomes
-  as wide as the streak, and with :math:`\alpha = 2` its cost decreases. A distance term (:math:`g > 0`) puts the
+  as wide as the streak, and with :math:`\alpha = 1` its cost decreases. A distance term (:math:`g > 0`) puts the
   target first again.
 - **numberOfPixels can be too large.** :math:`\min(P_r, P_c)` includes the lit pixels outside the box on its rows
   and on its columns. When the target shares rows with one object and columns with another, both counts include
   other pixels, and ``numberOfPixels`` is larger than the number of lit pixels in the box.
 - **The module does not have a minimum object size.** A single lit pixel, for example a hot pixel or a star, has a
-  small area. With :math:`\alpha = 2` its cost can be high, and it can become R1.
+  small area. With :math:`\alpha = 1` its cost can be high, and it can become R1.

@@ -92,11 +92,12 @@ def _padded(values, length):
     return out
 
 
-def make_pruner(central_point_x=CENTRAL_POINT_X, central_point_y=CENTRAL_POINT_Y, alpha=1.0):
+def make_pruner(central_point_x=CENTRAL_POINT_X, central_point_y=CENTRAL_POINT_Y, alpha=0.0, bypass=False):
     pruner = regionsOfInterestPrune.RegionsOfInterestPrune()
     pruner.ModelTag = "regionsOfInterestPrune"
     pruner.centralPoint = [central_point_x, central_point_y]
     pruner.alphaAreaPruneScaling = alpha
+    pruner.bypassCostFunction = bypass
     return pruner
 
 
@@ -178,8 +179,8 @@ def test_unlinked_input_raises(missing):
     ("centralPoint", [-1, CENTRAL_POINT_Y], r"centralPoint\.x"),
     ("centralPoint", [CENTRAL_POINT_X, -1], r"centralPoint\.y"),
     ("alphaAreaPruneScaling", 5.0, "alphaAreaPruneScaling"),
-    ("alphaAreaPruneScaling", 2.5, "alphaAreaPruneScaling"),
-    ("alphaAreaPruneScaling", -0.5, "alphaAreaPruneScaling"),
+    ("alphaAreaPruneScaling", 1.5, "alphaAreaPruneScaling"),
+    ("alphaAreaPruneScaling", -1.5, "alphaAreaPruneScaling"),
     ("alphaAreaPruneScaling", -2.0, "alphaAreaPruneScaling"),
     ("alphaAreaPruneScaling", float("inf"), "alphaAreaPruneScaling"),
     ("alphaAreaPruneScaling", float("-inf"), "alphaAreaPruneScaling"),
@@ -194,8 +195,8 @@ def test_unlinked_input_raises(missing):
     ("distanceExponent", float("nan"), "distanceExponent"),
 ])
 def test_invalid_config_raises(field, value, message):
-    """reset() rejects a reference point outside the full image (negative included), an alpha outside [0, 2] other than -1, or NaN
-    (-1 is valid: it bypasses the cost function), a distanceScale that is not above 0 and finite, or a distanceExponent
+    """reset() rejects a reference point outside the full image (negative included), an alpha outside [-1, 1] or NaN
+    (a negative alpha no longer bypasses the cost function: bypassCostFunction does), a distanceScale that is not above 0 and finite, or a distanceExponent
     outside [0, 5] or NaN."""
     pruner = make_pruner()
     setattr(pruner, field, value)
@@ -242,7 +243,7 @@ def test_at_most_two_published():
 
 def test_highest_cost_region_first():
     """Two objects on a diagonal: the brighter, larger one is published first although the other is closer
-    to centralPoint (alpha = 1, so the cost is the plain intensity)."""
+    to centralPoint (alpha = 0, so the cost is the plain intensity)."""
     near = (90, 160, 10, 10, 100)  # center (95, 165), 18 px from (100, 150), intensity 10 000
     far = (20, 20, 30, 30, 250)  # center (35, 35), intensity 225 000
     pruner = make_pruner()
@@ -256,11 +257,11 @@ def test_highest_cost_region_first():
 
 
 def test_bypass_closest_region_first():
-    """Same scene with the cost function bypassed (alpha = -1): the region closer to centralPoint is
+    """Same scene with the cost function bypassed (bypassCostFunction = True): the region closer to centralPoint is
     published first, even though the other is brighter and larger."""
     near = (90, 160, 10, 10, 100)
     far = (20, 20, 30, 30, 250)
-    pruner = make_pruner(alpha=-1.0)
+    pruner = make_pruner(bypass=True)
     sim, recorder, _msgs = make_sim(pruner, make_frame([near, far]))
     run(sim)
 
@@ -276,7 +277,7 @@ def test_reconfigure():
     depends on the reference point alone."""
     near = (90, 160, 10, 10, 100)
     far = (20, 20, 30, 30, 250)
-    pruner = make_pruner(alpha=-1.0)
+    pruner = make_pruner(bypass=True)
     sim, recorder, _msgs = make_sim(pruner, make_frame([near, far]))
     run(sim)
     assert (recorder.cornerX[0][0], recorder.cornerY[0][0]) == (160, 90)

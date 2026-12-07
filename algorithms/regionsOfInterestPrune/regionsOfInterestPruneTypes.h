@@ -1,6 +1,7 @@
 #ifndef F32XMERA_REGIONS_OF_INTEREST_PRUNE_TYPES_H
 #define F32XMERA_REGIONS_OF_INTEREST_PRUNE_TYPES_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -19,7 +20,7 @@ extern "C" {
  *  - litPixelCount  [-]  lit pixels of the box: min(row-span lit pixels, col-span lit pixels)
  *  - intensity      [-]  estimated intensity, min(row-span intensity sum, col-span intensity sum)
  *  - mismatchFactor [-]  M = 1 + span mismatch, in [1, 3] with 2 row x 2 col spans; 1 otherwise
- *  - scaledIntensity [-] cost, intensity / ((width * height)^(alphaAreaPruneScaling - 1) * M
+ *  - scaledIntensity [-] cost, intensity / ((width * height)^alphaAreaPruneScaling * M
  *                        * (1 + d / distanceScale)^distanceExponent), d the distance from the box center to the
  *                        reference point; 0 when bypassed
  */
@@ -76,19 +77,22 @@ typedef struct {
  *    pixel p covers [p, p + 1], so its center is p + 0.5 (cornerX/cornerY are pixel numbers). Must satisfy
  *    0 <= centralPoint.x <= MAX_IMAGE_COLS (4096) and 0 <= centralPoint.y <= MAX_IMAGE_ROWS (3000)
  *    (regionsOfInterestPruneAlgorithm.h).
- *  - alphaAreaPruneScaling [-]: in [0, 2], or exactly -1 to bypass the cost function (rank by distance only).
- *    In [0, 2] the area exponent in the cost is alphaAreaPruneScaling - 1. Any other value is rejected.
+ *  - alphaAreaPruneScaling [-]: in [-1, 1]; the area exponent in the cost. Any other
+ *    value is rejected.
  *  - distanceScale [px]: above 0 and finite; d0 in the cost's distance term (1 + d / d0)^g. Default 50
  *    (DEFAULT_DISTANCE_SCALE).
  *  - distanceExponent [-]: in [0, 5] (MAX_DISTANCE_EXPONENT), not NaN; g in the distance term, 0 turns it off.
  *    Default 0 (DEFAULT_DISTANCE_EXPONENT).
- *  distanceScale and distanceExponent are not used when the cost function is bypassed.
+ *  - bypassCostFunction [-]: true ranks the boxes by distance only, without the cost function. Default false.
+ *  alphaAreaPruneScaling, distanceScale and distanceExponent are not used when the cost function is bypassed,
+ *  but are still validated.
  */
 typedef struct {
     Vector2i_c centralPoint;
     float alphaAreaPruneScaling;
     float distanceScale;
     float distanceExponent;
+    bool bypassCostFunction;
 } RegionsOfInterestPruneConfig_c;
 
 #ifdef __cplusplus

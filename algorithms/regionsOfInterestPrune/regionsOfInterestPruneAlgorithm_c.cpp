@@ -10,7 +10,8 @@ RegionsOfInterestPruneConfig configFromC(const RegionsOfInterestPruneConfig_c& c
     return RegionsOfInterestPruneConfig::create(Eigen::Vector2i(c.centralPoint.x, c.centralPoint.y),
                                                 c.alphaAreaPruneScaling,
                                                 c.distanceScale,
-                                                c.distanceExponent);
+                                                c.distanceExponent,
+                                                c.bypassCostFunction);
 }
 
 RoiBinGrid binGridFromC(const RoiBinGrid_c& c) {

@@ -9,7 +9,7 @@ digraph regionsOfInterestPruneUpdate {
 
     // Nodes, in flow order. group=main keeps the main path in one column.
     start       [group=main, fillcolor="#dde8f5",
-                 label="Inputs: imageSize (numCols, numRows)\nrowSums, rowIntensities, colSums, colIntensities\nRoiBinGrid (regionSize, numRegionRows, numRegionCols, litCounts)\nConfig: centralPoint (x0, y0), alphaAreaPruneScaling (α),\ndistanceScale (d0), distanceExponent (g)"];
+                 label="Inputs: imageSize (numCols, numRows)\nrowSums, rowIntensities, colSums, colIntensities\nRoiBinGrid (regionSize, numRegionRows, numRegionCols, litCounts)\nConfig: centralPoint (x0, y0), alphaAreaPruneScaling (α),\ndistanceScale (d0), distanceExponent (g), bypassCostFunction"];
     spans       [group=main,
                  label="Step 1: findClosestSpans (rows and cols)\nScan for contiguous non-zero runs of counts\nPer span: start, length, Σ litPixels, Σ intensity\ndistance = |start + length/2 − reference|\nKeep the 2 closest row spans and 2 closest col spans\n(ties: earlier span wins)"];
     build       [group=main,
@@ -27,9 +27,9 @@ digraph regionsOfInterestPruneUpdate {
     litFilter   [group=main,
                  label="Step 3: filterByLitTiles\ntile sum = Σ litCounts over tiles the box covers\nDrop boxes with tile sum = 0\n(litPixelCount unchanged)"];
     alphaCheck  [group=main, shape=diamond, style=filled, fillcolor="#fff4cc",
-                 label="alphaAreaPruneScaling = -1?\n(cost function bypassed)"];
+                 label="bypassCostFunction?\n(cost function bypassed)"];
     scale       [group=main,
-                 label="Step 4: computeCost\nscaledIntensity = intensity / (area^(α − 1) · M · (1 + d / d0)^g)\narea = width × height\nd = distance box center → centralPoint\n(g = 0: distance term off)"];
+                 label="Step 4: computeCost\nscaledIntensity = intensity / (area^α · M · (1 + d / d0)^g)\narea = width × height\nd = distance box center → centralPoint\n(g = 0: distance term off)"];
     noScale     [fillcolor="#e6f2e6",
                  label="Bypass: scaledIntensity left at 0"];
     rank        [group=main,
