@@ -48,13 +48,13 @@ TestImage stepImage(int32_t step) {
 // CONFIG VALIDATION
 // ============================================================================
 
-TEST(CenterOfBrightnessShimTest, ValidateConfigAcceptsValidValues) {
+TEST(CenterOfBrightnessShimTest, ValidateConfig) {
+    // Valid
     EXPECT_TRUE(CenterOfBrightnessAlgorithm_validateConfig(0.0F, 1));
     EXPECT_TRUE(CenterOfBrightnessAlgorithm_validateConfig(0.5F, 20));
     EXPECT_TRUE(CenterOfBrightnessAlgorithm_validateConfig(std::numeric_limits<float>::infinity(), 1));
-}
 
-TEST(CenterOfBrightnessShimTest, ValidateConfigRejectsInvalidValues) {
+    // Invalid
     EXPECT_FALSE(CenterOfBrightnessAlgorithm_validateConfig(-0.1F, 1));
     EXPECT_FALSE(CenterOfBrightnessAlgorithm_validateConfig(std::numeric_limits<float>::quiet_NaN(), 1));
     EXPECT_FALSE(CenterOfBrightnessAlgorithm_validateConfig(0.0F, 0));
