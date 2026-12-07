@@ -1,6 +1,7 @@
 #include "centerOfBrightnessAlgorithm.h"
 
 #include <algorithm>
+#include <span>
 
 namespace {
 
@@ -24,8 +25,8 @@ bool isValidImage(const ImageView_c& image) {
  */
 PixelWindow clipToImage(const ImageView_c& image, const CobRegionOfInterest_c& roi) {
     // The function uses 64-bit arithmetic. Thus int32 inputs at their limits cannot cause an overflow.
-    const int64_t colStart = static_cast<int64_t>(roi.centerX) - roi.width / 2;
-    const int64_t rowStart = static_cast<int64_t>(roi.centerY) - roi.height / 2;
+    const int64_t colStart = static_cast<int64_t>(roi.centerX) - (roi.width / 2);
+    const int64_t rowStart = static_cast<int64_t>(roi.centerY) - (roi.height / 2);
     const int64_t colStop = colStart + roi.width;
     const int64_t rowStop = rowStart + roi.height;
     return {.rowBegin = static_cast<int32_t>(std::clamp<int64_t>(rowStart, 0, image.rows)),
@@ -34,9 +35,12 @@ PixelWindow clipToImage(const ImageView_c& image, const CobRegionOfInterest_c& r
             .colEnd = static_cast<int32_t>(std::clamp<int64_t>(colStop, 0, image.cols))};
 }
 
-/*! Get the address of the first pixel of a row */
-const uint8_t* rowPointer(const ImageView_c& image, int32_t row) {
-    return image.pixels + static_cast<std::ptrdiff_t>(row) * image.strideBytes;
+/*! Get the pixels of a row in the columns [colBegin, colEnd) */
+std::span<const uint8_t> rowPixels(const ImageView_c& image, int32_t row, int32_t colBegin, int32_t colEnd) {
+    const auto stride = static_cast<size_t>(image.strideBytes);
+    const std::span<const uint8_t> pixels(image.pixels, static_cast<size_t>(image.rows) * stride);
+    return pixels.subspan((static_cast<size_t>(row) * stride) + static_cast<size_t>(colBegin),
+                          static_cast<size_t>(std::max(colEnd - colBegin, 0)));
 }
 
 /*! Centroid and count of the bright pixels in a window */
@@ -54,7 +58,7 @@ struct BrightPixels {
 float meanOf(const int64_t sum, const int32_t count) {
     const int64_t quotient = sum / count;
     const int64_t remainder = sum % count;
-    return static_cast<float>(quotient) + static_cast<float>(remainder) / static_cast<float>(count);
+    return static_cast<float>(quotient) + (static_cast<float>(remainder) / static_cast<float>(count));
 }
 
 /*! Calculate the unweighted centroid of the non-zero pixels inside a window of the image.
@@ -71,14 +75,14 @@ BrightPixels computeBrightPixels(const ImageView_c& image, const PixelWindow& wi
     int64_t sumY = 0;
     int32_t count = 0;
     for (int32_t row = rowBegin; row < rowEnd; ++row) {
-        const uint8_t* const rowPixels = rowPointer(image, row);
-        for (int32_t col = colBegin; col < colEnd; ++col) {
-            if (rowPixels[col] == 0U) {
-                continue;
+        int32_t col = colBegin;
+        for (const uint8_t pixel : rowPixels(image, row, colBegin, colEnd)) {
+            if (pixel != 0U) {
+                sumX += col;
+                sumY += row;
+                ++count;
             }
-            sumX += col;
-            sumY += row;
-            ++count;
+            ++col;
         }
     }
     if (count == 0) {
@@ -90,8 +94,6 @@ BrightPixels computeBrightPixels(const ImageView_c& image, const PixelWindow& wi
 }  // namespace
 
 CenterOfBrightnessAlgorithm::CenterOfBrightnessAlgorithm(const CenterOfBrightnessConfig& config) : cfg(config) {}
-
-CenterOfBrightnessAlgorithm::~CenterOfBrightnessAlgorithm() = default;
 
 void CenterOfBrightnessAlgorithm::setConfig(const CenterOfBrightnessConfig& config) { this->cfg = config; }
 
@@ -167,9 +169,9 @@ void CenterOfBrightnessAlgorithm::updateBrightnessHistory(const float brightness
     // shift previous brightness values back (only if number of data points for rolling average is greater than 1)
     if (this->brightnessHistory.rows() > 1) {
         for (auto i = static_cast<int>(this->brightnessHistory.rows()) - 1; i > 0; --i) {
-            this->brightnessHistory[i] = this->brightnessHistory[i - 1];
+            this->brightnessHistory(i) = this->brightnessHistory(i - 1);
         }
     }
     // update most recent brightness value
-    this->brightnessHistory[0] = brightness;
+    this->brightnessHistory(0) = brightness;
 }
