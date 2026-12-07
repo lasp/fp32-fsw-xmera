@@ -321,63 +321,48 @@ inline void testCenterOfBrightnessSetup() {
 // FUZZ TEST: single step
 // ============================================================================
 
+/*! Fuzz one update with a random image, row padding and region of interest.
+ *  A new algorithm with threshold 0 gives a valid result whenever it finds a pixel, so the centroid is checked
+ *  for every input that has a bright pixel in the region. fuzzMultiStepBrightness fuzzes the threshold.
+ */
 inline void fuzzCenterOfBrightness(int32_t rows,
                                    int32_t cols,
+                                   int32_t padding,
                                    int32_t numPixels,
                                    std::vector<int32_t> pixelXs,
                                    std::vector<int32_t> pixelYs,
-                                   CobRegionOfInterest_c roi,
-                                   float brightnessThreshold,
-                                   int32_t avgWindowSize) {
+                                   CobRegionOfInterest_c roi) {
     numPixels = std::min(numPixels, static_cast<int32_t>(pixelXs.size()));
     numPixels = std::min(numPixels, static_cast<int32_t>(pixelYs.size()));
 
     // Make the image. The modulo operation keeps each pixel coordinate inside the image.
-    TestImage image(rows, cols);
+    TestImage image(rows, cols, padding);
     for (int32_t i = 0; i < numPixels; ++i) {
         image.set(pixelXs[static_cast<size_t>(i)] % cols, pixelYs[static_cast<size_t>(i)] % rows);
     }
-
-    // Run algorithm
-    CenterOfBrightnessAlgorithm alg{CenterOfBrightnessConfig::create(brightnessThreshold, avgWindowSize)};
-    CenterOfBrightnessResult result = alg.update(image.view(), roi);
-
-    // Run reference
-    const std::vector<Eigen::Vector2i> pixels = referenceRegionPixels(image, roi);
-    ReferenceState refState;
-    refState.maxHistorySize = avgWindowSize;
-    CenterOfBrightnessResult refResult = referenceUpdate(pixels, brightnessThreshold, refState);
-
-    // Reference correctness (tolerance widened for FP32 precision)
-    EXPECT_NEAR(result.centerOfBrightness[0], refResult.centerOfBrightness[0], 1e-4F);
-    EXPECT_NEAR(result.centerOfBrightness[1], refResult.centerOfBrightness[1], 1e-4F);
-    EXPECT_EQ(result.pixelsFound, refResult.pixelsFound);
-    EXPECT_NEAR(result.rollingAverageBrightness, refResult.rollingAverageBrightness, 1e-4F);
-    EXPECT_EQ(result.valid, refResult.valid);
-    EXPECT_EQ(result.noPixelTrigger, refResult.noPixelTrigger);
-    EXPECT_EQ(result.notExceedingBrightnessIncreaseTrigger, refResult.notExceedingBrightnessIncreaseTrigger);
-
-    // Finiteness
-    EXPECT_TRUE(std::isfinite(result.centerOfBrightness[0]));
-    EXPECT_TRUE(std::isfinite(result.centerOfBrightness[1]));
-    EXPECT_TRUE(std::isfinite(result.rollingAverageBrightness));
-
-    // Structural invariants
-    EXPECT_GE(result.pixelsFound, 0);
-    EXPECT_LE(result.pixelsFound, numPixels);
-    if (result.valid && result.pixelsFound > 0) {
-        // The centroid is inside the image
-        EXPECT_GE(result.centerOfBrightness[0], -1e-4F);
-        EXPECT_LE(result.centerOfBrightness[0], static_cast<float>(cols - 1) + 1e-4F);
-        EXPECT_GE(result.centerOfBrightness[1], -1e-4F);
-        EXPECT_LE(result.centerOfBrightness[1], static_cast<float>(rows - 1) + 1e-4F);
+    // The algorithm must ignore the non-zero bytes in the padding after each row.
+    for (int32_t row = 0; row < rows; ++row) {
+        for (int32_t pad = cols; pad < image.strideBytes; ++pad) {
+            image.set(pad, row);
+        }
     }
+
+    CenterOfBrightnessAlgorithm alg{CenterOfBrightnessConfig::create(0.0F, 1)};
+    const CenterOfBrightnessResult result = alg.update(image.view(), roi);
+
+    ReferenceState refState;
+    const CenterOfBrightnessResult refResult = referenceUpdate(referenceRegionPixels(image, roi), 0.0F, refState);
+
+    expectMatchesReference(result, refResult);
+    expectResultProperties(result, referenceClippedRegion(image, roi));
+    EXPECT_LE(result.pixelsFound, numPixels);
 }
 
 // ============================================================================
 // FUZZ TEST: multi-step (rolling average statefulness)
 // ============================================================================
 
+/*! Fuzz the brightness threshold and the rolling average over a sequence of updates */
 inline void fuzzMultiStepBrightness(int32_t avgWindowSize,
                                     float brightnessThreshold,
                                     std::vector<int32_t> pixelCountsPerStep) {
@@ -389,23 +374,21 @@ inline void fuzzMultiStepBrightness(int32_t avgWindowSize,
     ReferenceState refState;
     refState.maxHistorySize = avgWindowSize;
 
-    for (int32_t pixelCount : pixelCountsPerStep) {
+    for (size_t k = 0; k < pixelCountsPerStep.size(); ++k) {
+        SCOPED_TRACE("step " + std::to_string(k));
         // Make a pixel vector with different coordinates that are not random. The pixel count changes at each step.
         std::vector<Eigen::Vector2i> pixels;
-        for (int32_t i = 0; i < pixelCount; ++i) {
+        for (int32_t i = 0; i < pixelCountsPerStep[k]; ++i) {
             pixels.emplace_back(100 + (i % 50), 200 + (i / 50));
         }
 
         const TestImage image = pixelsToImage(kRows, kCols, pixels);
-        CenterOfBrightnessResult result = alg.update(image.view(), image.fullRegion());
-        CenterOfBrightnessResult refResult = referenceUpdate(pixels, brightnessThreshold, refState);
+        const CobRegionOfInterest_c roi = image.fullRegion();
+        const CenterOfBrightnessResult result = alg.update(image.view(), roi);
+        const CenterOfBrightnessResult refResult = referenceUpdate(pixels, brightnessThreshold, refState);
 
-        EXPECT_EQ(result.pixelsFound, refResult.pixelsFound);
-        EXPECT_NEAR(result.rollingAverageBrightness, refResult.rollingAverageBrightness, 1e-4F);
-        EXPECT_EQ(result.valid, refResult.valid);
-        EXPECT_EQ(result.noPixelTrigger, refResult.noPixelTrigger);
-        EXPECT_EQ(result.notExceedingBrightnessIncreaseTrigger, refResult.notExceedingBrightnessIncreaseTrigger);
-        EXPECT_TRUE(std::isfinite(result.rollingAverageBrightness));
+        expectMatchesReference(result, refResult);
+        expectResultProperties(result, referenceClippedRegion(image, roi));
     }
 }
 
