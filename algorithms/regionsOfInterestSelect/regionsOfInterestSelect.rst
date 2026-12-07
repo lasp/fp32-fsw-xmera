@@ -78,11 +78,11 @@ Module Parameters
       - (1024, 1024)
       - Image width and height.
       - Both components more than zero
-    * - windowCenter
+    * - windowCorner
       - Eigen::Vector2i
       - [px]
       - (0, 0)
-      - Window center. Zero selects the full-image window.
+      - Window top-left corner.
       - Both components zero or more
     * - windowSize
       - Eigen::Vector2i
@@ -119,7 +119,7 @@ The module implementation relies on the following assumptions regarding input da
 #. **Center of Brightness:** The input message has no center-of-brightness fields, so the adapter uses each region's
    center, corner + size / 2. Windowing and the barycenter therefore act on region centers.
 #. **Edge Pixels:** Window bounds are exclusive, so the full-image window always excludes the first column and row
-   (``x = 0``, ``y = 0``). For an odd image width or height, integer halving also excludes the last column or row.
+   (``x = 0``, ``y = 0``).
 #. **Output Size Precision:** The region size is computed in ``float``. For ``maxRoiSeparation >= 4756`` it can be 1 px
    smaller than the exact :math:`\lfloor d_{\mathrm{max}} / \sqrt{2} \rfloor`.
 #. **Merged Time Tag:** A merged region has a zero time tag. A passed-through region keeps its own.
@@ -164,13 +164,13 @@ Spatial windowing provides a mechanism to constrain the search region to a recta
 frame. This capability is essential for applications where the approximate target location is known a priori,
 enabling computational efficiency and rejection of spurious detections outside the region of interest.
 
-The window is defined by its center point :math:`p_{\mathrm{center}}` and dimensions :math:`(w, h)`. The
+The window is defined by its top-left corner :math:`p_{\mathrm{corner}}` and dimensions :math:`(w, h)`. The
 algorithm computes the window boundaries as:
 
 .. math::
 
-    p_{\mathrm{topLeft}} &= p_{\mathrm{center}} - \frac{1}{2}\left[ w , h \right]^T \\
-    p_{\mathrm{bottomRight}} &= p_{\mathrm{center}} + \frac{1}{2}\left[ w , h \right]^T
+    p_{\mathrm{topLeft}} &= p_{\mathrm{corner}} \\
+    p_{\mathrm{bottomRight}} &= p_{\mathrm{corner}} + \left[ w , h \right]^T
 
 A region is retained for further processing if and only if its center of brightness :math:`p_{\mathrm{cob}}`
 satisfies the strict inequality conditions:
@@ -180,8 +180,8 @@ satisfies the strict inequality conditions:
     p_{\mathrm{topLeft,x}} < p_{\mathrm{cob,x}} < p_{\mathrm{bottomRight,x}} \\
     p_{\mathrm{topLeft,y}} < p_{\mathrm{cob,y}} < p_{\mathrm{bottomRight,y}}
 
-Note that boundary pixels are excluded from the valid region. When no window is explicitly configured (center
-is zero or dimensions are zero), the algorithm defaults to considering the entire image frame, effectively
+Note that boundary pixels are excluded from the valid region. When no window is explicitly configured (a
+dimension is zero), the algorithm defaults to considering the entire image frame, effectively
 disabling spatial filtering.
 
 Region Ordering and Selection
@@ -348,7 +348,7 @@ software simulation. The following steps demonstrate the standard configuration 
 
 .. code-block:: python
 
-    roiModule.windowCenter = [512, 384]  # pixels
+    roiModule.windowCorner = [192, 144]  # top-left corner in pixels
     roiModule.windowSize = [640, 480]  # width, height in pixels
     roiModule.imageSize = [1250, 1000]  # width, height in pixels
 

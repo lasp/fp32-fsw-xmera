@@ -19,7 +19,7 @@ void RegionsOfInterestSelect::reset(uint64_t /*currentSimNanos*/) {
         throw std::invalid_argument("RegionsOfInterestSelect.roisInMsg wasn't connected.");
     }
     const RegionsOfInterestSelectConfig config = RegionsOfInterestSelectConfig::create(
-        this->maxRoiSeparation, this->minimumDetectionSize, this->imageSize, this->windowCenter, this->windowSize);
+        this->maxRoiSeparation, this->minimumDetectionSize, this->imageSize, this->windowCorner, this->windowSize);
     this->algorithm = std::make_unique<RegionsOfInterestSelectAlgorithm>(config);
 }
 

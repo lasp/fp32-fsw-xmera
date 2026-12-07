@@ -127,24 +127,22 @@ bool RegionsOfInterestSelectAlgorithm::regionInWindow(const RegionOfInterest& re
  * @brief Computes the corner points of the windowing rectangle
  *
  * This method calculates the top-left and bottom-right corners from the configured
- * window center and size. If no window is defined (center is zero or either
- * dimension is zero), the window covers the entire image. The Config guarantees
- * the window lies inside the image.
+ * window top-left corner and size. If no window is defined (either dimension is zero),
+ * the window covers the entire image. The Config guarantees the window lies inside
+ * the image.
  */
 void RegionsOfInterestSelectAlgorithm::computeWindow() {
-    Eigen::Vector2i center = this->cfg.getWindowCenter();
+    Eigen::Vector2i corner = this->cfg.getWindowCorner();
     Eigen::Vector2i size = this->cfg.getWindowSize();
 
     // If no window is defined, use entire image
-    if (center.isZero() || size.x() == 0 || size.y() == 0) {
+    if (size.x() == 0 || size.y() == 0) {
+        corner = Eigen::Vector2i::Zero();
         size = this->cfg.getImageSize();
-        center = size / 2;
     }
 
-    // Compute window corners from center and size
-    const Eigen::Vector2i halfSize = size / 2;
-    this->windowPointTopLeft = center - halfSize;
-    this->windowPointBottomRight = center + halfSize;
+    this->windowPointTopLeft = corner;
+    this->windowPointBottomRight = corner + size;
 }
 
 /**

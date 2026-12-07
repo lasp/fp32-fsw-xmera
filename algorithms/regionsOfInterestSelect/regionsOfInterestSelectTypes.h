@@ -30,15 +30,15 @@ typedef struct {
 /**
  * @brief Plain-old-data mirror of the C++ RegionsOfInterestSelectConfig.
  *  - maxRoiSeparation must be > 0 and minimumDetectionSize >= 0
- *  - imageSize components must be > 0; windowCenter and windowSize components >= 0
- *  - a zero windowCenter, or a zero windowSize component, selects the full-image window;
+ *  - imageSize components must be > 0; windowCorner and windowSize components >= 0
+ *  - a zero windowSize component selects the full-image window;
  *    otherwise the window must lie inside the image
  */
 typedef struct {
     int32_t maxRoiSeparation;     /*!< [px] max distance to barycenter for merging */
     int32_t minimumDetectionSize; /*!< [-] regions at or below this pixel count are ignored */
     Vector2i_c imageSize;         /*!< [px] image (width, height) */
-    Vector2i_c windowCenter;      /*!< [px] window center (x, y) */
+    Vector2i_c windowCorner;      /*!< [px] window top-left corner (x, y) */
     Vector2i_c windowSize;        /*!< [px] window (width, height) */
 } RegionsOfInterestSelectConfig_c;
 

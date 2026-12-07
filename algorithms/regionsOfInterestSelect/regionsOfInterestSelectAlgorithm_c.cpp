@@ -11,7 +11,7 @@ RegionsOfInterestSelectConfig configFromC(const RegionsOfInterestSelectConfig_c&
     return RegionsOfInterestSelectConfig::create(c.maxRoiSeparation,
                                                  c.minimumDetectionSize,
                                                  vector2iFromC(c.imageSize),
-                                                 vector2iFromC(c.windowCenter),
+                                                 vector2iFromC(c.windowCorner),
                                                  vector2iFromC(c.windowSize));
 }
 

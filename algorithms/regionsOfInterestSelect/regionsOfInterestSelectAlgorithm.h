@@ -27,7 +27,7 @@ struct RegionOfInterest {
 /**
  * @brief Validated configuration for RegionsOfInterestSelectAlgorithm
  *
- * A zero window center, or a zero window width or height, selects the full-image window.
+ * A zero window width or height selects the full-image window.
  */
 class RegionsOfInterestSelectConfig final {
    public:
@@ -38,7 +38,7 @@ class RegionsOfInterestSelectConfig final {
     static RegionsOfInterestSelectConfig create(int32_t maxRoiSeparation,
                                                 int32_t minimumDetectionSize,
                                                 const Eigen::Vector2i& imageSize,
-                                                const Eigen::Vector2i& windowCenter,
+                                                const Eigen::Vector2i& windowCorner,
                                                 const Eigen::Vector2i& windowSize) {
         if (!isValidMaxRoiSeparation(maxRoiSeparation)) {
             FSW_THROW_INVALID_ARGUMENT("regionsOfInterestSelect: maxRoiSeparation must be > 0");
@@ -49,62 +49,60 @@ class RegionsOfInterestSelectConfig final {
         if (!isValidImageSize(imageSize)) {
             FSW_THROW_INVALID_ARGUMENT("regionsOfInterestSelect: imageSize components must be > 0");
         }
-        if (!isValidWindowCenter(windowCenter)) {
-            FSW_THROW_INVALID_ARGUMENT("regionsOfInterestSelect: windowCenter components must be >= 0");
+        if (!isValidWindowCorner(windowCorner)) {
+            FSW_THROW_INVALID_ARGUMENT("regionsOfInterestSelect: windowCorner components must be >= 0");
         }
         if (!isValidWindowSize(windowSize)) {
             FSW_THROW_INVALID_ARGUMENT("regionsOfInterestSelect: windowSize components must be >= 0");
         }
-        if (!isValidWindow(windowCenter, windowSize, imageSize)) {
+        if (!isValidWindow(windowCorner, windowSize, imageSize)) {
             FSW_THROW_INVALID_ARGUMENT("regionsOfInterestSelect: window must lie inside the image");
         }
-        return {maxRoiSeparation, minimumDetectionSize, imageSize, windowCenter, windowSize};
+        return {maxRoiSeparation, minimumDetectionSize, imageSize, windowCorner, windowSize};
     }
 
     static bool isValidMaxRoiSeparation(int32_t maxRoiSeparation) { return maxRoiSeparation > 0; }
     static bool isValidMinimumDetectionSize(int32_t minimumDetectionSize) { return minimumDetectionSize >= 0; }
     static bool isValidImageSize(const Eigen::Vector2i& imageSize) { return imageSize.x() > 0 && imageSize.y() > 0; }
-    static bool isValidWindowCenter(const Eigen::Vector2i& windowCenter) {
-        return windowCenter.x() >= 0 && windowCenter.y() >= 0;
+    static bool isValidWindowCorner(const Eigen::Vector2i& windowCorner) {
+        return windowCorner.x() >= 0 && windowCorner.y() >= 0;
     }
     static bool isValidWindowSize(const Eigen::Vector2i& windowSize) {
         return windowSize.x() >= 0 && windowSize.y() >= 0;
     }
-    // Window corners must stay inside the image (int64 avoids overflow)
-    static bool isValidWindow(const Eigen::Vector2i& windowCenter,
+    // Window must stay inside the image (int64 avoids overflow)
+    static bool isValidWindow(const Eigen::Vector2i& windowCorner,
                               const Eigen::Vector2i& windowSize,
                               const Eigen::Vector2i& imageSize) {
-        if (windowCenter.isZero() || windowSize.x() == 0 || windowSize.y() == 0) {
+        if (windowSize.x() == 0 || windowSize.y() == 0) {
             return true;
         }
-        const int64_t halfWidth = windowSize.x() / 2;
-        const int64_t halfHeight = windowSize.y() / 2;
-        return windowCenter.x() - halfWidth >= 0 && windowCenter.y() - halfHeight >= 0 &&
-               windowCenter.x() + halfWidth <= imageSize.x() && windowCenter.y() + halfHeight <= imageSize.y();
+        return static_cast<int64_t>(windowCorner.x()) + windowSize.x() <= imageSize.x() &&
+               static_cast<int64_t>(windowCorner.y()) + windowSize.y() <= imageSize.y();
     }
 
     int32_t getMaxRoiSeparation() const { return maxRoiSeparation; }
     int32_t getMinimumDetectionSize() const { return minimumDetectionSize; }
     Eigen::Vector2i getImageSize() const { return imageSize; }
-    Eigen::Vector2i getWindowCenter() const { return windowCenter; }
+    Eigen::Vector2i getWindowCorner() const { return windowCorner; }
     Eigen::Vector2i getWindowSize() const { return windowSize; }
 
    private:
     RegionsOfInterestSelectConfig(int32_t maxRoiSeparation,
                                   int32_t minimumDetectionSize,
                                   const Eigen::Vector2i& imageSize,
-                                  const Eigen::Vector2i& windowCenter,
+                                  const Eigen::Vector2i& windowCorner,
                                   const Eigen::Vector2i& windowSize)
         : maxRoiSeparation(maxRoiSeparation),
           minimumDetectionSize(minimumDetectionSize),
           imageSize(imageSize),
-          windowCenter(windowCenter),
+          windowCorner(windowCorner),
           windowSize(windowSize) {}
 
     int32_t maxRoiSeparation;      //!< [px] Max distance to barycenter for merging
     int32_t minimumDetectionSize;  //!< [-] Regions at or below this pixel count are ignored
     Eigen::Vector2i imageSize;     //!< [px] Image (width, height)
-    Eigen::Vector2i windowCenter;  //!< [px] Window center (x, y)
+    Eigen::Vector2i windowCorner;  //!< [px] Window top-left corner (x, y)
     Eigen::Vector2i windowSize;    //!< [px] Window (width, height)
 };
 

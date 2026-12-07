@@ -35,11 +35,11 @@ def test_config_properties():
     np.testing.assert_equal(roi_module.maxRoiSeparation, 123,
                             err_msg="Max ROI separation attribute did not return the value set")
 
-    # Window center (Eigen::Vector2i)
-    roi_module.windowCenter = [256, 128]
-    np.testing.assert_array_equal(np.array(roi_module.windowCenter).reshape([2]),
+    # Window top-left corner (Eigen::Vector2i)
+    roi_module.windowCorner = [256, 128]
+    np.testing.assert_array_equal(np.array(roi_module.windowCorner).reshape([2]),
                                   [256, 128],
-                                  err_msg="Window center attribute did not return the value set")
+                                  err_msg="Window corner attribute did not return the value set")
 
     # Window size (width, height)
     roi_module.windowSize = [640, 480]
@@ -86,9 +86,9 @@ def test_reset_requires_input_message():
     ({"maxRoiSeparation": 0}, "maxRoiSeparation"),
     ({"minimumDetectionSize": -1}, "minimumDetectionSize"),
     ({"imageSize": [0, 1024]}, "imageSize"),
-    ({"windowCenter": [-1, 384]}, "windowCenter"),
+    ({"windowCorner": [-1, 384]}, "windowCorner"),
     ({"windowSize": [-10, 10]}, "windowSize"),
-    ({"windowCenter": [512, 384], "windowSize": [1200, 300]}, "window must lie inside the image"),
+    ({"windowCorner": [0, 0], "windowSize": [1200, 300]}, "window must lie inside the image"),
 ])
 def test_reset_rejects_invalid_config(settings, message):
     """reset() rejects configuration properties the Config validation does not accept."""
@@ -241,8 +241,8 @@ def test_windowing(show_plots):
     roi_module.modelTag = "roi_module"
     sim.AddModelToTask(task_name, roi_module)
 
-    # Set up window centered at (512, 384) with size 400x300
-    roi_module.windowCenter = [512, 384]
+    # Set up window with corner (312, 234) and size 400x300, centered at (512, 384)
+    roi_module.windowCorner = [312, 234]
     roi_module.windowSize = [400, 300]
 
     # Create regions: one inside window, one outside
@@ -291,8 +291,7 @@ def region_identification(show_plots, num_regions, use_windowing):
     roi_module.maxRoiSeparation = 100
 
     if use_windowing:
-        window_center = [512, 384]
-        roi_module.windowCenter = window_center
+        roi_module.windowCorner = [212, 184]  # centered at (512, 384)
         roi_module.windowSize = [600, 400]
 
     # Create input regions
@@ -394,11 +393,9 @@ def region_identification(show_plots, num_regions, use_windowing):
                    label='Identified ROI', zorder=10)
 
         if use_windowing:
-            window_center = np.array([512, 384])
+            rect_x, rect_y = 212, 184
             window_width = 600
             window_height = 400
-            rect_x = window_center[0] - window_width/2
-            rect_y = window_center[1] - window_height/2
             from matplotlib.patches import Rectangle
             rect = Rectangle((rect_x, rect_y), window_width, window_height,
                            linewidth=2, edgecolor='blue', facecolor='none',

@@ -26,28 +26,26 @@ struct RefRegionsOfInterestSelectParams {
     int32_t maxSeparation;
     int32_t minDetection;
     Eigen::Vector2i imageSize;
-    Eigen::Vector2i windowCenter;
+    Eigen::Vector2i windowCorner;
     Eigen::Vector2i windowSize;
 };
 
 inline RegionOfInterest referenceRegionsOfInterestSelect(
     const std::array<RegionOfInterest, MAX_NUMBER_REGIONS>& regions,
     const RefRegionsOfInterestSelectParams& p) {
-    // Window corners; a zero center or size component selects the full image
-    int64_t centerX = p.windowCenter.x();
-    int64_t centerY = p.windowCenter.y();
+    // Window corners; a zero size component selects the full image
+    int64_t left = p.windowCorner.x();
+    int64_t top = p.windowCorner.y();
     int64_t width = p.windowSize.x();
     int64_t height = p.windowSize.y();
-    if ((centerX == 0 && centerY == 0) || width == 0 || height == 0) {
+    if (width == 0 || height == 0) {
+        left = 0;
+        top = 0;
         width = p.imageSize.x();
         height = p.imageSize.y();
-        centerX = width / 2;
-        centerY = height / 2;
     }
-    const int64_t left = centerX - width / 2;
-    const int64_t right = centerX + width / 2;
-    const int64_t top = centerY - height / 2;
-    const int64_t bottom = centerY + height / 2;
+    const int64_t right = left + width;
+    const int64_t bottom = top + height;
 
     // Keep regions whose center of brightness is strictly inside the window
     std::vector<RegionOfInterest> windowed;
@@ -125,7 +123,7 @@ inline RegionOfInterest makeRegion(int pixels, int32_t cobX, int32_t cobY, doubl
 inline void testRegionsOfInterestSelect(const std::array<RegionOfInterest, MAX_NUMBER_REGIONS>& regions,
                                         const RefRegionsOfInterestSelectParams& p) {
     const RegionsOfInterestSelectConfig cfg = RegionsOfInterestSelectConfig::create(
-        p.maxSeparation, p.minDetection, p.imageSize, p.windowCenter, p.windowSize);
+        p.maxSeparation, p.minDetection, p.imageSize, p.windowCorner, p.windowSize);
     const RegionsOfInterestSelectAlgorithm alg{cfg};
 
     RegionOfInterest out{};
@@ -151,7 +149,9 @@ inline void testRegionsOfInterestSelectSetup() {
     EXPECT_NO_THROW((void)RegionsOfInterestSelectConfig::create(500, 2, image, V::Zero(), V::Zero()));
     EXPECT_NO_THROW((void)RegionsOfInterestSelectConfig::create(1, 0, image, V::Zero(), V::Zero()));
     EXPECT_NO_THROW((void)RegionsOfInterestSelectConfig::create(1, 0, image, V(512, 384), V(0, 300)));
-    EXPECT_NO_THROW((void)RegionsOfInterestSelectConfig::create(1, 0, image, V(512, 384), V(1'024, 768)));
+    EXPECT_NO_THROW((void)RegionsOfInterestSelectConfig::create(1, 0, image, V::Zero(), V(10, 10)));
+    EXPECT_NO_THROW((void)RegionsOfInterestSelectConfig::create(1, 0, image, V::Zero(), V(1'024, 768)));
+    EXPECT_NO_THROW((void)RegionsOfInterestSelectConfig::create(1, 0, image, V(1'014, 758), V(10, 10)));
 
     // Invalid scalars and image size
     EXPECT_THROW((void)RegionsOfInterestSelectConfig::create(0, 2, image, V::Zero(), V::Zero()), fsw::invalid_argument);
@@ -167,21 +167,19 @@ inline void testRegionsOfInterestSelectSetup() {
     // Invalid window: negative components, or extending past any image edge
     EXPECT_THROW((void)RegionsOfInterestSelectConfig::create(500, 2, image, V(-1, 384), V(10, 10)),
                  fsw::invalid_argument);
+    EXPECT_THROW((void)RegionsOfInterestSelectConfig::create(500, 2, image, V(10, -1), V(10, 10)),
+                 fsw::invalid_argument);
     EXPECT_THROW((void)RegionsOfInterestSelectConfig::create(500, 2, image, V(512, 384), V(-10, 10)),
                  fsw::invalid_argument);
-    EXPECT_THROW((void)RegionsOfInterestSelectConfig::create(500, 2, image, V(512, 384), V(1'026, 768)),
+    EXPECT_THROW((void)RegionsOfInterestSelectConfig::create(500, 2, image, V::Zero(), V(1'025, 768)),
                  fsw::invalid_argument);
-    EXPECT_THROW((void)RegionsOfInterestSelectConfig::create(500, 2, image, V(512, 384), V(1'024, 770)),
+    EXPECT_THROW((void)RegionsOfInterestSelectConfig::create(500, 2, image, V::Zero(), V(1'024, 769)),
                  fsw::invalid_argument);
 
     // Invalid window extending past exactly one edge
-    EXPECT_THROW((void)RegionsOfInterestSelectConfig::create(500, 2, image, V(50, 384), V(200, 300)),
-                 fsw::invalid_argument);  // left
-    EXPECT_THROW((void)RegionsOfInterestSelectConfig::create(500, 2, image, V(512, 50), V(400, 200)),
-                 fsw::invalid_argument);  // top
-    EXPECT_THROW((void)RegionsOfInterestSelectConfig::create(500, 2, image, V(900, 384), V(400, 300)),
+    EXPECT_THROW((void)RegionsOfInterestSelectConfig::create(500, 2, image, V(700, 234), V(400, 300)),
                  fsw::invalid_argument);  // right
-    EXPECT_THROW((void)RegionsOfInterestSelectConfig::create(500, 2, image, V(512, 700), V(400, 300)),
+    EXPECT_THROW((void)RegionsOfInterestSelectConfig::create(500, 2, image, V(312, 500), V(400, 300)),
                  fsw::invalid_argument);  // bottom
 
     // Round trip
@@ -190,7 +188,7 @@ inline void testRegionsOfInterestSelectSetup() {
     EXPECT_EQ(cfg.getMaxRoiSeparation(), 250);
     EXPECT_EQ(cfg.getMinimumDetectionSize(), 7);
     EXPECT_EQ(cfg.getImageSize(), image);
-    EXPECT_EQ(cfg.getWindowCenter(), V(400, 300));
+    EXPECT_EQ(cfg.getWindowCorner(), V(400, 300));
     EXPECT_EQ(cfg.getWindowSize(), V(200, 100));
 }
 

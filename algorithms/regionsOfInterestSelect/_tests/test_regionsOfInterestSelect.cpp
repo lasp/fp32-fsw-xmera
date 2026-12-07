@@ -12,14 +12,14 @@ constexpr int32_t DEFAULT_MAX_SEPARATION = 1'000;
 constexpr int32_t DEFAULT_MIN_DETECTION = 2;
 constexpr int32_t DEFAULT_IMAGE_SIZE = 1'024;
 
-/*! @brief Builds a validated config; a zero window center or size selects the full image */
+/*! @brief Builds a validated config; a zero window size selects the full image */
 RegionsOfInterestSelectConfig makeConfig(
     int32_t maxSeparation = DEFAULT_MAX_SEPARATION,
     int32_t minDetection = DEFAULT_MIN_DETECTION,
     Eigen::Vector2i const &imageSize = Eigen::Vector2i::Constant(DEFAULT_IMAGE_SIZE),
-    Eigen::Vector2i const &windowCenter = Eigen::Vector2i::Zero(),
+    Eigen::Vector2i const &windowCorner = Eigen::Vector2i::Zero(),
     Eigen::Vector2i const &windowSize = Eigen::Vector2i::Zero()) {
-    return RegionsOfInterestSelectConfig::create(maxSeparation, minDetection, imageSize, windowCenter, windowSize);
+    return RegionsOfInterestSelectConfig::create(maxSeparation, minDetection, imageSize, windowCorner, windowSize);
 }
 
 /*! @brief Returns the pixel count selected for a single region at (x, y) */
@@ -38,22 +38,22 @@ int32_t selectedPixelsAt(RegionsOfInterestSelectAlgorithm const &algorithm, int3
  *  @param regions Input array of detected regions
  *  @param expectedCenter Expected center of the identified ROI
  *  @param expectedPixels Expected pixel count of the identified ROI
- *  @param windowCenter Optional window center (if not provided, no windowing)
- *  @param windowWidth Optional window width
+ *  @param windowCorner Optional window top-left corner
+ *  @param windowWidth Optional window width (zero: no windowing)
  *  @param windowHeight Optional window height
  *  @param maxSeparation Maximum separation for region merging
  */
 inline void testRegionIdentification(std::array<RegionOfInterest, MAX_NUMBER_REGIONS> const &regions,
                                      Eigen::Vector2i const &expectedCenter,
                                      int expectedPixels,
-                                     Eigen::Vector2i const &windowCenter = Eigen::Vector2i::Zero(),
+                                     Eigen::Vector2i const &windowCorner = Eigen::Vector2i::Zero(),
                                      int32_t windowWidth = 0,
                                      int32_t windowHeight = 0,
                                      int32_t maxSeparation = DEFAULT_MAX_SEPARATION) {
     RegionsOfInterestSelectAlgorithm const algorithm{makeConfig(maxSeparation,
                                                                 DEFAULT_MIN_DETECTION,
                                                                 Eigen::Vector2i::Constant(DEFAULT_IMAGE_SIZE),
-                                                                windowCenter,
+                                                                windowCorner,
                                                                 Eigen::Vector2i(windowWidth, windowHeight))};
 
     RegionOfInterest result = algorithm.update(regions);
@@ -87,11 +87,11 @@ TEST_F(RegionsOfInterestSelectAlgorithmTest, ComputeWindowNoWindowDefined) {
 }
 
 TEST_F(RegionsOfInterestSelectAlgorithmTest, ComputeWindowValidWindow) {
-    // Window centered at (500, 500) with size 400x300 spans (300, 350) to (700, 650), bounds exclusive
+    // Window with corner (300, 350) and size 400x300 spans (300, 350) to (700, 650), bounds exclusive
     algorithm.setConfig(makeConfig(DEFAULT_MAX_SEPARATION,
                                    DEFAULT_MIN_DETECTION,
                                    Eigen::Vector2i(1'000, 1'000),
-                                   Eigen::Vector2i(500, 500),
+                                   Eigen::Vector2i(300, 350),
                                    Eigen::Vector2i(400, 300)));
     EXPECT_EQ(100, selectedPixelsAt(algorithm, 301, 351));
     EXPECT_EQ(100, selectedPixelsAt(algorithm, 699, 649));
@@ -104,11 +104,11 @@ TEST_F(RegionsOfInterestSelectAlgorithmTest, ComputeWindowValidWindow) {
 // ============================================================================
 
 TEST_F(RegionsOfInterestSelectAlgorithmTest, EmptyRegions) {
-    Eigen::Vector2i center(512, 512);
+    Eigen::Vector2i windowCorner(312, 362);  // window centered at (512, 512)
     algorithm.setConfig(makeConfig(DEFAULT_MAX_SEPARATION,
                                    DEFAULT_MIN_DETECTION,
                                    Eigen::Vector2i(1'024, 1'024),
-                                   center,
+                                   windowCorner,
                                    Eigen::Vector2i(400, 300)));
     // All regions have zero pixels - should return empty region
     std::array<RegionOfInterest, MAX_NUMBER_REGIONS> regions{};
@@ -119,9 +119,9 @@ TEST_F(RegionsOfInterestSelectAlgorithmTest, EmptyRegions) {
 }
 
 TEST_F(RegionsOfInterestSelectAlgorithmTest, SingleRegion) {
-    Eigen::Vector2i center(512, 512);
+    Eigen::Vector2i windowCorner(312, 362);  // window centered at (512, 512)
     algorithm.setConfig(
-        makeConfig(500, DEFAULT_MIN_DETECTION, Eigen::Vector2i(1'024, 1'024), center, Eigen::Vector2i(400, 300)));
+        makeConfig(500, DEFAULT_MIN_DETECTION, Eigen::Vector2i(1'024, 1'024), windowCorner, Eigen::Vector2i(400, 300)));
     // Single region above threshold
     std::array<RegionOfInterest, MAX_NUMBER_REGIONS> regions{};
 
@@ -141,9 +141,9 @@ TEST_F(RegionsOfInterestSelectAlgorithmTest, MultipleRegionsSelectsLargest) {
     if (MAX_NUMBER_REGIONS < 3) {
         GTEST_SKIP() << "MAX_NUMBER_REGIONS is less than the 3 regions this test uses";
     }
-    Eigen::Vector2i center(512, 512);
+    Eigen::Vector2i windowCorner(62, 62);  // window centered at (512, 512)
     algorithm.setConfig(
-        makeConfig(50, DEFAULT_MIN_DETECTION, Eigen::Vector2i(1'024, 1'024), center, Eigen::Vector2i(900, 900)));
+        makeConfig(50, DEFAULT_MIN_DETECTION, Eigen::Vector2i(1'024, 1'024), windowCorner, Eigen::Vector2i(900, 900)));
     // Multiple regions, should select the largest one if they're far apart (small separation prevents merging)
     std::array<RegionOfInterest, MAX_NUMBER_REGIONS> regions{};
 
@@ -170,9 +170,9 @@ TEST_F(RegionsOfInterestSelectAlgorithmTest, CloseRegionsMerges) {
     if (MAX_NUMBER_REGIONS < 2) {
         GTEST_SKIP() << "MAX_NUMBER_REGIONS is less than the 2 regions this test uses";
     }
-    Eigen::Vector2i center(512, 512);
+    Eigen::Vector2i windowCorner(312, 362);  // window centered at (512, 512)
     algorithm.setConfig(
-        makeConfig(50, DEFAULT_MIN_DETECTION, Eigen::Vector2i(1'024, 1'024), center, Eigen::Vector2i(400, 300)));
+        makeConfig(50, DEFAULT_MIN_DETECTION, Eigen::Vector2i(1'024, 1'024), windowCorner, Eigen::Vector2i(400, 300)));
     // Two regions close together should be merged (separation 50 is close enough)
     std::array<RegionOfInterest, MAX_NUMBER_REGIONS> regions{};
 
@@ -198,9 +198,9 @@ TEST_F(RegionsOfInterestSelectAlgorithmTest, ThreeRegionsTwoCloseMerges) {
     if (MAX_NUMBER_REGIONS < 3) {
         GTEST_SKIP() << "MAX_NUMBER_REGIONS is less than the 3 regions this test uses";
     }
-    Eigen::Vector2i center(512, 512);
+    Eigen::Vector2i windowCorner(312, 362);  // window centered at (512, 512)
     algorithm.setConfig(
-        makeConfig(50, DEFAULT_MIN_DETECTION, Eigen::Vector2i(1'024, 1'024), center, Eigen::Vector2i(400, 300)));
+        makeConfig(50, DEFAULT_MIN_DETECTION, Eigen::Vector2i(1'024, 1'024), windowCorner, Eigen::Vector2i(400, 300)));
     // Three regions: two close together, one far away
     std::array<RegionOfInterest, MAX_NUMBER_REGIONS> regions{};
 
@@ -229,9 +229,9 @@ TEST_F(RegionsOfInterestSelectAlgorithmTest, FiltersRegionsBelowThreshold) {
     if (MAX_NUMBER_REGIONS < 2) {
         GTEST_SKIP() << "MAX_NUMBER_REGIONS is less than the 2 regions this test uses";
     }
-    Eigen::Vector2i center(512, 512);
+    Eigen::Vector2i windowCorner(312, 362);  // window centered at (512, 512)
     algorithm.setConfig(
-        makeConfig(DEFAULT_MAX_SEPARATION, 10, Eigen::Vector2i(1'024, 1'024), center, Eigen::Vector2i(400, 300)));
+        makeConfig(DEFAULT_MAX_SEPARATION, 10, Eigen::Vector2i(1'024, 1'024), windowCorner, Eigen::Vector2i(400, 300)));
     // Regions below minimum detection threshold should be filtered
     std::array<RegionOfInterest, MAX_NUMBER_REGIONS> regions{};
 
@@ -255,9 +255,9 @@ TEST_F(RegionsOfInterestSelectAlgorithmTest, ExludeRegionsBelowThreshold) {
     if (MAX_NUMBER_REGIONS < 3) {
         GTEST_SKIP() << "MAX_NUMBER_REGIONS is less than the 3 regions this test uses";
     }
-    Eigen::Vector2i center(512, 512);
+    Eigen::Vector2i windowCorner(312, 362);  // window centered at (512, 512)
     algorithm.setConfig(
-        makeConfig(DEFAULT_MAX_SEPARATION, 10, Eigen::Vector2i(1'024, 1'024), center, Eigen::Vector2i(400, 300)));
+        makeConfig(DEFAULT_MAX_SEPARATION, 10, Eigen::Vector2i(1'024, 1'024), windowCorner, Eigen::Vector2i(400, 300)));
     // Regions below minimum detection threshold should be filtered
     std::array<RegionOfInterest, MAX_NUMBER_REGIONS> regions{};
 
@@ -289,11 +289,11 @@ TEST_F(RegionsOfInterestSelectAlgorithmTest, WindowingFiltersOutsideRegions) {
         GTEST_SKIP() << "MAX_NUMBER_REGIONS is less than the 2 regions this test uses";
     }
     // Set up a window
-    Eigen::Vector2i windowCenter(512, 384);
+    Eigen::Vector2i windowCorner(312, 234);
     algorithm.setConfig(makeConfig(DEFAULT_MAX_SEPARATION,
                                    DEFAULT_MIN_DETECTION,
                                    Eigen::Vector2i(1'024, 1'024),
-                                   windowCenter,
+                                   windowCorner,
                                    Eigen::Vector2i(400, 300)));
 
     std::array<RegionOfInterest, MAX_NUMBER_REGIONS> regions{};
@@ -321,11 +321,11 @@ TEST_F(RegionsOfInterestSelectAlgorithmTest, WindowingAllRegionsOutsideReturnsEm
         GTEST_SKIP() << "MAX_NUMBER_REGIONS is less than the 2 regions this test uses";
     }
     // Set up a window
-    Eigen::Vector2i windowCenter(512, 384);
+    Eigen::Vector2i windowCorner(412, 309);
     algorithm.setConfig(makeConfig(DEFAULT_MAX_SEPARATION,
                                    DEFAULT_MIN_DETECTION,
                                    Eigen::Vector2i(1'024, 1'024),
-                                   windowCenter,
+                                   windowCorner,
                                    Eigen::Vector2i(200, 150)));
 
     std::array<RegionOfInterest, MAX_NUMBER_REGIONS> regions{};
@@ -401,7 +401,7 @@ TEST_F(RegionsOfInterestSelectAlgorithmTest, SetConfigReconfigures) {
     algorithm.setConfig(makeConfig(DEFAULT_MAX_SEPARATION,
                                    DEFAULT_MIN_DETECTION,
                                    Eigen::Vector2i(1'024, 1'024),
-                                   Eigen::Vector2i(512, 384),
+                                   Eigen::Vector2i(312, 234),
                                    Eigen::Vector2i(400, 300)));
     EXPECT_EQ(0, selectedPixelsAt(algorithm, 100, 100));
     EXPECT_EQ(100, selectedPixelsAt(algorithm, 500, 380));
@@ -511,7 +511,7 @@ TEST(RegionsOfInterestSelectTest, WindowedDetectionFiltersSurroundings) {
     regions[1].centerOfBrightness << 100, 100;
 
     EXPECT_NO_THROW(
-        testRegionIdentification(regions, Eigen::Vector2i(512, 384), 150, Eigen::Vector2i(512, 384), 400, 300));
+        testRegionIdentification(regions, Eigen::Vector2i(512, 384), 150, Eigen::Vector2i(312, 234), 400, 300));
 }
 
 // ============================================================================
@@ -587,7 +587,7 @@ TEST(RegionsOfInterestSelectRegressionTest, WindowExcludesOutsideAndBoundaryRegi
     const RefRegionsOfInterestSelectParams params{500,
                                                   DEFAULT_MIN_DETECTION,
                                                   Eigen::Vector2i(1'024, 1'024),
-                                                  Eigen::Vector2i(512, 384),
+                                                  Eigen::Vector2i(312, 234),
                                                   Eigen::Vector2i(400, 300)};
     testRegionsOfInterestSelect({makeRegion(100, 500, 380), makeRegion(300, 100, 100), makeRegion(200, 712, 400)},
                                 params);
@@ -646,7 +646,7 @@ TEST(RegionsOfInterestSelectPropertyTest, NonEmptyOutputLiesInsideWindow) {
     const RegionsOfInterestSelectAlgorithm algorithm{makeConfig(300,
                                                                 DEFAULT_MIN_DETECTION,
                                                                 Eigen::Vector2i(1'024, 1'024),
-                                                                Eigen::Vector2i(512, 384),
+                                                                Eigen::Vector2i(312, 234),
                                                                 Eigen::Vector2i(400, 300))};
     uint32_t seed = 12'345U;
     const auto next = [&seed](int32_t modulus) {
