@@ -123,12 +123,12 @@ inline RoiCandidates runAlgorithm(const Frame& f,
 //      2 col spans, mismatchFactor M = 1 + relative mismatch of the box's row/col span pixels + intensities,
 //      otherwise M = 1,
 //   3. drop boxes whose covered tiles sum to 0 lit pixels; an unusable grid yields nothing,
-//   4. scaledIntensity = intensity / (area^alpha * M * (1 + d / distanceScale)^distanceExponent), d the
+//   4. score = intensity / (area^alpha * M * (1 + d / distanceScale)^distanceExponent), d the
 //      box-center distance to centralPoint; left at 0 when bypassCostFunction is set,
-//   5. stable sort by scaledIntensity descending, then box-center distance to centralPoint ascending (bypass:
+//   5. stable sort by score descending, then box-center distance to centralPoint ascending (bypass:
 //      distance only, so equally close boxes keep the order they were formed in: row span, then col span),
 //   6. keep the first ROI_CANDIDATES_OUT_MAX.
-// The distance, mismatch and scaledIntensity expressions use the same float operations as the
+// The distance, mismatch and score expressions use the same float operations as the
 // algorithm so comparisons can be exact. The reference returns the full ranked list before step 6.
 
 struct RefSpan {
@@ -244,15 +244,14 @@ inline std::vector<RoiCandidateEntry> referenceRegionsOfInterestPrune(
                 const auto area = static_cast<float>(e.width) * static_cast<float>(e.height);
                 const float distance = referenceDistance(e, referenceRow, referenceCol);
                 const float distancePenalty = powf(1.0F + (distance / distanceScale), distanceExponent);
-                e.scaledIntensity =
-                    static_cast<float>(e.intensity) / (powf(area, alpha) * e.mismatchFactor * distancePenalty);
+                e.score = static_cast<float>(e.intensity) / (powf(area, alpha) * e.mismatchFactor * distancePenalty);
             }
             out.push_back(e);
         }
     }
     std::stable_sort(out.begin(), out.end(), [&](const RoiCandidateEntry& a, const RoiCandidateEntry& b) {
-        if (!bypassCost && a.scaledIntensity != b.scaledIntensity) {
-            return a.scaledIntensity > b.scaledIntensity;
+        if (!bypassCost && a.score != b.score) {
+            return a.score > b.score;
         }
         return referenceDistance(a, referenceRow, referenceCol) < referenceDistance(b, referenceRow, referenceCol);
     });
@@ -266,7 +265,7 @@ inline std::vector<RoiCandidateEntry> referenceRegionsOfInterestPrune(
 inline bool sameCandidate(const RoiCandidateEntry& a, const RoiCandidateEntry& b) {
     return a.row == b.row && a.col == b.col && a.height == b.height && a.width == b.width &&
            a.litPixelCount == b.litPixelCount && a.intensity == b.intensity && a.mismatchFactor == b.mismatchFactor &&
-           a.scaledIntensity == b.scaledIntensity;
+           a.score == b.score;
 }
 
 //! The output must be exactly the reference's first ROI_CANDIDATES_OUT_MAX candidates, in the same order (both
@@ -403,8 +402,8 @@ inline uint64_t rangeSum(const std::vector<T>& v, uint32_t start, uint32_t lengt
 
 //! Output is well-formed: at most ROI_CANDIDATES_OUT_MAX boxes, each non-empty and inside the image, each
 //! touching a lit tile, with litPixelCount equal to min(row-span, col-span) pixels and intensity equal to
-//! min(row-span, col-span) intensity, a mismatchFactor in [1, 3], a finite non-negative scaledIntensity (0 when
-//! bypassCostFunction is set), sorted by scaledIntensity descending then distance ascending (bypass: distance
+//! min(row-span, col-span) intensity, a mismatchFactor in [1, 3], a finite non-negative score (0 when
+//! bypassCostFunction is set), sorted by score descending then distance ascending (bypass: distance
 //! only), and every slot after numCandidates zero.
 inline void propertyRegionsOfInterestPruneOutputIsWellFormed(const Frame& f,
                                                              const Eigen::Vector2i& centralPoint,
@@ -438,19 +437,19 @@ inline void propertyRegionsOfInterestPruneOutputIsWellFormed(const Frame& f,
             << "candidate " << i;
         EXPECT_GE(c.mismatchFactor, 1.0F) << "candidate " << i;
         EXPECT_LE(c.mismatchFactor, 3.0F) << "candidate " << i;
-        EXPECT_TRUE(std::isfinite(c.scaledIntensity)) << "candidate " << i;
-        EXPECT_GE(c.scaledIntensity, 0.0F) << "candidate " << i;
+        EXPECT_TRUE(std::isfinite(c.score)) << "candidate " << i;
+        EXPECT_GE(c.score, 0.0F) << "candidate " << i;
         if (bypassCostFunction) {
-            EXPECT_EQ(c.scaledIntensity, 0.0F) << "candidate " << i << " (cost bypassed)";
+            EXPECT_EQ(c.score, 0.0F) << "candidate " << i << " (cost bypassed)";
         }
         if (i > 0) {
             const auto& p = out.candidates[i - 1];
             const float distanceP = referenceDistance(p, refRow, refCol);
             const float distanceC = referenceDistance(c, refRow, refCol);
             if (!bypassCostFunction) {
-                EXPECT_GE(p.scaledIntensity, c.scaledIntensity) << "candidate " << i;
+                EXPECT_GE(p.score, c.score) << "candidate " << i;
             }
-            if (bypassCostFunction || p.scaledIntensity == c.scaledIntensity) {
+            if (bypassCostFunction || p.score == c.score) {
                 EXPECT_LE(distanceP, distanceC) << "candidate " << i;
             }
         }

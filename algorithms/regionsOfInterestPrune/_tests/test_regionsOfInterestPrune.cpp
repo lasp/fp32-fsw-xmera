@@ -9,7 +9,7 @@ constexpr uint32_t kRows = 100;
 constexpr uint32_t kCols = 100;
 constexpr uint32_t kTile = 10;
 const Eigen::Vector2i kCentralPoint{50, 50};
-//! alphaAreaPruneScaling whose area exponent alpha is 0: scaledIntensity is the plain intensity.
+//! alphaAreaPruneScaling whose area exponent alpha is 0: score is the plain intensity.
 constexpr float kIntensityOnly = 0.0F;
 
 //! Published box corners as (row, col) pairs.
@@ -32,7 +32,7 @@ Frame fiveObjectDiagonal() {
 
 //! A small 2 x 2 box (intensity 400, rows 10-11, cols 70-71) and a large 8 x 8 box (intensity 3200,
 //! rows 85-92, cols 25-32) whose centers are exactly the same distance from kCentralPoint: offsets (-39, +21)
-//! and (+39, -21). Distance cannot order them, so the scaledIntensity tie-break decides.
+//! and (+39, -21). Distance cannot order them, so the score tie-break decides.
 Frame equalDistanceSmallAndLarge() { return makeFrame(kRows, kCols, kTile, {{10, 70, 2, 2, 100}, {85, 25, 8, 8, 50}}); }
 constexpr uint32_t kSmallRow = 10;
 constexpr uint32_t kLargeRow = 85;
@@ -54,7 +54,7 @@ TEST(RegionsOfInterestPruneTest, SingleObjectIsFound) {
     EXPECT_EQ(c.height, 5U);
     EXPECT_EQ(c.width, 6U);
     EXPECT_EQ(c.intensity, 3000U);
-    EXPECT_EQ(c.scaledIntensity, 3000.0F);
+    EXPECT_EQ(c.score, 3000.0F);
     EXPECT_EQ(c.litPixelCount, 30U);  // min(row-span pixels, col-span pixels) = min(30, 30)
 }
 
@@ -289,12 +289,12 @@ TEST(RegionsOfInterestPruneTest, LitPixelCountIgnoresTileCounts) {
 // Step 4: scaled intensity
 // ---------------------------------------------------------------------------
 
-// alpha 0: the area has no effect, so scaledIntensity is the plain intensity.
-TEST(RegionsOfInterestPruneTest, AlphaZeroScaledIntensityEqualsIntensity) {
+// alpha 0: the area has no effect, so score is the plain intensity.
+TEST(RegionsOfInterestPruneTest, AlphaZeroScoreEqualsIntensity) {
     const RoiCandidates out = testRegionsOfInterestPrune(fiveObjectDiagonal(), kCentralPoint, kIntensityOnly);
     ASSERT_GT(out.numCandidates, 0U);
     for (uint32_t i = 0; i < out.numCandidates; ++i) {
-        EXPECT_EQ(out.candidates[i].scaledIntensity, static_cast<float>(out.candidates[i].intensity));
+        EXPECT_EQ(out.candidates[i].score, static_cast<float>(out.candidates[i].intensity));
     }
 }
 
@@ -310,14 +310,14 @@ TEST(RegionsOfInterestPruneTest, AlphaBreaksDistanceTies) {
         EXPECT_EQ(out.candidates[0].row, kLargeRow) << "alpha " << alpha;
     }
     const RoiCandidates atMinusOne = testRegionsOfInterestPrune(f, kCentralPoint, -1.0F);
-    EXPECT_EQ(atMinusOne.candidates[0].scaledIntensity, 204800.0F);
-    EXPECT_EQ(atMinusOne.candidates[1].scaledIntensity, 1600.0F);
+    EXPECT_EQ(atMinusOne.candidates[0].score, 204800.0F);
+    EXPECT_EQ(atMinusOne.candidates[1].score, 1600.0F);
 
     const RoiCandidates out = testRegionsOfInterestPrune(f, kCentralPoint, 1.0F);
     ASSERT_EQ(out.numCandidates, 2U);
     EXPECT_EQ(out.candidates[0].row, kSmallRow);
-    EXPECT_EQ(out.candidates[0].scaledIntensity, 100.0F);
-    EXPECT_EQ(out.candidates[1].scaledIntensity, 50.0F);
+    EXPECT_EQ(out.candidates[0].score, 100.0F);
+    EXPECT_EQ(out.candidates[1].score, 50.0F);
 }
 
 // Alpha sweep over [-1, 1] on the equal-distance scene. The two boxes score 400 / 4^alpha and 3200 / 64^alpha,
@@ -341,7 +341,7 @@ TEST(RegionsOfInterestPruneTest, AlphaSweepSwitchesToSmallBoxAboveCrossover) {
 // Bypass: bypassCostFunction switches the cost function off. On the equal-distance scene, where the cost
 // decides with alpha in [-1, 1], the boxes now keep the order they were formed in: the row spans tie on
 // distance, so the earlier one (the small box's, row 10) comes first, and the large box second, although it
-// is 8x brighter. scaledIntensity is not computed (0).
+// is 8x brighter. score is not computed (0).
 TEST(RegionsOfInterestPruneTest, BypassFlagSkipsCostFunction) {
     const Frame f = equalDistanceSmallAndLarge();
     const RoiCandidates out = testRegionsOfInterestPrune(
@@ -349,8 +349,8 @@ TEST(RegionsOfInterestPruneTest, BypassFlagSkipsCostFunction) {
     ASSERT_EQ(out.numCandidates, 2U);
     EXPECT_EQ(out.candidates[0].row, kSmallRow);
     EXPECT_EQ(out.candidates[1].row, kLargeRow);
-    EXPECT_EQ(out.candidates[0].scaledIntensity, 0.0F);
-    EXPECT_EQ(out.candidates[1].scaledIntensity, 0.0F);
+    EXPECT_EQ(out.candidates[0].score, 0.0F);
+    EXPECT_EQ(out.candidates[1].score, 0.0F);
 }
 
 // Bypass changes only the tie-break: boxes at different distances are still ranked closest first.
@@ -363,9 +363,9 @@ TEST(RegionsOfInterestPruneTest, BypassStillRanksClosestFirst) {
     EXPECT_EQ(out.candidates[1].row, 40U);
 }
 
-// Boxes with lit counts but zero intensity get a scaledIntensity of exactly 0 (never NaN) for any alpha, and in
+// Boxes with lit counts but zero intensity get a score of exactly 0 (never NaN) for any alpha, and in
 // bypass.
-TEST(RegionsOfInterestPruneTest, ZeroIntensityGivesZeroScaledIntensity) {
+TEST(RegionsOfInterestPruneTest, ZeroIntensityGivesZeroScore) {
     Frame f = makeFrame(kRows, kCols, kTile, {{20, 20, 4, 4, 100}});
     std::fill(f.rowIntensities.begin(), f.rowIntensities.end(), 0U);
     std::fill(f.colIntensities.begin(), f.colIntensities.end(), 0U);
@@ -375,7 +375,7 @@ TEST(RegionsOfInterestPruneTest, ZeroIntensityGivesZeroScaledIntensity) {
                 f, kCentralPoint, alpha, DEFAULT_DISTANCE_SCALE, DEFAULT_DISTANCE_EXPONENT, bypass);
             ASSERT_EQ(out.numCandidates, 1U);
             EXPECT_EQ(out.candidates[0].intensity, 0U);
-            EXPECT_EQ(out.candidates[0].scaledIntensity, 0.0F) << "alpha " << alpha << " bypass " << bypass;
+            EXPECT_EQ(out.candidates[0].score, 0.0F) << "alpha " << alpha << " bypass " << bypass;
         }
     }
 }
@@ -404,7 +404,7 @@ TEST(RegionsOfInterestPruneTest, DistanceExponentZeroLeavesCostUnchanged) {
         const RoiCandidates out = testRegionsOfInterestPrune(f, kCentralPoint, kIntensityOnly, distanceScale, 0.0F);
         ASSERT_EQ(out.numCandidates, plain.numCandidates) << "distanceScale " << distanceScale;
         for (uint32_t i = 0; i < out.numCandidates; ++i) {
-            EXPECT_EQ(out.candidates[i].scaledIntensity, plain.candidates[i].scaledIntensity)
+            EXPECT_EQ(out.candidates[i].score, plain.candidates[i].score)
                 << "distanceScale " << distanceScale << ", candidate " << i;
         }
     }
@@ -424,7 +424,7 @@ TEST(RegionsOfInterestPruneTest, DistanceExponentPenalisesFarBoxes) {
     ASSERT_EQ(gOne.numCandidates, 2U);
     EXPECT_EQ(gOne.candidates[0].row, 40U);
     EXPECT_EQ(gOne.candidates[1].row, 70U);
-    EXPECT_EQ(gOne.candidates[1].scaledIntensity, 1600.0F);  // d = 0: penalty exactly 1
+    EXPECT_EQ(gOne.candidates[1].score, 1600.0F);  // d = 0: penalty exactly 1
 
     const RoiCandidates gTwo = testRegionsOfInterestPrune(f, reference, kIntensityOnly, kDistanceScale, 2.0F);
     ASSERT_EQ(gTwo.numCandidates, 2U);
@@ -441,7 +441,7 @@ TEST(RegionsOfInterestPruneTest, DistanceExponentAtMaximumIsUsable) {
     EXPECT_EQ(out.candidates[0].row, 70U);
 }
 
-// The distance term is not used when the cost function is bypassed: scaledIntensity stays 0 and the order is the
+// The distance term is not used when the cost function is bypassed: score stays 0 and the order is the
 // same as without it.
 TEST(RegionsOfInterestPruneTest, DistanceTermIgnoredInBypass) {
     const Frame f = makeFrame(kRows, kCols, kTile, {{10, 10, 4, 4, 300}, {40, 40, 4, 4, 200}, {70, 70, 4, 4, 100}});
@@ -452,7 +452,7 @@ TEST(RegionsOfInterestPruneTest, DistanceTermIgnoredInBypass) {
     ASSERT_EQ(out.numCandidates, plain.numCandidates);
     for (uint32_t i = 0; i < out.numCandidates; ++i) {
         EXPECT_EQ(out.candidates[i].row, plain.candidates[i].row) << "candidate " << i;
-        EXPECT_EQ(out.candidates[i].scaledIntensity, 0.0F) << "candidate " << i;
+        EXPECT_EQ(out.candidates[i].score, 0.0F) << "candidate " << i;
     }
 }
 
@@ -470,12 +470,12 @@ TEST(RegionsOfInterestPruneTest, RankedByCost) {
     EXPECT_EQ(out.candidates[1].row, 70U);
 }
 
-// Equal scaledIntensity: the box closer to the reference point comes first.
-TEST(RegionsOfInterestPruneTest, EqualScaledIntensityCloserIsFirst) {
+// Equal score: the box closer to the reference point comes first.
+TEST(RegionsOfInterestPruneTest, EqualScoreCloserIsFirst) {
     const Frame f = makeFrame(kRows, kCols, kTile, {{10, 10, 2, 2, 100}, {48, 60, 2, 2, 100}});
     const RoiCandidates out = testRegionsOfInterestPrune(f, kCentralPoint, kIntensityOnly);
     ASSERT_EQ(out.numCandidates, 2U);
-    EXPECT_EQ(out.candidates[0].scaledIntensity, out.candidates[1].scaledIntensity);
+    EXPECT_EQ(out.candidates[0].score, out.candidates[1].score);
     EXPECT_EQ(out.candidates[0].row, 48U);
 }
 

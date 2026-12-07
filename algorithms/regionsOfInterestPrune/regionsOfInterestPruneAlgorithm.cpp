@@ -13,7 +13,7 @@ void RegionsOfInterestPruneAlgorithm::setConfig(const RegionsOfInterestPruneConf
 
 /*! Update method for the regions-of-interest pruning algorithm.  Orchestrates
  *  the pipeline steps and returns a fully populated RoiCandidates.
- @return RoiCandidates  At most ROI_CANDIDATES_OUT_MAX candidates, sorted by cost (scaledIntensity, descending),
+ @return RoiCandidates  At most ROI_CANDIDATES_OUT_MAX candidates, sorted by score (descending, higher first),
                         ties broken by distance from the box center to the reference point (ascending). When
                         bypassCostFunction is set: sorted by distance (ascending), ties
                         kept in formation order.
@@ -173,7 +173,7 @@ RegionsOfInterestPruneAlgorithm::ClosestSpans<Capacity> RegionsOfInterestPruneAl
  *  The estimated intensity for each box is min(row-span intensity, col-span intensity) — the tightest
  *  upper bound obtainable from 1-D projections alone. The lit pixel count is bounded the same way:
  *  litPixelCount = min(row-span lit pixels, col-span lit pixels), saturated at UINT32_MAX. It is exact for an
- *  object that shares no rows and no columns with another lit pixel. scaledIntensity is set later by computeCost.
+ *  object that shares no rows and no columns with another lit pixel. score is set later by computeCost.
  *
  *  Each box also gets a mismatch factor M. Two objects A and B whose rows and columns do not overlap give
  *  2 row spans and 2 col spans, and the cross-product forms 4 boxes: the 2 real ones plus 2 "ghosts" that pair
@@ -272,7 +272,7 @@ RoiCandidates RegionsOfInterestPruneAlgorithm::filterByLitTiles(const RoiCandida
 }
 
 /*! Sets each candidate's cost
- *      scaledIntensity = intensity / (area^alpha * M * (1 + d / d0)^g)
+ *      score = intensity / (area^alpha * M * (1 + d / d0)^g)
  *  with area = width * height (always >= 1, since every span has at least one entry), M the mismatch factor from
  *  buildCandidates (>= 1), d the distance from the box center to the reference point, d0 = distanceScale (> 0) and
  *  g = distanceExponent (in [0, MAX_DISTANCE_EXPONENT]). The exponent alpha lies in [-1, 1]: alpha = 0 ignores
@@ -297,19 +297,19 @@ void RegionsOfInterestPruneAlgorithm::computeCost(RoiCandidates& candidates,
         const auto area = static_cast<float>(candidate.width) * static_cast<float>(candidate.height);
         const float distance = distanceToReference(candidate, referenceRow, referenceCol);
         const float distancePenalty = powf(1.0F + (distance / distanceScale), distanceExponent);
-        candidate.scaledIntensity = static_cast<float>(candidate.intensity) /
-                                    (powf(area, areaExponent) * candidate.mismatchFactor * distancePenalty);
+        candidate.score = static_cast<float>(candidate.intensity) /
+                          (powf(area, areaExponent) * candidate.mismatchFactor * distancePenalty);
     }
 }
 // NOLINTEND(bugprone-easily-swappable-parameters)
 
-/*! Sorts candidates in place by cost scaledIntensity (descending — higher cost wins). Candidates with equal cost
+/*! Sorts candidates in place by score (descending — higher score wins). Candidates with equal score
  *  are ordered by distance from the box center to the reference point (ascending — closer wins). When the
  *  cost function is bypassed, candidates are sorted by distance alone. The sort is a stable insertion sort
  *  (std::upper_bound + std::shift_right, no allocation), so candidates equal on every key keep the order
  *  buildCandidates formed them in (closer row span first, then closer col span); the list holds at most
  *  ROI_CANDIDATES_MAX entries.
- @param candidates    Candidate list (scaledIntensity set unless bypassed); sorted in place.
+ @param candidates    Candidate list (score set unless bypassed); sorted in place.
  @param referenceRow  [px] Reference point row coordinate (centralPoint.y()).
  @param referenceCol  [px] Reference point column coordinate (centralPoint.x()).
  @param bypassCost    true when bypassCostFunction is set: rank by distance only.
@@ -322,8 +322,8 @@ void RegionsOfInterestPruneAlgorithm::rankCandidates(RoiCandidates& candidates,
                                                      bool bypassCost) {
     const auto rankedBefore = [referenceRow, referenceCol, bypassCost](const RoiCandidateEntry& a,
                                                                        const RoiCandidateEntry& b) {
-        if (!bypassCost && a.scaledIntensity != b.scaledIntensity) {
-            return a.scaledIntensity > b.scaledIntensity;
+        if (!bypassCost && a.score != b.score) {
+            return a.score > b.score;
         }
         return distanceToReference(a, referenceRow, referenceCol) < distanceToReference(b, referenceRow, referenceCol);
     };

@@ -42,7 +42,7 @@ static constexpr float DEFAULT_DISTANCE_SCALE = 50.0F;    //!< [px] Default dist
 static constexpr float DEFAULT_DISTANCE_EXPONENT = 0.0F;  //!< [-] Default distanceExponent: distance term off
 static constexpr float MAX_DISTANCE_EXPONENT = 5.0F;      //!< [-] Highest accepted distanceExponent
 
-/*! @brief Bounding-box candidate: corner, size, lit pixel count, intensity, mismatch factor and cost. */
+/*! @brief Bounding-box candidate: corner, size, lit pixel count, intensity, mismatch factor and score. */
 struct RoiCandidateEntry {
     uint32_t row{};            //!< [px] Top-left row of the bounding box
     uint32_t col{};            //!< [px] Top-left column of the bounding box
@@ -51,7 +51,8 @@ struct RoiCandidateEntry {
     uint32_t litPixelCount{};  //!< [-] Lit pixels: min(row-span lit pixels, col-span lit pixels)
     uint64_t intensity{};      //!< [-] Estimated intensity: min(row-span intensity sum, col-span intensity sum)
     float mismatchFactor{};    //!< [-] M = 1 + m(row span, col span) in [1, 3] with 2 x 2 spans; 1 otherwise
-    float scaledIntensity{};   //!< [-] Cost: intensity / (area^alpha * M * (1 + d / d0)^g); 0 in bypass
+    //!< [-] Ranking score, higher wins: intensity / (area^alpha * M * (1 + d / d0)^g); 0 in bypass
+    float score{};
 };
 
 /*! @brief Bin grid of ROI tiles covering the image, used to drop candidates that touch no lit tile.
@@ -73,7 +74,7 @@ struct RoiBinGrid {
 /*! @brief Fixed-capacity candidate list: candidates[0..numCandidates) are valid.
  *
  *  Used through the whole pipeline (built, tile-filtered, costed, ranked in place, then cut).
- *  update() returns at most ROI_CANDIDATES_OUT_MAX, with the cut slots zeroed, sorted by cost (scaledIntensity)
+ *  update() returns at most ROI_CANDIDATES_OUT_MAX, with the cut slots zeroed, sorted by score
  *  descending, ties broken by distance to the reference point ascending (with bypassCostFunction: by
  *  distance ascending, ties keeping the order the boxes were formed in).
  */
@@ -93,9 +94,9 @@ struct RoiCandidates {
  *
  *  bypassCostFunction selects how boxes are ranked:
  *    - true: the cost function is bypassed. Boxes are ranked by distance alone, equally close boxes keep the
- *      order they were formed in (closer row span first, then closer col span), and scaledIntensity is 0.
+ *      order they were formed in (closer row span first, then closer col span), and score is 0.
  *    - false (default): boxes are ranked by the cost
- *          scaledIntensity = intensity / (area^alpha * M * (1 + d / distanceScale)^distanceExponent),
+ *          score = intensity / (area^alpha * M * (1 + d / distanceScale)^distanceExponent),
  *      with alpha in [-1, 1]; equal costs are ordered by distance. alpha 0 ignores the area, 1 divides by it
  *      (favors smaller boxes), -1 multiplies by it (larger). d is the distance from the box center to
  *      the reference point: distanceExponent 0 ignores it, larger values favor boxes closer to the reference point.
@@ -187,7 +188,7 @@ class RegionsOfInterestPruneConfig final {
  *       with 2 row and 2 col spans, mismatch factor M = 1 + m(row span, col span), so a ghost box whose spans
  *       disagree gets a larger M (see buildCandidates); M = 1 for any other span layout.
  *    3. Drop boxes that overlap no lit bin-grid tile.
- *    4. Cost scaledIntensity = intensity / (area^alpha * M * (1 + d / distanceScale)^distanceExponent), d the
+ *    4. Score = intensity / (area^alpha * M * (1 + d / distanceScale)^distanceExponent), d the
  *       distance from the box center to the reference point; skipped (0) when bypassCostFunction is set.
  *    5. Sort by cost descending; ties by distance to the reference point ascending. In bypass, sort by
  *       distance ascending, ties keeping the order the boxes were formed in.
@@ -242,7 +243,7 @@ class RegionsOfInterestPruneAlgorithm final {
     static bool isBinGridUsable(const RoiBinGrid& binGrid, const Eigen::Vector2<uint32_t>& imageSize);
     static uint32_t sumLitTiles(const RoiCandidateEntry& candidate, const RoiBinGrid& binGrid);
 
-    // Step 4: set each candidate's cost scaledIntensity = intensity / (area^alpha * M * (1 + d / d0)^g).
+    // Step 4: set each candidate's score = intensity / (area^alpha * M * (1 + d / d0)^g).
     static void computeCost(RoiCandidates& candidates,
                             const RegionsOfInterestPruneConfig& config,
                             float referenceRow,

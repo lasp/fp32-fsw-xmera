@@ -20,7 +20,7 @@ extern "C" {
  *  - litPixelCount  [-]  lit pixels of the box: min(row-span lit pixels, col-span lit pixels)
  *  - intensity      [-]  estimated intensity, min(row-span intensity sum, col-span intensity sum)
  *  - mismatchFactor [-]  M = 1 + span mismatch, in [1, 3] with 2 row x 2 col spans; 1 otherwise
- *  - scaledIntensity [-] cost, intensity / ((width * height)^alphaAreaPruneScaling * M
+ *  - score [-] ranking score (higher wins), intensity / ((width * height)^alphaAreaPruneScaling * M
  *                        * (1 + d / distanceScale)^distanceExponent), d the distance from the box center to the
  *                        reference point; 0 when bypassed
  */
@@ -32,13 +32,13 @@ typedef struct {
     uint32_t litPixelCount;
     uint64_t intensity;
     float mismatchFactor;
-    float scaledIntensity;
+    float score;
 } RoiCandidateEntry_c;
 
 /**
  * @brief Plain-old-data mirror of the C++ RoiCandidates.
  *  - numCandidates carries the number of valid entries in candidates
- *  - candidates[i] for i < numCandidates is sorted by cost (scaledIntensity) descending, ties broken by
+ *  - candidates[i] for i < numCandidates is sorted by score descending, ties broken by
  *    distance to the reference point ascending (when the cost function is bypassed: by distance ascending,
  *    ties kept in formation order); trailing slots are zero
  */
