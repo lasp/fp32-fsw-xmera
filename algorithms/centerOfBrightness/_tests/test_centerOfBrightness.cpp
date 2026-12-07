@@ -24,18 +24,10 @@ class CenterOfBrightnessAlgorithmTest : public ::testing::Test {
 };
 
 // ============================================================================
-// CONFIG ROUND-TRIP TESTS
+// CONFIG VALIDATION AND ROUND TRIP
 // ============================================================================
 
-TEST(CenterOfBrightnessConfigTest, RoundTripRelativeBrightnessIncreaseThreshold) {
-    const CenterOfBrightnessConfig config = CenterOfBrightnessConfig::create(0.25F, kDefaultBrightnessAvgPoints);
-    EXPECT_NEAR(0.25F, config.getRelativeBrightnessIncreaseThreshold(), kTestTolerance);
-}
-
-TEST(CenterOfBrightnessConfigTest, RoundTripNumberOfPointsBrightnessAverage) {
-    const CenterOfBrightnessConfig config = CenterOfBrightnessConfig::create(0.0F, 10);
-    EXPECT_EQ(10, config.getNumberOfPointsBrightnessAverage());
-}
+TEST(CenterOfBrightnessConfigTest, SetupTest) { testCenterOfBrightnessSetup(); }
 
 // ============================================================================
 // IMAGE WITH NO BRIGHT PIXELS → NO PIXEL TRIGGER
@@ -392,4 +384,67 @@ TEST_F(CenterOfBrightnessAlgorithmTest, ImageCentroidKeepsFraction) {
 
     EXPECT_FLOAT_EQ(1000.0F + 2.0F / 3.0F, result.centerOfBrightness[0]);
     EXPECT_FLOAT_EQ(6.0F + 2.0F / 3.0F, result.centerOfBrightness[1]);
+}
+
+// ============================================================================
+// REGRESSION TESTS: ALGORITHM VS REFERENCE
+// ============================================================================
+
+TEST(CenterOfBrightnessRegressionTest, DiskInFullImage) {
+    const std::vector<CenterOfBrightnessResult> results = testCenterOfBrightness(
+        0.0F, kDefaultBrightnessAvgPoints, {fullRegionStep(diskImage(kImageRows, kImageCols, 40, 20, 6))});
+    EXPECT_TRUE(results[0].valid);
+}
+
+TEST(CenterOfBrightnessRegressionTest, RegionCutsDisk) {
+    // The region has rows [10, 18), so it includes only the top half of the disk.
+    const CobRegionOfInterest_c roi{.centerX = 40, .centerY = 14, .width = 20, .height = 8};
+    const std::vector<CenterOfBrightnessResult> results = testCenterOfBrightness(
+        0.0F, kDefaultBrightnessAvgPoints, {{diskImage(kImageRows, kImageCols, 40, 20, 6), roi}});
+    EXPECT_TRUE(results[0].valid);
+}
+
+TEST(CenterOfBrightnessRegressionTest, RegionClippedAtImageCorner) {
+    // The disk and the region both extend past the bottom-left corner of the image.
+    const CobRegionOfInterest_c roi{.centerX = 0, .centerY = kImageRows - 1, .width = 16, .height = 16};
+    const std::vector<CenterOfBrightnessResult> results = testCenterOfBrightness(
+        0.0F, kDefaultBrightnessAvgPoints, {{diskImage(kImageRows, kImageCols, 2, kImageRows - 3, 5), roi}});
+    EXPECT_TRUE(results[0].valid);
+}
+
+TEST(CenterOfBrightnessRegressionTest, BrightnessIncreaseOverSteps) {
+    // Disk radii 3, 3, 5, 5, 2: the brightness stays the same, increases, then decreases.
+    std::vector<CenterOfBrightnessStep> steps;
+    for (const int32_t radius : {3, 3, 5, 5, 2}) {
+        steps.push_back(fullRegionStep(diskImage(kImageRows, kImageCols, 30, 30, radius)));
+    }
+    const std::vector<CenterOfBrightnessResult> results = testCenterOfBrightness(0.2F, 3, steps);
+    EXPECT_TRUE(results[0].notExceedingBrightnessIncreaseTrigger);
+    EXPECT_TRUE(results[2].valid);
+    EXPECT_TRUE(results[4].notExceedingBrightnessIncreaseTrigger);
+}
+
+TEST(CenterOfBrightnessRegressionTest, StepsWithNoPixelsDoNotChangeHistory) {
+    const CobRegionOfInterest_c outsideImage{.centerX = 200, .centerY = 200, .width = 8, .height = 8};
+    const std::vector<CenterOfBrightnessResult> results =
+        testCenterOfBrightness(0.1F,
+                               3,
+                               {fullRegionStep(diskImage(kImageRows, kImageCols, 30, 30, 3)),
+                                fullRegionStep(TestImage(kImageRows, kImageCols)),
+                                {diskImage(kImageRows, kImageCols, 30, 30, 3), outsideImage},
+                                fullRegionStep(diskImage(kImageRows, kImageCols, 30, 30, 5))});
+    EXPECT_TRUE(results[1].noPixelTrigger);
+    EXPECT_TRUE(results[2].noPixelTrigger);
+    EXPECT_TRUE(results[3].valid);
+}
+
+TEST(CenterOfBrightnessRegressionTest, HistoryLongerThanAverageWindow) {
+    // With 2 points in the average, the oldest brightness value leaves the history at each step after the second.
+    std::vector<CenterOfBrightnessStep> steps;
+    for (const int32_t radius : {4, 7, 2, 6, 6, 3}) {
+        steps.push_back(fullRegionStep(diskImage(kImageRows, kImageCols, 25, 35, radius)));
+    }
+    const std::vector<CenterOfBrightnessResult> results = testCenterOfBrightness(0.0F, 2, steps);
+    EXPECT_TRUE(results[1].valid);
+    EXPECT_TRUE(results[2].notExceedingBrightnessIncreaseTrigger);
 }

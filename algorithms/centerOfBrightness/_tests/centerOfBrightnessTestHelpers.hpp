@@ -7,6 +7,9 @@
 #include <algorithm>
 #include <cmath>
 #include <deque>
+#include <limits>
+#include <string>
+#include <utility>
 #include <vector>
 
 // ============================================================================
@@ -148,6 +151,107 @@ inline std::vector<Eigen::Vector2i> referenceRegionPixels(const TestImage& image
         }
     }
     return pixels;
+}
+
+// ============================================================================
+// REGRESSION TEST: algorithm vs reference over a sequence of updates
+// ============================================================================
+
+/*! Image and region of interest for one update */
+struct CenterOfBrightnessStep {
+    TestImage image;
+    CobRegionOfInterest_c roi;
+};
+
+/*! Make an update step whose region of interest is the full image */
+inline CenterOfBrightnessStep fullRegionStep(TestImage image) {
+    const CobRegionOfInterest_c roi = image.fullRegion();
+    return {std::move(image), roi};
+}
+
+/*! Make an image with all pixels at 0, then set the pixels inside a disk. Pixels outside the image are ignored. */
+inline TestImage diskImage(int32_t rows, int32_t cols, int32_t centerCol, int32_t centerRow, int32_t radius) {
+    TestImage image(rows, cols);
+    for (int32_t row = 0; row < rows; ++row) {
+        for (int32_t col = 0; col < cols; ++col) {
+            const int32_t dx = col - centerCol;
+            const int32_t dy = row - centerRow;
+            if (dx * dx + dy * dy <= radius * radius) {
+                image.set(col, row);
+            }
+        }
+    }
+    return image;
+}
+
+/*! Make sure that every field of an algorithm result is the same as in the reference result */
+inline void expectMatchesReference(const CenterOfBrightnessResult& result, const CenterOfBrightnessResult& refResult) {
+    constexpr float kTolerance = 1e-4F;
+    EXPECT_NEAR(result.centerOfBrightness[0], refResult.centerOfBrightness[0], kTolerance);
+    EXPECT_NEAR(result.centerOfBrightness[1], refResult.centerOfBrightness[1], kTolerance);
+    EXPECT_EQ(result.pixelsFound, refResult.pixelsFound);
+    EXPECT_NEAR(result.rollingAverageBrightness, refResult.rollingAverageBrightness, kTolerance);
+    EXPECT_EQ(result.valid, refResult.valid);
+    EXPECT_EQ(result.noPixelTrigger, refResult.noPixelTrigger);
+    EXPECT_EQ(result.notExceedingBrightnessIncreaseTrigger, refResult.notExceedingBrightnessIncreaseTrigger);
+}
+
+/*! Run the algorithm and the reference on the same updates, and compare the results at each step.
+ @return algorithm results, one for each step
+ @param brightnessThreshold Relative brightness increase threshold
+ @param avgWindowSize Number of points in the rolling brightness average
+ @param steps Image and region of interest for each update
+ */
+inline std::vector<CenterOfBrightnessResult> testCenterOfBrightness(float brightnessThreshold,
+                                                                    int32_t avgWindowSize,
+                                                                    const std::vector<CenterOfBrightnessStep>& steps) {
+    CenterOfBrightnessAlgorithm alg{CenterOfBrightnessConfig::create(brightnessThreshold, avgWindowSize)};
+    ReferenceState refState;
+    refState.maxHistorySize = avgWindowSize;
+
+    std::vector<CenterOfBrightnessResult> results;
+    for (size_t k = 0; k < steps.size(); ++k) {
+        SCOPED_TRACE("step " + std::to_string(k));
+        const CenterOfBrightnessStep& step = steps[k];
+        const CenterOfBrightnessResult result = alg.update(step.image.view(), step.roi);
+        const CenterOfBrightnessResult refResult =
+            referenceUpdate(referenceRegionPixels(step.image, step.roi), brightnessThreshold, refState);
+        expectMatchesReference(result, refResult);
+        results.push_back(result);
+    }
+    return results;
+}
+
+// ============================================================================
+// CONFIG VALIDATION
+// ============================================================================
+
+inline void testCenterOfBrightnessSetup() {
+    constexpr float kInf = std::numeric_limits<float>::infinity();
+    constexpr float kNaN = std::numeric_limits<float>::quiet_NaN();
+
+    // Valid: zero threshold, +inf threshold (a result is never valid), one-point average
+    EXPECT_NO_THROW((void)CenterOfBrightnessConfig::create(0.0F, 1));
+    EXPECT_NO_THROW((void)CenterOfBrightnessConfig::create(0.5F, 10));
+    EXPECT_NO_THROW((void)CenterOfBrightnessConfig::create(kInf, 5));
+
+    // Invalid threshold: negative or NaN
+    EXPECT_THROW((void)CenterOfBrightnessConfig::create(-1e-6F, 5), fsw::invalid_argument);
+    EXPECT_THROW((void)CenterOfBrightnessConfig::create(-1.0F, 5), fsw::invalid_argument);
+    EXPECT_THROW((void)CenterOfBrightnessConfig::create(-kInf, 5), fsw::invalid_argument);
+    EXPECT_THROW((void)CenterOfBrightnessConfig::create(kNaN, 5), fsw::invalid_argument);
+
+    // Invalid number of points: zero or negative
+    EXPECT_THROW((void)CenterOfBrightnessConfig::create(0.0F, 0), fsw::invalid_argument);
+    EXPECT_THROW((void)CenterOfBrightnessConfig::create(0.0F, -1), fsw::invalid_argument);
+    EXPECT_THROW((void)CenterOfBrightnessConfig::create(0.0F, std::numeric_limits<int32_t>::min()),
+                 fsw::invalid_argument);
+
+    // Round trip
+    const CenterOfBrightnessConfig cfg = CenterOfBrightnessConfig::create(0.25F, 7);
+    EXPECT_EQ(0.25F, cfg.getRelativeBrightnessIncreaseThreshold());
+    EXPECT_EQ(7, cfg.getNumberOfPointsBrightnessAverage());
+    EXPECT_EQ(kInf, CenterOfBrightnessConfig::create(kInf, 1).getRelativeBrightnessIncreaseThreshold());
 }
 
 // ============================================================================
