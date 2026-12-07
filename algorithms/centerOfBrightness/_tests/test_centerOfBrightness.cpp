@@ -3,11 +3,12 @@
 #include <algorithm>
 #include <limits>
 #include <memory>
+#include <string>
+#include <utility>
 #include <vector>
 
 // Test constants
 constexpr int32_t kDefaultBrightnessAvgPoints = 5;
-constexpr float kTestTolerance = 1e-4F;
 constexpr int32_t kImageRows = 64;
 constexpr int32_t kImageCols = 64;
 
@@ -30,142 +31,7 @@ class CenterOfBrightnessAlgorithmTest : public ::testing::Test {
 TEST(CenterOfBrightnessConfigTest, SetupTest) { testCenterOfBrightnessSetup(); }
 
 // ============================================================================
-// IMAGE WITH NO BRIGHT PIXELS → NO PIXEL TRIGGER
-// ============================================================================
-
-TEST_F(CenterOfBrightnessAlgorithmTest, DarkImageSetsNoPixelTrigger) {
-    CenterOfBrightnessResult result = update();
-
-    EXPECT_FALSE(result.valid);
-    EXPECT_EQ(0, result.pixelsFound);
-    EXPECT_NEAR(0.0F, result.centerOfBrightness[0], kTestTolerance);
-    EXPECT_NEAR(0.0F, result.centerOfBrightness[1], kTestTolerance);
-    EXPECT_NEAR(0.0F, result.rollingAverageBrightness, kTestTolerance);
-    EXPECT_TRUE(result.noPixelTrigger);
-    EXPECT_FALSE(result.notExceedingBrightnessIncreaseTrigger);
-}
-
-// ============================================================================
-// ONE BRIGHT PIXEL → CENTROID AT THAT PIXEL
-// ============================================================================
-
-TEST_F(CenterOfBrightnessAlgorithmTest, SingleBrightPixelCentroidAtPixel) {
-    image.set(50, 30);
-
-    CenterOfBrightnessResult result = update();
-
-    EXPECT_TRUE(result.valid);
-    EXPECT_EQ(1, result.pixelsFound);
-    EXPECT_NEAR(50.0F, result.centerOfBrightness[0], kTestTolerance);
-    EXPECT_NEAR(30.0F, result.centerOfBrightness[1], kTestTolerance);
-    EXPECT_FALSE(result.noPixelTrigger);
-    EXPECT_FALSE(result.notExceedingBrightnessIncreaseTrigger);
-}
-
-// ============================================================================
-// SYMMETRIC PIXEL PATTERN → CENTROID AT CENTER
-// ============================================================================
-
-TEST_F(CenterOfBrightnessAlgorithmTest, SymmetricPixelPatternCentroidAtCenter) {
-    // Four symmetric pixels around (50, 50)
-    image.set(49, 49);
-    image.set(51, 49);
-    image.set(49, 51);
-    image.set(51, 51);
-
-    CenterOfBrightnessResult result = update();
-
-    EXPECT_TRUE(result.valid);
-    EXPECT_EQ(4, result.pixelsFound);
-    EXPECT_NEAR(50.0F, result.centerOfBrightness[0], kTestTolerance);
-    EXPECT_NEAR(50.0F, result.centerOfBrightness[1], kTestTolerance);
-}
-
-// ============================================================================
-// BRIGHTNESS THRESHOLD VALIDATION
-// ============================================================================
-
-TEST_F(CenterOfBrightnessAlgorithmTest, BrightnessIncreaseThresholdInvalidatesResult) {
-    // Set a high brightness increase threshold
-    algorithm.setConfig(CenterOfBrightnessConfig::create(0.5F, 2));
-
-    image.set(50, 50);
-
-    // First call: no prior history, brightnessIncrease = 0.0 < 0.5 threshold → not valid
-    CenterOfBrightnessResult result1 = update();
-    EXPECT_FALSE(result1.valid);
-    EXPECT_FALSE(result1.noPixelTrigger);  // pixels were found
-    EXPECT_TRUE(result1.notExceedingBrightnessIncreaseTrigger);
-
-    // Second call with same data: increase = 0.0 < 0.5 threshold, still not valid
-    CenterOfBrightnessResult result2 = update();
-    EXPECT_FALSE(result2.valid);
-    EXPECT_TRUE(result2.notExceedingBrightnessIncreaseTrigger);
-}
-
-TEST_F(CenterOfBrightnessAlgorithmTest, BrightnessIncreaseAboveThresholdValidatesResult) {
-    algorithm.setConfig(CenterOfBrightnessConfig::create(0.5F, 2));
-
-    image.set(50, 50);
-
-    // First call: establishes brightness history with 1 pixel (avgOld = 0 → increase = 0)
-    CenterOfBrightnessResult result1 = update();
-    EXPECT_FALSE(result1.valid);
-
-    // Second call with 4 pixels: avgOld = 1.0, history becomes [4, 1], avgNew = 2.5
-    // increase = (2.5 - 1.0) / 1.0 = 1.5 >= 0.5 threshold → valid
-    image.set(51, 50);
-    image.set(50, 51);
-    image.set(51, 51);
-
-    CenterOfBrightnessResult result2 = update();
-    EXPECT_TRUE(result2.valid);
-    EXPECT_FALSE(result2.notExceedingBrightnessIncreaseTrigger);
-    EXPECT_EQ(4, result2.pixelsFound);
-}
-
-// ============================================================================
-// ROLLING AVERAGE BRIGHTNESS TRACKING
-// ============================================================================
-
-TEST_F(CenterOfBrightnessAlgorithmTest, RollingAverageBrightnessTracking) {
-    algorithm.setConfig(CenterOfBrightnessConfig::create(0.0F, 3));
-
-    image.set(50, 50);
-
-    // First update establishes initial brightness
-    CenterOfBrightnessResult result1 = update();
-    EXPECT_GT(result1.rollingAverageBrightness, 0.0F);
-    float firstBrightness = result1.rollingAverageBrightness;
-
-    // Second update with same data should give similar brightness
-    CenterOfBrightnessResult result2 = update();
-    EXPECT_NEAR(firstBrightness, result2.rollingAverageBrightness, kTestTolerance);
-}
-
-// ============================================================================
-// RESET CLEARS BRIGHTNESS HISTORY
-// ============================================================================
-
-TEST_F(CenterOfBrightnessAlgorithmTest, ResetClearsBrightnessHistory) {
-    image.set(50, 50);
-
-    // Build up some brightness history
-    update();
-    update();
-
-    // Reset should clear it
-    algorithm.reset();
-
-    // After reset, the first call should behave like a fresh start
-    // (no prior brightness history, so averageBrightnessOld = 0)
-    CenterOfBrightnessResult result = update();
-    EXPECT_TRUE(result.valid);
-    EXPECT_FALSE(result.noPixelTrigger);
-}
-
-// ============================================================================
-// IMAGE BUFFER AND REGION OF INTEREST
+// SINGLE UPDATE: NO PIXELS AND ONE PIXEL
 // ============================================================================
 
 namespace {
@@ -183,17 +49,76 @@ void expectNoPixelResult(const CenterOfBrightnessResult& result) {
 
 }  // namespace
 
-TEST_F(CenterOfBrightnessAlgorithmTest, ImageCentroidIsColumnThenRow) {
-    image = TestImage(8, 10);
-    image.set(3, 5);
+TEST_F(CenterOfBrightnessAlgorithmTest, DarkImageSetsNoPixelTrigger) { expectNoPixelResult(update()); }
 
-    const CenterOfBrightnessResult result = algorithm.update(image.view(), image.fullRegion());
+TEST_F(CenterOfBrightnessAlgorithmTest, SingleBrightPixelCentroidIsColumnThenRow) {
+    // The column (50) and the row (30) are different, so the test fails if x and y are swapped.
+    image.set(50, 30);
+
+    const CenterOfBrightnessResult result = update();
 
     EXPECT_TRUE(result.valid);
     EXPECT_EQ(1, result.pixelsFound);
-    EXPECT_EQ(3.0F, result.centerOfBrightness[0]);
-    EXPECT_EQ(5.0F, result.centerOfBrightness[1]);
+    EXPECT_EQ(50.0F, result.centerOfBrightness[0]);
+    EXPECT_EQ(30.0F, result.centerOfBrightness[1]);
+    EXPECT_FALSE(result.noPixelTrigger);
+    EXPECT_FALSE(result.notExceedingBrightnessIncreaseTrigger);
 }
+
+// ============================================================================
+// BRIGHTNESS INCREASE THRESHOLD AND HISTORY
+// ============================================================================
+
+TEST_F(CenterOfBrightnessAlgorithmTest, BrightnessIncreaseThreshold) {
+    algorithm.setConfig(CenterOfBrightnessConfig::create(0.5F, 2));
+    image.set(50, 50);
+
+    // First update: there is no history, so the increase is 0 < 0.5. The result is not valid.
+    const CenterOfBrightnessResult first = update();
+    EXPECT_FALSE(first.valid);
+    EXPECT_FALSE(first.noPixelTrigger);
+    EXPECT_TRUE(first.notExceedingBrightnessIncreaseTrigger);
+
+    // Same brightness: the history is [1, 1], so the increase is 0 < 0.5. The result is not valid.
+    const CenterOfBrightnessResult same = update();
+    EXPECT_FALSE(same.valid);
+    EXPECT_TRUE(same.notExceedingBrightnessIncreaseTrigger);
+
+    // 4 pixels: the old average is 1, the history is [4, 1] and the new average is 2.5.
+    // The increase is (2.5 - 1) / 1 = 1.5 >= 0.5, so the result is valid.
+    image.set(51, 50);
+    image.set(50, 51);
+    image.set(51, 51);
+    const CenterOfBrightnessResult brighter = update();
+    EXPECT_TRUE(brighter.valid);
+    EXPECT_FALSE(brighter.notExceedingBrightnessIncreaseTrigger);
+    EXPECT_EQ(4, brighter.pixelsFound);
+    EXPECT_EQ(2.5F, brighter.rollingAverageBrightness);
+}
+
+TEST_F(CenterOfBrightnessAlgorithmTest, ResetClearsBrightnessHistory) {
+    algorithm.setConfig(CenterOfBrightnessConfig::create(0.5F, kDefaultBrightnessAvgPoints));
+    image.set(50, 50);
+    EXPECT_FALSE(update().valid);
+
+    // 4 pixels: the history is [4, 1].
+    image.set(51, 50);
+    image.set(50, 51);
+    image.set(51, 51);
+    EXPECT_TRUE(update().valid);
+
+    algorithm.reset();
+
+    // After reset, the history holds only this update, so the average is 4. Without reset, it is 3.
+    const CenterOfBrightnessResult result = update();
+    EXPECT_FALSE(result.valid);
+    EXPECT_TRUE(result.notExceedingBrightnessIncreaseTrigger);
+    EXPECT_EQ(4.0F, result.rollingAverageBrightness);
+}
+
+// ============================================================================
+// IMAGE BUFFER AND REGION OF INTEREST
+// ============================================================================
 
 TEST_F(CenterOfBrightnessAlgorithmTest, ImageAnyNonZeroValueIsBright) {
     image = TestImage(4, 4);
@@ -207,16 +132,19 @@ TEST_F(CenterOfBrightnessAlgorithmTest, ImageAnyNonZeroValueIsBright) {
     EXPECT_EQ(2.0F, result.centerOfBrightness[1]);
 }
 
-TEST_F(CenterOfBrightnessAlgorithmTest, ImagePixelAtOriginIsCounted) {
+TEST_F(CenterOfBrightnessAlgorithmTest, ImageCornerPixelsAreCounted) {
+    // The pixel at (0, 0) is counted, and so are the pixels in the last row and the last column.
     image = TestImage(4, 4);
     image.set(0, 0);
-    image.set(2, 2);
+    image.set(3, 0);
+    image.set(0, 3);
+    image.set(3, 3);
 
-    const CenterOfBrightnessResult result = algorithm.update(image.view(), image.fullRegion());
+    const CenterOfBrightnessResult result = update();
 
-    EXPECT_EQ(2, result.pixelsFound);
-    EXPECT_EQ(1.0F, result.centerOfBrightness[0]);
-    EXPECT_EQ(1.0F, result.centerOfBrightness[1]);
+    EXPECT_EQ(4, result.pixelsFound);
+    EXPECT_EQ(1.5F, result.centerOfBrightness[0]);
+    EXPECT_EQ(1.5F, result.centerOfBrightness[1]);
 }
 
 TEST_F(CenterOfBrightnessAlgorithmTest, ImageEvenRegionBounds) {
@@ -256,37 +184,16 @@ TEST_F(CenterOfBrightnessAlgorithmTest, ImageOddRegionBounds) {
     EXPECT_EQ(5.0F, result.centerOfBrightness[1]);
 }
 
-TEST_F(CenterOfBrightnessAlgorithmTest, ImageRegionIsClippedAtImageEdges) {
+TEST_F(CenterOfBrightnessAlgorithmTest, ImageRegionWithNoPixelsSetsNoPixelTrigger) {
     image = TestImage(6, 8);
     image.set(0, 0);
-    image.set(7, 5);
+    image.set(4, 3);
 
-    // The region has its center on the top-left corner, and it has columns [-4, 4) and rows [-4, 4).
-    const CenterOfBrightnessResult topLeft =
-        algorithm.update(image.view(), {.centerX = 0, .centerY = 0, .width = 8, .height = 8});
-    EXPECT_EQ(1, topLeft.pixelsFound);
-    EXPECT_EQ(0.0F, topLeft.centerOfBrightness[0]);
-    EXPECT_EQ(0.0F, topLeft.centerOfBrightness[1]);
-
-    algorithm.reset();
-    // A region that is larger than the image includes all of the image.
-    const CenterOfBrightnessResult all =
-        algorithm.update(image.view(), {.centerX = 4, .centerY = 3, .width = 100, .height = 100});
-    EXPECT_EQ(2, all.pixelsFound);
-    EXPECT_EQ(3.5F, all.centerOfBrightness[0]);
-    EXPECT_EQ(2.5F, all.centerOfBrightness[1]);
-}
-
-TEST_F(CenterOfBrightnessAlgorithmTest, ImageRegionOutsideImageSetsNoPixelTrigger) {
-    image = TestImage(6, 8);
-    image.set(0, 0);
+    // Region fully outside the image
     expectNoPixelResult(algorithm.update(image.view(), {.centerX = 100, .centerY = 100, .width = 4, .height = 4}));
     expectNoPixelResult(algorithm.update(image.view(), {.centerX = -100, .centerY = 3, .width = 4, .height = 4}));
-}
 
-TEST_F(CenterOfBrightnessAlgorithmTest, ImageEmptyRegionSetsNoPixelTrigger) {
-    image = TestImage(6, 8);
-    image.set(4, 3);
+    // Region with zero or negative size
     expectNoPixelResult(algorithm.update(image.view(), {.centerX = 4, .centerY = 3, .width = 0, .height = 4}));
     expectNoPixelResult(algorithm.update(image.view(), {.centerX = 4, .centerY = 3, .width = 4, .height = 0}));
     expectNoPixelResult(algorithm.update(image.view(), {.centerX = 4, .centerY = 3, .width = -4, .height = 4}));
@@ -447,4 +354,204 @@ TEST(CenterOfBrightnessRegressionTest, HistoryLongerThanAverageWindow) {
     const std::vector<CenterOfBrightnessResult> results = testCenterOfBrightness(0.0F, 2, steps);
     EXPECT_TRUE(results[1].valid);
     EXPECT_TRUE(results[2].notExceedingBrightnessIncreaseTrigger);
+}
+
+// ============================================================================
+// PROPERTY TESTS
+// ============================================================================
+
+namespace {
+
+constexpr float kInf = std::numeric_limits<float>::infinity();
+
+/*! Test image with bright pixels at the corners, on the edges and in two clusters */
+TestImage propertyTestImage() {
+    TestImage image(16, 20);
+    image.set(0, 0);
+    image.set(19, 0);
+    image.set(0, 15);
+    image.set(19, 15);
+    image.set(10, 0);
+    image.set(0, 8);
+    for (int32_t row = 4; row < 7; ++row) {
+        for (int32_t col = 12; col < 16; ++col) {
+            image.set(col, row);
+        }
+    }
+    for (int32_t row = 10; row < 13; ++row) {
+        for (int32_t col = 3; col < 6; ++col) {
+            image.set(col, row);
+        }
+    }
+    return image;
+}
+
+/*! Make an image whose first pixels in row-major order are bright */
+TestImage imageWithBrightPixels(int32_t count) {
+    TestImage image(kImageRows, kImageCols);
+    for (int32_t i = 0; i < count; ++i) {
+        image.set(i % kImageCols, i / kImageCols);
+    }
+    return image;
+}
+
+}  // namespace
+
+TEST(CenterOfBrightnessPropertyTest, PropertiesHoldForAllRegions) {
+    // Regions inside, partly outside and fully outside the image, with negative, zero, small and large sizes.
+    // A new algorithm with threshold 0 gives valid or no-pixel results, and one with threshold +inf gives
+    // no-pixel or not-exceeding results. One algorithm keeps its brightness history over all the updates.
+    const TestImage image = propertyTestImage();
+    CenterOfBrightnessAlgorithm statefulAlgorithm{CenterOfBrightnessConfig::create(0.1F, 3)};
+    const std::vector<int32_t> centers{-12, -1, 0, 3, 9, 15, 19, 20, 31};
+    const std::vector<int32_t> sizes{-3, 0, 1, 2, 5, 8, 17, 40};
+
+    for (const int32_t centerX : centers) {
+        for (const int32_t centerY : centers) {
+            for (const int32_t width : sizes) {
+                for (const int32_t height : sizes) {
+                    const CobRegionOfInterest_c roi{
+                        .centerX = centerX, .centerY = centerY, .width = width, .height = height};
+                    SCOPED_TRACE("roi center (" + std::to_string(centerX) + ", " + std::to_string(centerY) +
+                                 "), size (" + std::to_string(width) + ", " + std::to_string(height) + ")");
+                    const ClippedRegion region = referenceClippedRegion(image, roi);
+
+                    CenterOfBrightnessAlgorithm zeroThreshold{
+                        CenterOfBrightnessConfig::create(0.0F, kDefaultBrightnessAvgPoints)};
+                    CenterOfBrightnessAlgorithm infThreshold{
+                        CenterOfBrightnessConfig::create(kInf, kDefaultBrightnessAvgPoints)};
+                    expectResultProperties(zeroThreshold.update(image.view(), roi), region);
+                    expectResultProperties(infThreshold.update(image.view(), roi), region);
+                    expectResultProperties(statefulAlgorithm.update(image.view(), roi), region);
+                }
+            }
+        }
+    }
+}
+
+TEST(CenterOfBrightnessPropertyTest, ShiftedImageAndRegionShiftCentroid) {
+    // The region has columns [1, 7) and rows [2, 8). The pixel at (8, 3) is outside the region.
+    const std::vector<Eigen::Vector2i> pixels{{2, 3}, {4, 3}, {5, 6}, {3, 7}, {8, 3}};
+    const CobRegionOfInterest_c roi{.centerX = 4, .centerY = 5, .width = 6, .height = 6};
+    const TestImage baseImage = pixelsToImage(kImageRows, kImageCols, pixels);
+    CenterOfBrightnessAlgorithm baseAlgorithm{CenterOfBrightnessConfig::create(0.0F, kDefaultBrightnessAvgPoints)};
+    const CenterOfBrightnessResult expected = baseAlgorithm.update(baseImage.view(), roi);
+    ASSERT_EQ(4, expected.pixelsFound);
+
+    for (const auto& [dx, dy] : std::vector<std::pair<int32_t, int32_t>>{{1, 0}, {0, 1}, {17, 5}, {40, 50}}) {
+        SCOPED_TRACE("shift (" + std::to_string(dx) + ", " + std::to_string(dy) + ")");
+        std::vector<Eigen::Vector2i> shiftedPixels;
+        for (const auto& p : pixels) {
+            shiftedPixels.emplace_back(p[0] + dx, p[1] + dy);
+        }
+        const TestImage image = pixelsToImage(kImageRows, kImageCols, shiftedPixels);
+        const CobRegionOfInterest_c shiftedRoi{
+            .centerX = roi.centerX + dx, .centerY = roi.centerY + dy, .width = roi.width, .height = roi.height};
+        CenterOfBrightnessAlgorithm algorithm{CenterOfBrightnessConfig::create(0.0F, kDefaultBrightnessAvgPoints)};
+
+        const CenterOfBrightnessResult result = algorithm.update(image.view(), shiftedRoi);
+
+        EXPECT_EQ(expected.pixelsFound, result.pixelsFound);
+        EXPECT_FLOAT_EQ(expected.centerOfBrightness[0] + static_cast<float>(dx), result.centerOfBrightness[0]);
+        EXPECT_FLOAT_EQ(expected.centerOfBrightness[1] + static_cast<float>(dy), result.centerOfBrightness[1]);
+    }
+}
+
+// ============================================================================
+// EDGE CASE TESTS
+// ============================================================================
+
+TEST_F(CenterOfBrightnessAlgorithmTest, ImageOneByOne) {
+    image = TestImage(1, 1);
+    image.set(0, 0);
+    const CenterOfBrightnessResult result = update();
+    EXPECT_TRUE(result.valid);
+    EXPECT_EQ(1, result.pixelsFound);
+    EXPECT_EQ(0.0F, result.centerOfBrightness[0]);
+    EXPECT_EQ(0.0F, result.centerOfBrightness[1]);
+}
+
+TEST_F(CenterOfBrightnessAlgorithmTest, ImageSingleRowAndSingleColumn) {
+    image = TestImage(1, 10);
+    image.set(2, 0);
+    image.set(7, 0);
+    const CenterOfBrightnessResult row = update();
+    EXPECT_EQ(2, row.pixelsFound);
+    EXPECT_EQ(4.5F, row.centerOfBrightness[0]);
+    EXPECT_EQ(0.0F, row.centerOfBrightness[1]);
+
+    image = TestImage(10, 1);
+    image.set(0, 1);
+    image.set(0, 8);
+    const CenterOfBrightnessResult column = update();
+    EXPECT_EQ(2, column.pixelsFound);
+    EXPECT_EQ(0.0F, column.centerOfBrightness[0]);
+    EXPECT_EQ(4.5F, column.centerOfBrightness[1]);
+}
+
+TEST_F(CenterOfBrightnessAlgorithmTest, ImageAllBrightClippedRegionCountsClippedArea) {
+    image = TestImage(6, 8);
+    std::fill(image.buffer.begin(), image.buffer.end(), uint8_t{255});
+
+    // Columns [-2, 2) and rows [-2, 2) are clipped to [0, 2) x [0, 2).
+    const CenterOfBrightnessResult topLeft =
+        algorithm.update(image.view(), {.centerX = 0, .centerY = 0, .width = 4, .height = 4});
+    EXPECT_EQ(4, topLeft.pixelsFound);
+    EXPECT_EQ(0.5F, topLeft.centerOfBrightness[0]);
+    EXPECT_EQ(0.5F, topLeft.centerOfBrightness[1]);
+
+    algorithm.reset();
+    // Columns [5, 10) and rows [4, 7) are clipped to [5, 8) x [4, 6).
+    const CenterOfBrightnessResult bottomRight =
+        algorithm.update(image.view(), {.centerX = 7, .centerY = 5, .width = 5, .height = 3});
+    EXPECT_EQ(6, bottomRight.pixelsFound);
+    EXPECT_EQ(6.0F, bottomRight.centerOfBrightness[0]);
+    EXPECT_EQ(4.5F, bottomRight.centerOfBrightness[1]);
+}
+
+TEST(CenterOfBrightnessThresholdTest, IncreaseEqualToThresholdIsValid) {
+    // With one point in the average, 1 then 2 bright pixels give an increase of exactly (2 - 1) / 1 = 1.
+    const TestImage onePixel = imageWithBrightPixels(1);
+    const TestImage twoPixels = imageWithBrightPixels(2);
+
+    CenterOfBrightnessAlgorithm atThreshold{CenterOfBrightnessConfig::create(1.0F, 1)};
+    atThreshold.update(onePixel.view(), onePixel.fullRegion());
+    const CenterOfBrightnessResult equal = atThreshold.update(twoPixels.view(), twoPixels.fullRegion());
+    EXPECT_TRUE(equal.valid);
+
+    CenterOfBrightnessAlgorithm aboveThreshold{CenterOfBrightnessConfig::create(std::nextafter(1.0F, kInf), 1)};
+    aboveThreshold.update(onePixel.view(), onePixel.fullRegion());
+    const CenterOfBrightnessResult less = aboveThreshold.update(twoPixels.view(), twoPixels.fullRegion());
+    EXPECT_FALSE(less.valid);
+    EXPECT_TRUE(less.notExceedingBrightnessIncreaseTrigger);
+}
+
+TEST(CenterOfBrightnessThresholdTest, InfiniteThresholdIsNeverValid) {
+    // The rolling average still uses each step: 1 / 1, (4 + 1) / 2, (16 + 4 + 1) / 3.
+    CenterOfBrightnessAlgorithm algorithm{CenterOfBrightnessConfig::create(kInf, 3)};
+    const std::vector<std::pair<int32_t, float>> steps{{1, 1.0F}, {4, 2.5F}, {16, 7.0F}};
+
+    for (const auto& [pixelCount, expectedAverage] : steps) {
+        SCOPED_TRACE("pixel count " + std::to_string(pixelCount));
+        const TestImage image = imageWithBrightPixels(pixelCount);
+        const CenterOfBrightnessResult result = algorithm.update(image.view(), image.fullRegion());
+        EXPECT_FALSE(result.valid);
+        EXPECT_TRUE(result.notExceedingBrightnessIncreaseTrigger);
+        EXPECT_EQ(0, result.pixelsFound);
+        EXPECT_EQ(expectedAverage, result.rollingAverageBrightness);
+    }
+}
+
+TEST(CenterOfBrightnessThresholdTest, OnePointAverageIsCurrentBrightness) {
+    // With threshold 0, a brightness decrease is not valid and an increase is valid.
+    CenterOfBrightnessAlgorithm algorithm{CenterOfBrightnessConfig::create(0.0F, 1)};
+    const std::vector<std::pair<int32_t, bool>> steps{{3, true}, {1, false}, {5, true}};
+
+    for (const auto& [pixelCount, expectedValid] : steps) {
+        SCOPED_TRACE("pixel count " + std::to_string(pixelCount));
+        const TestImage image = imageWithBrightPixels(pixelCount);
+        const CenterOfBrightnessResult result = algorithm.update(image.view(), image.fullRegion());
+        EXPECT_EQ(static_cast<float>(pixelCount), result.rollingAverageBrightness);
+        EXPECT_EQ(expectedValid, result.valid);
+    }
 }

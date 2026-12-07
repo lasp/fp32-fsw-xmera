@@ -223,6 +223,69 @@ inline std::vector<CenterOfBrightnessResult> testCenterOfBrightness(float bright
 }
 
 // ============================================================================
+// PROPERTY TEST: invariants of one update result
+// ============================================================================
+
+/*! Half-open pixel ranges [colBegin, colEnd) x [rowBegin, rowEnd) of a region of interest after clipping to
+ *  the image. The ranges are empty (end <= begin) when the region is fully outside the image.
+ */
+struct ClippedRegion {
+    int64_t colBegin;
+    int64_t colEnd;
+    int64_t rowBegin;
+    int64_t rowEnd;
+
+    int64_t area() const { return std::max<int64_t>(0, colEnd - colBegin) * std::max<int64_t>(0, rowEnd - rowBegin); }
+};
+
+/*! Clip a region of interest to the image bounds without the algorithm code */
+inline ClippedRegion referenceClippedRegion(const TestImage& image, const CobRegionOfInterest_c& roi) {
+    const int64_t colStart = static_cast<int64_t>(roi.centerX) - roi.width / 2;
+    const int64_t rowStart = static_cast<int64_t>(roi.centerY) - roi.height / 2;
+    return {.colBegin = std::clamp<int64_t>(colStart, 0, image.cols),
+            .colEnd = std::clamp<int64_t>(colStart + roi.width, 0, image.cols),
+            .rowBegin = std::clamp<int64_t>(rowStart, 0, image.rows),
+            .rowEnd = std::clamp<int64_t>(rowStart + roi.height, 0, image.rows)};
+}
+
+/*! Make sure that an update result has the properties that are true for all inputs
+ @param result Algorithm result
+ @param region Region of interest of the update, clipped to the image
+ */
+inline void expectResultProperties(const CenterOfBrightnessResult& result, const ClippedRegion& region) {
+    EXPECT_TRUE(std::isfinite(result.centerOfBrightness[0]));
+    EXPECT_TRUE(std::isfinite(result.centerOfBrightness[1]));
+    EXPECT_TRUE(std::isfinite(result.rollingAverageBrightness));
+
+    // Exactly one outcome: valid, no pixels, or brightness increase less than the threshold
+    EXPECT_EQ(1,
+              static_cast<int32_t>(result.valid) + static_cast<int32_t>(result.noPixelTrigger) +
+                  static_cast<int32_t>(result.notExceedingBrightnessIncreaseTrigger));
+
+    EXPECT_GE(result.pixelsFound, 0);
+    EXPECT_LE(result.pixelsFound, region.area());
+
+    if (result.valid) {
+        // The centroid is a mean of pixel coordinates, so it is inside the clipped region
+        EXPECT_GT(result.pixelsFound, 0);
+        EXPECT_GE(result.centerOfBrightness[0], static_cast<float>(region.colBegin));
+        EXPECT_LE(result.centerOfBrightness[0], static_cast<float>(region.colEnd - 1));
+        EXPECT_GE(result.centerOfBrightness[1], static_cast<float>(region.rowBegin));
+        EXPECT_LE(result.centerOfBrightness[1], static_cast<float>(region.rowEnd - 1));
+    } else {
+        EXPECT_EQ(0, result.pixelsFound);
+        EXPECT_EQ(0.0F, result.centerOfBrightness[0]);
+        EXPECT_EQ(0.0F, result.centerOfBrightness[1]);
+    }
+
+    if (result.noPixelTrigger) {
+        EXPECT_EQ(0.0F, result.rollingAverageBrightness);
+    } else {
+        EXPECT_GT(result.rollingAverageBrightness, 0.0F);
+    }
+}
+
+// ============================================================================
 // CONFIG VALIDATION
 // ============================================================================
 
