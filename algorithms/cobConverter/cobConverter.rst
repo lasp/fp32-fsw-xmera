@@ -229,7 +229,9 @@ stopping when :math:`\max(|x_d - x_u L - \Delta x_t|, |y_d - y_u L - \Delta y_t|
 :math:`S = \max(1, |x_d|, |y_d|, |x_u L|, |y_u L|)` finite, or after 50 iterations. Strong distortion near the edge
 of the field of view may not converge; the initial guess is then returned. For realistic lenses the iteration contracts
 and converges in a few iterations; it fails only where the model has no inverse or is not a contraction, which no
-starting point fixes. This is flagged separately for the COM and the COB (``brownConradyCOMValid`` and
+starting point fixes. Where the distortion folds, :math:`(x_d, y_d)` has more than one preimage; a converged point
+past the fold (forward-model Jacobian determinant :math:`\le 0`) is not physical and is rejected the same way. This is
+flagged separately for the COM and the COB (``brownConradyCOMValid`` and
 ``brownConradyCOBValid`` on the diagnostic message). Both flags are reported only: a non-converged COM undistortion
 publishes the heading from the distorted coordinates without invalidating it. With all coefficients zero
 (the default) the module is an ideal pinhole camera.

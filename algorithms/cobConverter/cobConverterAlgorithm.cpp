@@ -129,7 +129,7 @@ PhaseAngleCorrectionResult CobConverterAlgorithm::computePhaseAngleCorrection(co
  * @param yDistorted Distorted normalized y.
  * @param coefficients Brown-Conrady coefficients.
  * @return Undistorted coordinate and fixed-point updates taken; valid is false (with the initial
- *         guess x_d, y_d) if not converged.
+ *         guess x_d, y_d) if not converged or if the root lies past a fold of the distortion.
  */
 UndistortedCoordinate CobConverterAlgorithm::undistortNormalizedCoordinate(
     const float xDistorted,
@@ -168,6 +168,20 @@ UndistortedCoordinate CobConverterAlgorithm::undistortNormalizedCoordinate(
                                           fmaxf(fabsf(xUndistorted * kPolynomial), fabsf(yUndistorted * kPolynomial)));
         if (fsw::is_finite(residualScale) &&
             fmaxf(fabsf(residualX), fabsf(residualY)) <= kResidualTolerance * residualScale) {
+            // Reject a root past a fold of the distortion (forward-model Jacobian determinant <= 0).
+            float const kSlope = k1 + (2.0F * k2 * r2) + (3.0F * k3 * r4);
+            float const jxx = kPolynomial + (2.0F * xUndistorted * xUndistorted * kSlope) + (2.0F * p1 * yUndistorted) +
+                              (6.0F * p2 * xUndistorted);
+            float const jxy =
+                (2.0F * xUndistorted * yUndistorted * kSlope) + (2.0F * p1 * xUndistorted) + (2.0F * p2 * yUndistorted);
+            float const jyx =
+                (2.0F * xUndistorted * yUndistorted * kSlope) + (2.0F * p2 * yUndistorted) + (2.0F * p1 * xUndistorted);
+            float const jyy = kPolynomial + (2.0F * yUndistorted * yUndistorted * kSlope) + (2.0F * p2 * xUndistorted) +
+                              (6.0F * p1 * yUndistorted);
+            float const jacobianDeterminant = (jxx * jyy) - (jxy * jyx);
+            if (!fsw::is_finite(jacobianDeterminant) || jacobianDeterminant <= 0.0F) {
+                break;
+            }
             return {.xUndistorted = xUndistorted, .yUndistorted = yUndistorted, .valid = true, .iterations = iteration};
         }
         // Iteration limit, or not invertible at L = 0.
