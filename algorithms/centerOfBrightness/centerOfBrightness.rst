@@ -4,10 +4,12 @@ Executive Summary
 Module computes the unweighted center of brightness of an image within a specified region of interest (ROI).
 An ``ImageReaderInterface`` implementation is injected at construction time, decoupling the module from any
 particular image source. Two concrete readers are provided: ``ImageReaderFromFile`` (reads from disk) and
-``ImageReaderFromMessage`` (reads from a :ref:`CameraImageMsgPayload` message). The reader handles blur,
-thresholding, and extraction of non-zero pixel locations within the ROI window. The module then computes the
-centroid of those bright pixels, tracks a rolling average of the pixel count, and validates the result against
-a configurable brightness-increase threshold.
+``ImageReaderFromMessage`` (reads from a :ref:`CameraImageMsgF32Payload` message). The reader handles blur and
+thresholding. The module then computes the centroid of the bright pixels within the ROI window, tracks a rolling
+average of the pixel count, and validates the result against a configurable brightness-increase threshold.
+
+This is an FP32 module. The centroid sums are 64-bit integers, so they are exact for any image size. Only the
+final division gives a ``float``.
 
 
 Message Connection Descriptions
@@ -25,15 +27,15 @@ provides information on what this message is used for.
       - Msg Type
       - Description
     * - opnavCOBOutMsg
-      - :ref:`OpNavCOBMsgPayload`
+      - :ref:`OpNavCOBMsgF32Payload`
       - Output center of brightness message containing the number of detected pixels,
         center-of-brightness in pixel space, and the rolling average brightness.
     * - centerOfBrightnessDiagnosticOutMsg
-      - :ref:`CenterOfBrightnessDiagnosticMsgPayload`
+      - :ref:`CenterOfBrightnessDiagnosticMsgF32Payload`
       - Diagnostic output message with validity flags (noPixelTrigger,
         notExceedingBrightnessIncreaseTrigger).
     * - roiInMsg
-      - :ref:`RegionOfInterestMsgPayload`
+      - :ref:`RegionOfInterestMsgF32Payload`
       - Region of interest input message specifying the window center and size.
 
 
@@ -47,9 +49,10 @@ The module follows the Strategy pattern. At construction time it receives a ``st
 ``ImageReaderInterface``, which provides a common API for reading and pre-processing images regardless of
 the source. See :doc:`_imageReader/imageReader` for details on the interface and its implementations.
 
-On each ``updateState`` call the module reads the ROI from ``roiInMsg``, delegates image reading and
-pixel extraction to the injected reader, and passes the resulting pixel coordinates to the core
-algorithm (``CenterOfBrightnessAlgorithm``).
+On each ``updateState`` call the module reads the ROI from ``roiInMsg`` and gets the thresholded image from the
+injected reader. It passes a read-only view of the image (``ImageView_c``) and the ROI (``CobRegionOfInterest_c``)
+to the core algorithm (``CenterOfBrightnessAlgorithm``), which extracts the bright pixels within the ROI. The
+algorithm also has a C interface (``centerOfBrightnessAlgorithm_c.h``) for callers such as Ada.
 
 Image Processing
 ^^^^^^^^^^^^^^^^
@@ -61,17 +64,16 @@ performs the following pipeline:
 #. Convert from BGR to grayscale.
 #. Apply a box blur with a configurable kernel size (``blurSize``).
 #. Apply a binary threshold at ``pixelThreshold``: pixels above the threshold become 255, all others become 0.
-#. Extract the coordinates of non-zero pixels via ``cv::findNonZero``.
-#. Filter those coordinates to only those falling within the requested window.
 
-The output is a fixed-size array of ``Eigen::Vector2i`` pixel coordinates. Unused slots are filled with
-the zero-vector sentinel ``(0, 0)``.
+The output is a single-channel 8-bit image (``CV_8UC1``). The reader does not use the ROI.
 
 Center of Brightness
 ^^^^^^^^^^^^^^^^^^^^
 
-The algorithm computes the **unweighted centroid** of all non-zero pixel locations returned by the reader.
-Given the set of bright-pixel coordinates :math:`\mathcal{P}` within the window:
+The algorithm computes the **unweighted centroid** of all non-zero pixels of the thresholded image within the
+window. The window has columns ``[centerX - width/2, centerX - width/2 + width)`` and rows
+``[centerY - height/2, centerY - height/2 + height)``, clipped to the image. Every pixel in the window counts,
+including the pixel at ``(0, 0)``. Given the set of bright-pixel coordinates :math:`\mathcal{P}` within the window:
 
 .. math::
 
@@ -102,31 +104,31 @@ This section outlines the steps needed to set up a Center of Brightness module i
 
 #. Import the module::
 
-    from xmera.fswAlgorithms import centerOfBrightness
+    from xmera.fp32 import centerOfBrightnessF32
 
 #. Create an image reader and configure its processing parameters::
 
-    reader = centerOfBrightness.ImageReaderFromFile()
+    reader = centerOfBrightnessF32.ImageReaderFromFile()
     reader.setBlurSize(7)
     reader.setPixelThreshold(10)
     reader.setFileName("/path/to/image.png")
 
    Or, for message-based images::
 
-    reader = centerOfBrightness.ImageReaderFromMessage()
+    reader = centerOfBrightnessF32.ImageReaderFromMessage()
     reader.setBlurSize(7)
     reader.setPixelThreshold(10)
     reader.imageInMsg.subscribeTo(cameraImageMsg)
 
 #. Create the module, passing the reader::
 
-    cobModule = centerOfBrightness.CenterOfBrightness(reader)
+    cobModule = centerOfBrightnessF32.CenterOfBrightness(reader)
     cobModule.modelTag = "centerOfBrightness"
 
-#. Configure brightness validation parameters (optional)::
+#. Configure brightness validation parameters (optional). They are validated at ``reset()``::
 
-    cobModule.setRelativeBrightnessIncreaseThreshold(0.1)
-    cobModule.setNumberOfPointsBrightnessAverage(5)
+    cobModule.relativeBrightnessIncreaseThreshold = 0.1
+    cobModule.numberOfPointsBrightnessAverage = 5
 
 #. Subscribe the module to a region of interest message::
 

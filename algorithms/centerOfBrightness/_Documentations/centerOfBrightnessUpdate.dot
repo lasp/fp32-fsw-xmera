@@ -1,0 +1,49 @@
+// CenterOfBrightnessAlgorithm::update() flow chart.
+// Render: dot -Tpng -Gdpi=150 centerOfBrightnessUpdate.dot -o centerOfBrightnessUpdate.png
+digraph centerOfBrightnessUpdate {
+    rankdir=TB;
+    nodesep=0.4;
+    ranksep=0.35;
+    node [fontname="Helvetica", fontsize=11, shape=box, style="rounded,filled", fillcolor="#ffffff"];
+    edge [fontname="Helvetica", fontsize=10];
+
+    label="CenterOfBrightnessAlgorithm::update";
+    labelloc=t;
+    fontname="Helvetica-Bold"; fontsize=12;
+
+    start [label="Thresholded image view (pixels, rows, cols, strideBytes)\nand region of interest (cx, cy, w, h)", style="filled", fillcolor="#dde8f5"];
+
+    validImage [label="Image view correct?\npixels ≠ null, rows > 0, cols > 0,\nstrideBytes ≥ cols", shape=diamond, style="filled", fillcolor="#fff4cc"];
+
+    clip [label="Clip the region to the image (64-bit integers)\ncolumns [cx − ⌊w/2⌋, cx − ⌊w/2⌋ + w) ∩ [0, cols)\nrows [cy − ⌊h/2⌋, cy − ⌊h/2⌋ + h) ∩ [0, rows)"];
+    scan [label="Scan the window row by row (row start = row · strideBytes)\nfor each pixel with I(x, y) ≠ 0:\nΣx += x,  Σy += y,  n += 1  (int64 sums)"];
+
+    anyPixels [label="Any bright pixels?\nn > 0", shape=diamond, style="filled", fillcolor="#fff4cc"];
+    noPixel [label="No pixels found\nnoPixelTrigger = true,  valid = false\nall values 0, history unchanged", fillcolor="#f6d5d5"];
+
+    centroid [label="Find the centroid as an exact integer mean\nx = q + r / n,  q = ⌊Σx / n⌋,  r = Σx mod n\n(same for y)"];
+    history [label="Update the brightness history (last N values)\nB̄_old = mean before,  insert B = n,  B̄_new = mean after"];
+    increase [label="Find the relative brightness increase\nΔ = (B̄_new − B̄_old) / B̄_old  if B̄_old > 0, else 0"];
+    threshold [label="Brightness increased enough?\nΔ ≥ threshold", shape=diamond, style="filled", fillcolor="#fff4cc"];
+
+    notExceeding [label="Brightness increase too small\nnotExceedingBrightnessIncreaseTrigger = true,  valid = false\ncentroid = 0,  pixelsFound = 0,  rollingAverageBrightness = B̄_new", fillcolor="#f6d5d5"];
+    valid [label="Valid result\nvalid = true,  centroid = (x, y)\npixelsFound = n,  rollingAverageBrightness = B̄_new", fillcolor="#e6f2e6"];
+
+    publish [label="Return the result", fillcolor="#d5ecd5"];
+
+    start -> validImage;
+    validImage -> noPixel [label=" no"];
+    validImage -> clip [label=" yes"];
+    clip -> scan;
+    scan -> anyPixels;
+    anyPixels -> noPixel [label=" no"];
+    anyPixels -> centroid [label=" yes"];
+    centroid -> history;
+    history -> increase;
+    increase -> threshold;
+    threshold -> notExceeding [label=" no"];
+    threshold -> valid [label=" yes"];
+    noPixel -> publish;
+    notExceeding -> publish;
+    valid -> publish;
+}
