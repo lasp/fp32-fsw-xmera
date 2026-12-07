@@ -89,21 +89,21 @@ float relativeMismatch(uint64_t a, uint64_t b) {
     return static_cast<float>(difference) / static_cast<float>(larger);
 }
 
-/*! Squared Euclidean distance from a candidate box's center to the reference point;
- *  only the ordering matters here, so the sqrt is skipped.
- @return Squared distance from the candidate's box center to (referenceRow, referenceCol).
+/*! Euclidean distance from a candidate box's center to the reference point. The cost's distance term and the
+ *  tie-break in rankCandidates both use this distance.
+ @return [px] Distance from the candidate's box center to (referenceRow, referenceCol).
  @param candidate    Candidate box.
  @param referenceRow Reference point row coordinate.
  @param referenceCol Reference point column coordinate.
 */
 // NOLINTBEGIN(bugprone-easily-swappable-parameters) -- referenceRow/referenceCol are a legitimately
 // paired 2-D point (the reference point); this shape is intentional.
-float squaredDistanceToReference(const RoiCandidateEntry& candidate, float referenceRow, float referenceCol) {
+float distanceToReference(const RoiCandidateEntry& candidate, float referenceRow, float referenceCol) {
     const float candidateCenterRow = static_cast<float>(candidate.row) + (static_cast<float>(candidate.height) / 2.0F);
     const float candidateCenterCol = static_cast<float>(candidate.col) + (static_cast<float>(candidate.width) / 2.0F);
     const float dRow = candidateCenterRow - referenceRow;
     const float dCol = candidateCenterCol - referenceCol;
-    return (dRow * dRow) + (dCol * dCol);
+    return sqrtf((dRow * dRow) + (dCol * dCol));
 }
 // NOLINTEND(bugprone-easily-swappable-parameters)
 }  // namespace
@@ -295,7 +295,7 @@ void RegionsOfInterestPruneAlgorithm::computeCost(RoiCandidates& candidates,
     for (uint32_t i = 0; i < candidates.numCandidates; ++i) {
         RoiCandidateEntry& candidate = candidates.candidates[i];
         const auto area = static_cast<float>(candidate.width) * static_cast<float>(candidate.height);
-        const float distance = sqrtf(squaredDistanceToReference(candidate, referenceRow, referenceCol));
+        const float distance = distanceToReference(candidate, referenceRow, referenceCol);
         const float distancePenalty = powf(1.0F + (distance / distanceScale), distanceExponent);
         candidate.scaledIntensity = static_cast<float>(candidate.intensity) /
                                     (powf(area, areaExponent) * candidate.mismatchFactor * distancePenalty);
@@ -304,7 +304,7 @@ void RegionsOfInterestPruneAlgorithm::computeCost(RoiCandidates& candidates,
 // NOLINTEND(bugprone-easily-swappable-parameters)
 
 /*! Sorts candidates in place by cost scaledIntensity (descending — higher cost wins). Candidates with equal cost
- *  are ordered by squared distance from the box center to the reference point (ascending — closer wins). When the
+ *  are ordered by distance from the box center to the reference point (ascending — closer wins). When the
  *  cost function is bypassed, candidates are sorted by distance alone. The sort is a stable insertion sort
  *  (std::upper_bound + std::shift_right, no allocation), so candidates equal on every key keep the order
  *  buildCandidates formed them in (closer row span first, then closer col span); the list holds at most
@@ -325,8 +325,7 @@ void RegionsOfInterestPruneAlgorithm::rankCandidates(RoiCandidates& candidates,
         if (!bypassCost && a.scaledIntensity != b.scaledIntensity) {
             return a.scaledIntensity > b.scaledIntensity;
         }
-        return squaredDistanceToReference(a, referenceRow, referenceCol) <
-               squaredDistanceToReference(b, referenceRow, referenceCol);
+        return distanceToReference(a, referenceRow, referenceCol) < distanceToReference(b, referenceRow, referenceCol);
     };
     // Insertion sort: upper_bound finds the place after every entry that ranks before or ties with the new one, so
     // ties keep their order; shift_right moves the entries after it one slot right to make room.

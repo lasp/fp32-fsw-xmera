@@ -179,10 +179,10 @@ inline float referencePairMismatch(const RefSpan& row, const RefSpan& col) {
     return referenceRelativeMismatch(row.pixels, col.pixels) + referenceRelativeMismatch(row.intensity, col.intensity);
 }
 
-inline float referenceSquaredDistance(const RoiCandidateEntry& e, float referenceRow, float referenceCol) {
+inline float referenceDistance(const RoiCandidateEntry& e, float referenceRow, float referenceCol) {
     const float dRow = (static_cast<float>(e.row) + (static_cast<float>(e.height) / 2.0F)) - referenceRow;
     const float dCol = (static_cast<float>(e.col) + (static_cast<float>(e.width) / 2.0F)) - referenceCol;
-    return (dRow * dRow) + (dCol * dCol);
+    return sqrtf((dRow * dRow) + (dCol * dCol));
 }
 
 inline bool referenceGridUsable(const Frame& f) {
@@ -240,7 +240,7 @@ inline std::vector<RoiCandidateEntry> referenceRegionsOfInterestPrune(
             e.mismatchFactor = 1.0F + (canFormGhosts ? referencePairMismatch(r, c) : 0.0F);
             if (!bypassCost) {
                 const auto area = static_cast<float>(e.width) * static_cast<float>(e.height);
-                const float distance = sqrtf(referenceSquaredDistance(e, referenceRow, referenceCol));
+                const float distance = referenceDistance(e, referenceRow, referenceCol);
                 const float distancePenalty = powf(1.0F + (distance / distanceScale), distanceExponent);
                 e.scaledIntensity =
                     static_cast<float>(e.intensity) / (powf(area, alpha - 1.0F) * e.mismatchFactor * distancePenalty);
@@ -252,8 +252,7 @@ inline std::vector<RoiCandidateEntry> referenceRegionsOfInterestPrune(
         if (!bypassCost && a.scaledIntensity != b.scaledIntensity) {
             return a.scaledIntensity > b.scaledIntensity;
         }
-        return referenceSquaredDistance(a, referenceRow, referenceCol) <
-               referenceSquaredDistance(b, referenceRow, referenceCol);
+        return referenceDistance(a, referenceRow, referenceCol) < referenceDistance(b, referenceRow, referenceCol);
     });
     return out;
 }
@@ -430,8 +429,8 @@ inline void propertyRegionsOfInterestPruneOutputIsWellFormed(const Frame& f,
         }
         if (i > 0) {
             const auto& p = out.candidates[i - 1];
-            const float distanceP = referenceSquaredDistance(p, refRow, refCol);
-            const float distanceC = referenceSquaredDistance(c, refRow, refCol);
+            const float distanceP = referenceDistance(p, refRow, refCol);
+            const float distanceC = referenceDistance(c, refRow, refCol);
             if (alpha != ALPHA_BYPASS_COST_FUNCTION) {
                 EXPECT_GE(p.scaledIntensity, c.scaledIntensity) << "candidate " << i;
             }
