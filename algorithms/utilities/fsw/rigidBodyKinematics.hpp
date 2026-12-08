@@ -411,40 +411,19 @@ Eigen::Vector3<ScalarT> prvToMrp(const Eigen::Vector3<ScalarT>& prv) {
 }
 
 /**
- * Translate a 321 Euler angle vector into the Euler parameter vector.
- * @param euler321
- * @return Eigen::Vector4d
- */
-template <typename ScalarT>
-Eigen::Vector4<ScalarT> eulerAngles321ToEp(const Eigen::Vector3<ScalarT>& euler321) {
-    ScalarT half0 = euler321(0) / 2.0;
-    ScalarT half1 = euler321(1) / 2.0;
-    ScalarT half2 = euler321(2) / 2.0;
-
-    ScalarT cos1 = std::cos(half0);
-    ScalarT cos2 = std::cos(half1);
-    ScalarT cos3 = std::cos(half2);
-    ScalarT sin1 = std::sin(half0);
-    ScalarT sin2 = std::sin(half1);
-    ScalarT sin3 = std::sin(half2);
-
-    Eigen::Vector4<ScalarT> ep;
-    ep(0) = cos1 * cos2 * cos3 + sin1 * sin2 * sin3;
-    ep(1) = cos1 * cos2 * sin3 - sin1 * sin2 * cos3;
-    ep(2) = cos1 * sin2 * cos3 + sin1 * cos2 * sin3;
-    ep(3) = sin1 * cos2 * cos3 - cos1 * sin2 * sin3;
-
-    return ep;
-}
-
-/**
- * Translate a 321 Euler angle vector into the MRP vector.
- * @param euler321
- * @return Eigen::Vector3d
+ * Convert 3-2-1 Euler angles (yaw, pitch, roll) to the MRP set with norm at most 1.
+ * Eigen builds the quaternion as the product of the three axis rotations, yaw about Z, then pitch about Y, then roll
+ * about X. The quaternion is reordered to scalar first, (q0, q1, q2, q3), and converted to the MRP set with epToMrp.
+ *
+ * @param euler321 [rad] 3-2-1 Euler angles (yaw, pitch, roll)
+ * @return [-] MRP set, norm <= 1
  */
 template <typename ScalarT>
 Eigen::Vector3<ScalarT> eulerAngles321ToMrp(const Eigen::Vector3<ScalarT>& euler321) {
-    return epToMrp(eulerAngles321ToEp(euler321));
+    const Eigen::Quaternion<ScalarT> q = Eigen::AngleAxis<ScalarT>(euler321(0), Eigen::Vector3<ScalarT>::UnitZ()) *
+                                         Eigen::AngleAxis<ScalarT>(euler321(1), Eigen::Vector3<ScalarT>::UnitY()) *
+                                         Eigen::AngleAxis<ScalarT>(euler321(2), Eigen::Vector3<ScalarT>::UnitX());
+    return epToMrp(Eigen::Vector4<ScalarT>(q.w(), q.x(), q.y(), q.z()));
 }
 
 /**
