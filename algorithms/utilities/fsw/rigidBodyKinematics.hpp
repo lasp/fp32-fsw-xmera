@@ -293,19 +293,22 @@ Eigen::Matrix3<ScalarT> tildeMatrix(const Eigen::Vector3<ScalarT>& vector) {
 }
 
 /**
- * Translate the mrp vector into the Euler parameter vector.
- * @param mrp
- * @return Eigen::Vector4d
+ * Convert an MRP set to Euler parameters,
+ * q0 = (1 - |sigma|^2) / (1 + |sigma|^2) and (q1, q2, q3) = 2 sigma / (1 + |sigma|^2), scalar first.
+ *
+ * A shadow set (|sigma| > 1) gives q0 < 0, which describes the same attitude as the principal set.
+ *
+ * @param mrp [-] MRP set of a frame relative to a reference frame
+ * @return [-] unit Euler parameters (q0, q1, q2, q3), scalar first
  */
 template <typename ScalarT>
 Eigen::Vector4<ScalarT> mrpToEp(const Eigen::Vector3<ScalarT>& mrp) {
+    const ScalarT mrpSquared = mrp.squaredNorm();
+    const ScalarT denom = ScalarT(1) + mrpSquared;
     Eigen::Vector4<ScalarT> ep;
-    ScalarT dotVal = mrp.dot(mrp);
-
-    ep(0) = 1.0 - dotVal;
-    ep.template tail<3>() = 2.0 * mrp;
-
-    return ep / (1.0 + dotVal);
+    ep(0) = (ScalarT(1) - mrpSquared) / denom;
+    ep.template tail<3>() = ScalarT(2) * mrp / denom;
+    return ep;
 }
 
 /**
