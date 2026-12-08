@@ -1343,3 +1343,60 @@ FUZZ_TEST(RigidBodyKinematicsFuzz, dmrpToOmegaPropertiesFloat)
 
 FUZZ_TEST(RigidBodyKinematicsFuzz, dmrpToOmegaPropertiesDouble)
     .WithDomains(xmera::fuzz::Vector3dInRange(-2.0, 2.0), xmera::fuzz::Vector3dInRange(-2.0, 2.0));
+
+// ---------------------------------------------------------------------------
+// ddmrp: computes the second time derivative of the MRP set.
+// ---------------------------------------------------------------------------
+template <typename T>
+void ddmrpProperties(const Eigen::Vector3<T>& mrp, const Eigen::Vector3<T>& omega, const Eigen::Vector3<T>& domega) {
+    using Vec3 = Eigen::Vector3<T>;
+
+    T const tolerance = T(10) * std::numeric_limits<T>::epsilon();
+    T const mrpSquaredNorm = mrp.squaredNorm();
+
+    // Construct the MRP rate consistent with the angular velocity.
+    Vec3 const mrpRate =
+        ((T(1) - mrpSquaredNorm) * omega + T(2) * mrp.cross(omega) + T(2) * mrp.dot(omega) * mrp) / T(4);
+
+    Vec3 const result = ddmrp(mrp, mrpRate, omega, domega);
+
+    // Verify that the second MRP derivative contains only finite values.
+    ASSERT_TRUE(result.allFinite());
+
+    // Compute B * domega using the expanded vector equation.
+    Vec3 const bDomega = (T(1) - mrpSquaredNorm) * domega + T(2) * mrp.cross(domega) + T(2) * mrp.dot(domega) * mrp;
+
+    // Compute Bdot * omega using the expanded vector equation.
+    Vec3 const bdotOmega = -T(2) * mrp.dot(mrpRate) * omega + T(2) * mrpRate.cross(omega) +
+                           T(2) * mrp.dot(omega) * mrpRate + T(2) * mrpRate.dot(omega) * mrp;
+
+    Vec3 const analyticalReference = (bDomega + bdotOmega) / T(4);
+
+    // Scale the tolerance by upper bounds on the two contributions
+    // to account for cancellation in the second MRP derivative.
+    T const scale = ((T(1) + mrpSquaredNorm) * domega.stableNorm() +
+                     T(2) * (T(1) + T(3) * mrp.stableNorm()) * mrpRate.stableNorm() * omega.stableNorm()) /
+                    T(4);
+
+    T const absoluteError = (result - analyticalReference).stableNorm();
+
+    EXPECT_LE(absoluteError, tolerance * scale);
+}
+
+void ddmrpPropertiesFloat(const Eigen::Vector3f& mrp, const Eigen::Vector3f& omega, const Eigen::Vector3f& domega) {
+    ddmrpProperties(mrp, omega, domega);
+}
+
+void ddmrpPropertiesDouble(const Eigen::Vector3d& mrp, const Eigen::Vector3d& omega, const Eigen::Vector3d& domega) {
+    ddmrpProperties(mrp, omega, domega);
+}
+
+FUZZ_TEST(RigidBodyKinematicsFuzz, ddmrpPropertiesFloat)
+    .WithDomains(xmera::fuzz::Vector3fInRange(-2.0F, 2.0F),
+                 xmera::fuzz::Vector3fInRange(-2.0F, 2.0F),
+                 xmera::fuzz::Vector3fInRange(-2.0F, 2.0F));
+
+FUZZ_TEST(RigidBodyKinematicsFuzz, ddmrpPropertiesDouble)
+    .WithDomains(xmera::fuzz::Vector3dInRange(-2.0, 2.0),
+                 xmera::fuzz::Vector3dInRange(-2.0, 2.0),
+                 xmera::fuzz::Vector3dInRange(-2.0, 2.0));
