@@ -34,7 +34,7 @@ struct StepperMotorSim {
         if (output.commandType == StepperMotorCommandType::MOVE) {
             targetPosition = currentPosition + output.stepsToMove;
             stepAccumulator = 0.0F;
-        } else if (output.commandType == StepperMotorCommandType::STOP) {
+        } else if (output.commandType == StepperMotorCommandType::HALT) {
             targetPosition = currentPosition;
         }
     }
@@ -140,8 +140,8 @@ struct StepperMotorControllerReference {
             case StepperMotorState::MOVING: {
                 // Desired position changed by at least the minimum commandable step delta
                 if (static_cast<uint32_t>(abs(stepDelta(targetPosition - desiredPosition))) >= minStepCommand) {
-                    output.commandType = StepperMotorCommandType::STOP;
-                    state = StepperMotorState::STOPPING;
+                    output.commandType = StepperMotorCommandType::HALT;
+                    state = StepperMotorState::HALTING;
                 }
                 // Move completed
                 else if (!isMotorMoving) {
@@ -151,7 +151,7 @@ struct StepperMotorControllerReference {
                 break;
             }
 
-            case StepperMotorState::STOPPING:
+            case StepperMotorState::HALTING:
                 if (!isMotorMoving) {
                     state = StepperMotorState::SETTLING;
                     settleCount = 0;
@@ -159,6 +159,10 @@ struct StepperMotorControllerReference {
                 break;
 
             case StepperMotorState::SETTLING:
+                if (isMotorMoving) {
+                    state = StepperMotorState::MOVING;
+                    break;
+                }
                 if (settleCount >= settleCountMax) {
                     state = StepperMotorState::IDLE;
                 } else {
@@ -167,6 +171,10 @@ struct StepperMotorControllerReference {
                 break;
 
             case StepperMotorState::IDLE: {
+                if (isMotorMoving) {
+                    state = StepperMotorState::MOVING;
+                    break;
+                }
                 if (!isReferenceInRange) {
                     break;
                 }
@@ -285,7 +293,7 @@ inline void propertyOutputCommandTypeIsValid(uint32_t stepsPerRevolution,
     for (int tick = 0; tick < maxTicks; ++tick) {
         const auto out = alg.update(sim.currentPosition, referenceAngle, sim.isMoving());
         EXPECT_TRUE(out.commandType == StepperMotorCommandType::NONE ||
-                    out.commandType == StepperMotorCommandType::STOP ||
+                    out.commandType == StepperMotorCommandType::HALT ||
                     out.commandType == StepperMotorCommandType::MOVE)
             << "Invalid command type at tick " << tick;
         sim.applyOutput(out);

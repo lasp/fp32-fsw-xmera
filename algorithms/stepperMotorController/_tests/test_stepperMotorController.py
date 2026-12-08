@@ -195,8 +195,8 @@ def test_stepper_motor_controller_interrupt(show_plots):
     **Validation Test Description**
 
     Verify that changing the reference angle mid-move causes the controller to transition to
-    STOPPING and wait for the motor to halt, then re-plan from the final position. The adapter
-    propagates ``STOP`` as a command with ``stopMotorCommand=true``; the motor finishes its
+    HALTING and wait for the motor to halt, then re-plan from the final position. The adapter
+    propagates ``HALT`` as a command with ``stopMotorCommand=true``; the motor finishes its
     current step before halting (it cannot stop mid-step), and the algorithm re-plans once the
     motor reports ``isMotorMoving=false``.
 
@@ -224,34 +224,33 @@ def test_stepper_motor_controller_interrupt(show_plots):
     ref_msg = messaging.MotorAngleRefMsgF32().write(ref_msg_data)
     motor_controller.motorRefAngleInMsg.subscribeTo(ref_msg)
 
-    # Feedback: stand in for "motor already moving" so the algorithm doesn't transition out of
-    # MOVING during Phase 1's second tick (the test can't update the feedback between two ticks
-    # of the same ExecuteSimulation; in a real sim the dynamics would set isMotorMoving=True as
-    # soon as it received the MOVE).
-    feedback_msg = make_stepper_motor_msg_payload(motor_position=0, is_motor_moving=True)
+    # Feedback: the motor is at rest when the MOVE is issued. The test can't update the feedback
+    # between two ticks of the same ExecuteSimulation, so the algorithm drops to SETTLING on
+    # Phase 1's second tick and returns to MOVING when Phase 2 reports isMotorMoving=True.
+    feedback_msg = make_stepper_motor_msg_payload(motor_position=0, is_motor_moving=False)
     motor_controller.stepperMotorInMsg.subscribeTo(feedback_msg)
 
     log = motor_controller.motorStepCommandOutMsg.recorder(process_rate)
     sim.AddModelToTask("unitTask", log)
 
-    # Phase 1: controller emits MOVE(20) at tick 0; tick 0.1 stays in MOVING
+    # Phase 1: controller emits MOVE(20) at tick 0; tick 0.1 drops to SETTLING
     sim.InitializeSimulation()
     sim.ConfigureStopTime(process_rate)
     sim.ExecuteSimulation()
     np.testing.assert_allclose(log.stepsCommanded[0], 20, atol=0, rtol=0)
 
-    # Phase 2: motor is moving (mid-actuation, motorPosition=5)
+    # Phase 2: motor is moving (mid-actuation, motorPosition=5) → SETTLING → MOVING
     write_stepper_motor_msg(feedback_msg, motor_position=5, is_motor_moving=True, time_ns=sim.TotalSim.getCurrentNanos())
     sim.ConfigureStopTime(macros.sec2nano(0.4))
     sim.ExecuteSimulation()
 
-    # Phase 3: reference changes to 10 deg mid-move → algorithm transitions to STOPPING
+    # Phase 3: reference changes to 10 deg mid-move → algorithm transitions to HALTING
     ref_msg_data.theta = 10.0 * macros.D2R
     ref_msg.write(ref_msg_data, sim.TotalSim.getCurrentNanos())
     sim.ConfigureStopTime(macros.sec2nano(0.6))
     sim.ExecuteSimulation()
 
-    # Phase 4: motor finishes original move at motorPosition=20 and stops → STOPPING → SETTLING → IDLE → MOVE(-10)
+    # Phase 4: motor finishes original move at motorPosition=20 and stops → HALTING → SETTLING → IDLE → MOVE(-10)
     write_stepper_motor_msg(feedback_msg, motor_position=20, is_motor_moving=False, time_ns=sim.TotalSim.getCurrentNanos())
     sim.ConfigureStopTime(macros.sec2nano(1.5))
     sim.ExecuteSimulation()
