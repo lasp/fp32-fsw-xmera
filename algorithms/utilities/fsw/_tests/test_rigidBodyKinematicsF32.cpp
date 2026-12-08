@@ -363,23 +363,6 @@ TYPED_TEST(BMatrixTypedTest, bmatMrpScaledOrthogonal) {
     EXPECT_TRUE(result.isApprox(expected, tolerance));
 }
 
-TYPED_TEST(BMatrixTypedTest, BdotMrp) {
-    auto mrp = this->randVec3();
-    auto dmrp = this->randVec3();
-    TypeParam expectedArray[3][3] = {};
-    if constexpr (std::is_same_v<TypeParam, float>) {
-        BdotmatMRP_float(mrp.data(), dmrp.data(), expectedArray);
-    } else {
-        BdotmatMRP(mrp.data(), dmrp.data(), expectedArray);
-    }
-    auto expected = cArray33ToEigenMatrix33(expectedArray);
-
-    TypeParam const tolerance = std::max(rotationParameterTolerance(mrp), rotationParameterTolerance(dmrp));
-    TypeParam const eps = std::numeric_limits<TypeParam>::epsilon();
-    TypeParam const relativeError = (bmatDotMrp(mrp, dmrp) - expected).norm() / (expected.norm() + eps);
-    EXPECT_LT(relativeError, tolerance);
-}
-
 // ---------------------------------------------------------------------------
 // binvMrp: computes B^-1 = B^T / (1 + |sigma|^2)^2.
 // ---------------------------------------------------------------------------
@@ -474,6 +457,97 @@ TYPED_TEST(BMatrixTypedTest, binvMrpKnownValue) {
     T const tolerance = T(10) * std::numeric_limits<T>::epsilon();
 
     EXPECT_TRUE(result.isApprox(expected, tolerance));
+}
+
+// ---------------------------------------------------------------------------
+// bmatDotMrp: computes the time derivative of [B(sigma)].
+// ---------------------------------------------------------------------------
+// Reference time derivative of [B(sigma)] in matrix form:
+// [dB/dt] = -2 (sigma . d(sigma)/dt) I + 2 [d(sigma)/dt ~] + 2 (d(sigma)/dt sigma^T + sigma d(sigma)/dt^T).
+template <typename T>
+Eigen::Matrix3<T> formulaBmatDotMrp(const Eigen::Vector3<T>& mrp, const Eigen::Vector3<T>& dmrp) {
+    return T(-2) * mrp.dot(dmrp) * Eigen::Matrix3<T>::Identity() + T(2) * tildeMatrix(dmrp) +
+           T(2) * (dmrp * mrp.transpose() + mrp * dmrp.transpose());
+}
+
+// Verify the B-matrix derivative against the analytical formula, built entry by entry
+// independently of bmatDotMrp.
+TYPED_TEST(BMatrixTypedTest, bmatDotMrpMatchesFormulaReference) {
+    using T = TypeParam;
+    using Vec3 = Eigen::Vector3<T>;
+    using Mat3 = Eigen::Matrix3<T>;
+
+    std::uniform_real_distribution<T> componentDist(T(-2), T(2));
+    T const tolerance = T(10) * std::numeric_limits<T>::epsilon();
+
+    for (int i = 0; i < 1000; ++i) {
+        Vec3 const mrp(componentDist(this->generator), componentDist(this->generator), componentDist(this->generator));
+        Vec3 const mrpRate(
+            componentDist(this->generator), componentDist(this->generator), componentDist(this->generator));
+
+        Mat3 const analyticalReference = formulaBmatDotMrp(mrp, mrpRate);
+        Mat3 const result = bmatDotMrp(mrp, mrpRate);
+
+        EXPECT_LT(relativeErrorNorm(result, analyticalReference), tolerance);
+    }
+}
+
+// Verify the B-matrix derivative against the legacy C implementation.
+TYPED_TEST(BMatrixTypedTest, bmatDotMrpMatchesCReference) {
+    using T = TypeParam;
+
+    auto mrp = this->randVec3();
+    auto mrpRate = this->randVec3();
+
+    T cReferenceArray[3][3] = {};
+
+    if constexpr (std::is_same_v<T, float>) {
+        BdotmatMRP_float(mrp.data(), mrpRate.data(), cReferenceArray);
+    } else {
+        BdotmatMRP(mrp.data(), mrpRate.data(), cReferenceArray);
+    }
+
+    auto const cReference = cArray33ToEigenMatrix33(cReferenceArray);
+    auto const result = bmatDotMrp(mrp, mrpRate);
+
+    T const tolerance = std::max(rotationParameterTolerance(mrp), rotationParameterTolerance(mrpRate));
+    T const eps = std::numeric_limits<T>::epsilon();
+
+    T const relativeError = (result - cReference).norm() / (cReference.norm() + eps);
+
+    EXPECT_LT(relativeError, tolerance);
+}
+
+// Verify that a zero MRP rate produces a zero B-matrix derivative.
+TYPED_TEST(BMatrixTypedTest, bmatDotMrpZeroRateIsZero) {
+    using T = TypeParam;
+    using Vec3 = Eigen::Vector3<T>;
+    using Mat3 = Eigen::Matrix3<T>;
+
+    Vec3 const mrp(T(0.3), T(-0.4), T(0.5));
+    Vec3 const mrpRate = Vec3::Zero();
+
+    Mat3 const expected = Mat3::Zero();
+    Mat3 const result = bmatDotMrp(mrp, mrpRate);
+
+    EXPECT_EQ(result, expected);
+}
+
+// At zero MRP, the derivative reduces to dB/dt = 2 [mrpRate~].
+TYPED_TEST(BMatrixTypedTest, bmatDotMrpAtZeroMrp) {
+    using T = TypeParam;
+    using Vec3 = Eigen::Vector3<T>;
+    using Mat3 = Eigen::Matrix3<T>;
+
+    Vec3 const mrp = Vec3::Zero();
+    Vec3 const mrpRate(T(0.1), T(-0.2), T(0.3));
+
+    Mat3 expected;
+    expected << T(0), T(-0.6), T(-0.4), T(0.6), T(0), T(-0.2), T(0.4), T(0.2), T(0);
+
+    Mat3 const result = bmatDotMrp(mrp, mrpRate);
+
+    EXPECT_EQ(result, expected);
 }
 
 // DCM to representations test
