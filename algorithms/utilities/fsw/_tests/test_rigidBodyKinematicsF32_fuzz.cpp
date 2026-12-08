@@ -1298,3 +1298,48 @@ FUZZ_TEST(RigidBodyKinematicsFuzz, bmatDotMrpPropertiesFloat)
 FUZZ_TEST(RigidBodyKinematicsFuzz, bmatDotMrpPropertiesDouble)
     .WithDomains(xmera::fuzz::Vector3dInRange(-2.0, 2.0),   // MRP components.
                  xmera::fuzz::Vector3dInRange(-2.0, 2.0));  // MRP rate components [1/s].
+
+// ---------------------------------------------------------------------------
+// dmrpToOmega: computes the angular velocity from the MRP time derivative.
+// ---------------------------------------------------------------------------
+template <typename T>
+void dmrpToOmegaProperties(const Eigen::Vector3<T>& mrp, const Eigen::Vector3<T>& mrpRate) {
+    using Vec3 = Eigen::Vector3<T>;
+
+    T const tolerance = T(10) * std::numeric_limits<T>::epsilon();
+
+    Vec3 const result = dmrpToOmega(mrp, mrpRate);
+
+    // Verify that the angular velocity contains only finite values.
+    ASSERT_TRUE(result.allFinite());
+
+    // Verify the vector form of the inverse MRP kinematic equation.
+    T const mrpSquaredNorm = mrp.squaredNorm();
+    T const denominator = (T(1) + mrpSquaredNorm) * (T(1) + mrpSquaredNorm);
+
+    Vec3 const analyticalReference =
+        T(4) * ((T(1) - mrpSquaredNorm) * mrpRate - T(2) * mrp.cross(mrpRate) + T(2) * mrp.dot(mrpRate) * mrp) /
+        denominator;
+
+    EXPECT_TRUE(result.isApprox(analyticalReference, tolerance));
+
+    // Verify the angular velocity magnitude:
+    // |omega| = 4 * |sigmaDot| / (1 + |sigma|^2).
+    T const expectedNorm = T(4) * mrpRate.stableNorm() / (T(1) + mrpSquaredNorm);
+
+    EXPECT_NEAR(result.stableNorm(), expectedNorm, tolerance * expectedNorm);
+}
+
+void dmrpToOmegaPropertiesFloat(const Eigen::Vector3f& mrp, const Eigen::Vector3f& mrpRate) {
+    dmrpToOmegaProperties(mrp, mrpRate);
+}
+
+void dmrpToOmegaPropertiesDouble(const Eigen::Vector3d& mrp, const Eigen::Vector3d& mrpRate) {
+    dmrpToOmegaProperties(mrp, mrpRate);
+}
+
+FUZZ_TEST(RigidBodyKinematicsFuzz, dmrpToOmegaPropertiesFloat)
+    .WithDomains(xmera::fuzz::Vector3fInRange(-2.0F, 2.0F), xmera::fuzz::Vector3fInRange(-2.0F, 2.0F));
+
+FUZZ_TEST(RigidBodyKinematicsFuzz, dmrpToOmegaPropertiesDouble)
+    .WithDomains(xmera::fuzz::Vector3dInRange(-2.0, 2.0), xmera::fuzz::Vector3dInRange(-2.0, 2.0));
