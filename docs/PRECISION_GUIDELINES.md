@@ -275,9 +275,9 @@ algorithms that exhibit it, and prescribes the mitigation.
 | `elementsToCartesianState` | `orbitalMotion.hpp`           | `sqrt(mu * p)` | Parabolic/degenerate orbits (p -> 0) |
 
 **Mitigation:** Add epsilon guards before division. Where feasible, restructure to avoid division
-entirely (e.g., use `atan2(y, x)` instead of `atan(y/x)`). Currently, only `epToPrv` (guard at
-1e-12) and `mrpToPrv` (guard at 1e-10) have explicit epsilon guards. Other functions rely on the
-caller ensuring valid inputs.
+entirely (e.g., use `atan2(y, x)` instead of `atan(y/x)`). `epToPrv` and `mrpToPrv` guard only an
+exactly zero input, so small rotations are kept. Other functions rely on the caller ensuring valid
+inputs.
 
 ### 5.2 Trigonometric Function Singularities
 
