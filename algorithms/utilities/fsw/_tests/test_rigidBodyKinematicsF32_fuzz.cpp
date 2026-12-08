@@ -11,16 +11,6 @@
 #include <type_traits>
 
 namespace {
-//! Build a unit quaternion from four arbitrary doubles, falling back to identity near zero.
-Eigen::Vector4d unitQuaternion(double q0, double q1, double q2, double q3) {
-    Eigen::Vector4d ep(q0, q1, q2, q3);
-    double const n = ep.norm();
-    if (n < 1e-9) {
-        return {1.0, 0.0, 0.0, 0.0};
-    }
-    return ep / n;
-}
-
 bool closeRel(Eigen::Vector3d const& a, Eigen::Vector3d const& b, double tol) {
     return (a - b).norm() <= tol * (1.0 + b.norm());
 }
@@ -121,17 +111,139 @@ FUZZ_TEST(RigidBodyKinematicsFuzz, addPrvPropertiesDouble)
                  xmera::fuzz::Vector3dInRange(-1.0, 1.0),
                  fuzztest::InRange(0.0, std::numbers::pi));
 
-// Euler-321 extraction is always finite, including near gimbal lock.
-void euler321ExtractionFinite(double q0, double q1, double q2, double q3) {
-    Eigen::Vector4d const ep = unitQuaternion(q0, q1, q2, q3);
-    EXPECT_TRUE(epToEulerAngles321<double>(ep).allFinite());
+// ---------------------------------------------------------------------------
+// mrpToEulerAngles321: converts an MRP set to 3-2-1 Euler angles.
+// ---------------------------------------------------------------------------
+template <typename T>
+Eigen::Matrix3<T> euler321DcmReference(const Eigen::Vector3<T>& euler321) {
+    using Vec3 = Eigen::Vector3<T>;
+    using Mat3 = Eigen::Matrix3<T>;
+
+    Mat3 const yawDcm = Eigen::AngleAxis<T>(euler321(0), Vec3::UnitZ()).toRotationMatrix().transpose();
+    Mat3 const pitchDcm = Eigen::AngleAxis<T>(euler321(1), Vec3::UnitY()).toRotationMatrix().transpose();
+    Mat3 const rollDcm = Eigen::AngleAxis<T>(euler321(2), Vec3::UnitX()).toRotationMatrix().transpose();
+
+    return rollDcm * pitchDcm * yawDcm;
 }
 
-FUZZ_TEST(RigidBodyKinematicsFuzz, euler321ExtractionFinite)
-    .WithDomains(fuzztest::InRange(-1.0, 1.0),
-                 fuzztest::InRange(-1.0, 1.0),
-                 fuzztest::InRange(-1.0, 1.0),
-                 fuzztest::InRange(-1.0, 1.0));
+template <typename T>
+void mrpToEulerAngles321Properties(const Eigen::Vector3<T>& mrp) {
+    using Vec3 = Eigen::Vector3<T>;
+    using Mat3 = Eigen::Matrix3<T>;
+
+    T const eps = std::numeric_limits<T>::epsilon();
+    T const pi = std::numbers::pi_v<T>;
+
+    Vec3 const result = mrpToEulerAngles321(mrp);
+
+    ASSERT_TRUE(result.allFinite());
+
+    // Verify the Euler angle ranges.
+    EXPECT_LE(std::abs(result(0)), pi);
+    EXPECT_LE(std::abs(result(1)), pi / T(2));
+    EXPECT_LE(std::abs(result(2)), pi);
+
+    // Construct the reference DCM from the MRP angle and axis.
+    Mat3 analyticalReference = Mat3::Identity();
+
+    if (!mrp.isZero(T(0))) {
+        T const angle = T(4) * std::atan(mrp.stableNorm());
+        Vec3 const axis = mrp.stableNormalized();
+
+        analyticalReference = Eigen::AngleAxis<T>(angle, axis).toRotationMatrix().transpose();
+    }
+
+    T const expectedPitch =
+        std::atan2(-analyticalReference(0, 2), std::hypot(analyticalReference(0, 0), analyticalReference(0, 1)));
+
+    T const pitchTolerance = T(8) * eps;
+    EXPECT_NEAR(result(1), expectedPitch, pitchTolerance);
+
+    // Verify attitude reconstruction away from gimbal lock.
+    if (std::abs(expectedPitch) < pi / T(2) - T(0.1)) {
+        Mat3 const resultDcm = euler321DcmReference(result);
+
+        T const tolerance = (T(16) + T(2) / std::cos(expectedPitch)) * eps;
+        T const error = (resultDcm - analyticalReference).cwiseAbs().maxCoeff();
+
+        EXPECT_LE(error, tolerance);
+    }
+}
+
+void mrpToEulerAngles321PropertiesFloat(const Eigen::Vector3f& mrp) { mrpToEulerAngles321Properties(mrp); }
+
+void mrpToEulerAngles321PropertiesDouble(const Eigen::Vector3d& mrp) { mrpToEulerAngles321Properties(mrp); }
+
+FUZZ_TEST(RigidBodyKinematicsFuzz, mrpToEulerAngles321PropertiesFloat)
+    .WithDomains(xmera::fuzz::Vector3fInRange(-2.0F, 2.0F));
+
+FUZZ_TEST(RigidBodyKinematicsFuzz, mrpToEulerAngles321PropertiesDouble)
+    .WithDomains(xmera::fuzz::Vector3dInRange(-2.0, 2.0));
+
+// Fuzzer counterexamples for the pitch check: non-principal MRP sets with a pitch error of 5 eps, which exceeded
+// the earlier 4 eps bound.
+TEST(RigidBodyKinematicsFuzz, mrpToEulerAngles321PropertiesFloatRegression) {
+    mrpToEulerAngles321PropertiesFloat(Eigen::Vector3f(-0.130525231F, 1.54673433F, -0.144707561F));
+    mrpToEulerAngles321PropertiesFloat(Eigen::Vector3f(-0.351687312F, 1.52830887F, -0.411329865F));
+}
+
+// Verify pitch extraction near and at gimbal lock.
+template <typename T>
+void mrpToEulerAngles321GimbalLockProperties(T yaw, T roll) {
+    using Vec3 = Eigen::Vector3<T>;
+    using Mat3 = Eigen::Matrix3<T>;
+
+    T const eps = std::numeric_limits<T>::epsilon();
+    T const halfPi = std::numbers::pi_v<T> / T(2);
+
+    for (T const offset : {T(0), T(1e-4), T(1e-3), T(1e-2)}) {
+        for (T const sign : {T(1), T(-1)}) {
+            T const pitch = sign * (halfPi - offset);
+
+            Vec3 const euler321(yaw, pitch, roll);
+
+            Eigen::Quaternion<T> const q = Eigen::AngleAxis<T>(yaw, Vec3::UnitZ()) *
+                                           Eigen::AngleAxis<T>(pitch, Vec3::UnitY()) *
+                                           Eigen::AngleAxis<T>(roll, Vec3::UnitX());
+
+            // Construct the principal MRP set.
+            T const qSign = q.w() < T(0) ? T(-1) : T(1);
+            Vec3 const mrp = qSign * q.vec() / (T(1) + qSign * q.w());
+
+            Vec3 const result = mrpToEulerAngles321(mrp);
+
+            ASSERT_TRUE(result.allFinite());
+
+            T const pitchTolerance = T(8) * eps;
+            EXPECT_NEAR(result(1), pitch, pitchTolerance);
+
+            // Yaw and roll are not uniquely defined at exact gimbal lock.
+            if (offset != T(0)) {
+                Mat3 const analyticalReference = euler321DcmReference(euler321);
+                Mat3 const resultDcm = euler321DcmReference(result);
+
+                T const tolerance = (T(8) + T(2) / std::cos(pitch)) * eps;
+                T const error = (resultDcm - analyticalReference).cwiseAbs().maxCoeff();
+
+                EXPECT_LE(error, tolerance);
+            }
+        }
+    }
+}
+
+void mrpToEulerAngles321GimbalLockPropertiesFloat(float yaw, float roll) {
+    mrpToEulerAngles321GimbalLockProperties(yaw, roll);
+}
+
+void mrpToEulerAngles321GimbalLockPropertiesDouble(double yaw, double roll) {
+    mrpToEulerAngles321GimbalLockProperties(yaw, roll);
+}
+
+FUZZ_TEST(RigidBodyKinematicsFuzz, mrpToEulerAngles321GimbalLockPropertiesFloat)
+    .WithDomains(fuzztest::InRange(-3.1416F, 3.1416F), fuzztest::InRange(-3.1416F, 3.1416F));
+
+FUZZ_TEST(RigidBodyKinematicsFuzz, mrpToEulerAngles321GimbalLockPropertiesDouble)
+    .WithDomains(fuzztest::InRange(-3.1416, 3.1416), fuzztest::InRange(-3.1416, 3.1416));
 
 // ---------------------------------------------------------------------------
 // mrpShadow: maps an MRP set to its shadow set, which describes the same attitude.

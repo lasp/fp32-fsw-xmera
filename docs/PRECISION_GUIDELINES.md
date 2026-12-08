@@ -289,7 +289,6 @@ or `tan(x)` near pi/2.
 | Function | File | Operation | Risk |
 |----------|------|-----------|------|
 | `epToPrv` | `rigidBodyKinematics.hpp:336` | `acos(ep(0))` | EP normalization error can push ep(0) outside [-1,1] |
-| `epToEulerAngles321` | `rigidBodyKinematics.hpp:520` | `asin`, `atan2` | Same gimbal lock concerns |
 
 **Mitigation:** Always use safeMath wrappers. `safeAcosf` clamps input to [-1, 1]. `safeSqrtf`
 clamps negative inputs to zero. `safeTanf` clamps input away from +/-pi/2.
