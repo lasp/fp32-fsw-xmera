@@ -5,7 +5,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cmath>
 
 // Test constants
 constexpr int32_t DEFAULT_MAX_SEPARATION = 1'000;
@@ -419,10 +418,15 @@ TEST_F(RegionsOfInterestSelectAlgorithmTest, RegionSizeBasedOnMaxSeparation) {
 
     RegionOfInterest result = algorithm.update(regions);
 
-    // Region size should be maxSeparation / sqrt(2) for both width and height
-    int32_t expectedSize = std::floor(maxSep / std::sqrt(2));
-    EXPECT_EQ(expectedSize, result.regionSize[0]);
-    EXPECT_EQ(expectedSize, result.regionSize[1]);
+    // Region size is the square containing the maxSeparation circle: 2 * maxSeparation
+    EXPECT_EQ(2 * maxSep, result.regionSize[0]);
+    EXPECT_EQ(2 * maxSep, result.regionSize[1]);
+
+    // 2 * maxSeparation past the int range is clamped
+    algorithm.setConfig(makeConfig(INT32_MAX));
+    result = algorithm.update(regions);
+    EXPECT_EQ(INT32_MAX, result.regionSize[0]);
+    EXPECT_EQ(INT32_MAX, result.regionSize[1]);
 }
 
 // ============================================================================

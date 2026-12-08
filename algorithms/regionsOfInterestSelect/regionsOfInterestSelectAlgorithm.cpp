@@ -1,9 +1,5 @@
 #include "regionsOfInterestSelectAlgorithm.h"
 
-#include <math.h>
-
-#include <numbers>
-
 // Minimum number of regions near the barycenter for them to be merged
 static constexpr int32_t kMinRegionsToMerge = 2;
 
@@ -157,7 +153,7 @@ void RegionsOfInterestSelectAlgorithm::computeWindow() {
  * 5. If multiple regions are close: merges them into a composite region
  *    - Center of brightness becomes the barycenter
  *    - Total pixel count is sum of all valid regions
- * 6. In both cases, the region size is set to the square inscribed in the maxSeparation circle, and the
+ * 6. In both cases, the region size is set to the square containing the maxSeparation circle, and the
  *    region's top-left corner is set so that the region is centered on the center of brightness
  *
  * The barycentric approach handles cases where a single object has been split
@@ -216,9 +212,9 @@ RegionOfInterest RegionsOfInterestSelectAlgorithm::identifyRoi(
             keyRegion.numberOfPixels = totalPixels > INT32_MAX ? INT32_MAX : static_cast<int32_t>(totalPixels);
         }
 
-        // Set region size based on maxSeparation (square inscribed in separation circle)
-        const auto sizePx =
-            static_cast<int32_t>(floorf(static_cast<float>(maxSeparation) / std::numbers::sqrt2_v<float>));
+        // Square containing the maxSeparation circle; int64 avoids overflow
+        const int64_t size = 2 * static_cast<int64_t>(maxSeparation);
+        const auto sizePx = size > INT32_MAX ? INT32_MAX : static_cast<int32_t>(size);
         keyRegion.regionSize = Eigen::Vector2i(sizePx, sizePx);
         // Top-left corner of the region centered on the center of brightness
         keyRegion.regionCorner = keyRegion.centerOfBrightness - (keyRegion.regionSize / 2);

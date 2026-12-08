@@ -19,8 +19,7 @@
 // Independently reimplements RegionsOfInterestSelectAlgorithm::update() with std::vector and double
 // math, sharing no code with the algorithm under test.
 //
-// Pixel-count ties keep input order (stable sort), as in the algorithm. Exact-match callers must keep
-// maxSeparation below 4756, where the algorithm's float region size can differ from double by 1 px.
+// Pixel-count ties keep input order (stable sort), as in the algorithm.
 
 struct RefRegionsOfInterestSelectParams {
     int32_t maxSeparation;
@@ -95,7 +94,8 @@ inline RegionOfInterest referenceRegionsOfInterestSelect(
         out.centerOfBrightness = barycenter;
         out.numberOfPixels = static_cast<int>(std::min<int64_t>(totalPixels, INT32_MAX));
     }
-    const auto sizePx = static_cast<int32_t>(std::floor(p.maxSeparation / std::sqrt(2.0)));
+    // Square containing the maxSeparation circle, clamped to the int range
+    const auto sizePx = static_cast<int32_t>(std::min<int64_t>(2 * static_cast<int64_t>(p.maxSeparation), INT32_MAX));
     out.regionSize = Eigen::Vector2i(sizePx, sizePx);
     // The output region is centered on the center of brightness
     out.regionCorner = out.centerOfBrightness - (out.regionSize / 2);

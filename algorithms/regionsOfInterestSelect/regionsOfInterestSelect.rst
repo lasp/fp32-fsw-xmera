@@ -20,8 +20,7 @@ and autonomous spacecraft navigation systems where robust target identification 
 quality and detection fragmentation.
 
 This is an FP32 module. The selection is integer pixel arithmetic, with barycenter sums accumulated in ``int64_t``.
-The only floating-point operation, the output region size, runs in ``float``. Time tags stay ``double`` in the
-F32 messages and pass through unchanged.
+There is no floating-point operation. Time tags stay ``double`` in the F32 messages and pass through unchanged.
 
 
 Message Connection Descriptions
@@ -120,8 +119,6 @@ The module implementation relies on the following assumptions regarding input da
    center, corner + size / 2. Windowing and the barycenter therefore act on region centers.
 #. **Edge Pixels:** Window bounds are exclusive, so the full-image window always excludes the first column and row
    (``x = 0``, ``y = 0``).
-#. **Output Size Precision:** The region size is computed in ``float``. For ``maxRoiSeparation >= 4756`` it can be 1 px
-   smaller than the exact :math:`\lfloor d_{\mathrm{max}} / \sqrt{2} \rfloor`.
 #. **Merged Time Tag:** A merged region has a zero time tag. A passed-through region keeps its own.
 
 Module Architecture
@@ -273,11 +270,14 @@ clamped to the ``int`` range. The merged region's time tag is zero.
 
 **Bounding Dimensions:**
 
-The region size is defined as the side length of a square inscribed within a circle of radius :math:`d_{\mathrm{max}}`:
+The region size is defined as the side length of the smallest square containing a circle of radius
+:math:`d_{\mathrm{max}}`:
 
 .. math::
 
-    w_{\mathrm{ROI}} = h_{\mathrm{ROI}} = \left\lfloor \frac{d_{\mathrm{max}}}{\sqrt{2}} \right\rfloor
+    w_{\mathrm{ROI}} = h_{\mathrm{ROI}} = 2 d_{\mathrm{max}}
+
+The size is computed in ``int64_t`` and clamped to the ``int`` range.
 
 This sizing strategy ensures the bounding box encompasses all regions within the maximum separation distance from
 the barycenter. If some bright pixels that were not part of the center of brightness computation are included in this

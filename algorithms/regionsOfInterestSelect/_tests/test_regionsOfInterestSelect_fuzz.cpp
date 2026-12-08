@@ -17,7 +17,7 @@
 
 constexpr int32_t FUZZ_MIN_IMAGE_SIZE = 64;
 constexpr int32_t FUZZ_MAX_IMAGE_SIZE = 4'096;
-constexpr int32_t FUZZ_MAX_SEPARATION = 4'755;  // Float region size matches double below 4756
+constexpr int32_t FUZZ_MAX_SEPARATION = 4'755;  // Covers merging and non-merging scenes on the fuzzed images
 constexpr int32_t FUZZ_MAX_MIN_DETECTION = 100;
 constexpr int32_t FUZZ_FRACTION_SCALE = FUZZ_MAX_IMAGE_SIZE;  // Window fractions are in 1/4096 steps
 
@@ -153,12 +153,9 @@ void fuzzOutputInvariants(int32_t maxSeparation,
     EXPECT_GT(out.numberOfPixels, minDetection);
     EXPECT_LE(out.numberOfPixels, validPixels);
 
-    // Region size is floor(maxSeparation / sqrt(2)): the largest n with 2 n^2 <= maxSeparation^2
-    const int64_t n = out.regionSize.x();
-    const int64_t sepSquared = static_cast<int64_t>(maxSeparation) * maxSeparation;
+    // Region size is the square containing the maxSeparation circle: 2 * maxSeparation
+    EXPECT_EQ(out.regionSize.x(), 2 * maxSeparation);
     EXPECT_EQ(out.regionSize.x(), out.regionSize.y());
-    EXPECT_LE(2 * n * n, sepSquared);
-    EXPECT_GT(2 * (n + 1) * (n + 1), sepSquared);
 
     // Output region is centered on its center of brightness
     EXPECT_EQ(out.regionCorner, out.centerOfBrightness - (out.regionSize / 2));
