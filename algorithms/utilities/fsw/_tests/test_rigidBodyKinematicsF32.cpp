@@ -1962,6 +1962,83 @@ TYPED_TEST(RepresentationTransformTest, prvToMrp) {
 }
 
 // ---------------------------------------------------------------------------
+// mrpToEp: converts an MRP set to unit Euler parameters (scalar first).
+// ---------------------------------------------------------------------------
+
+// Verify that the zero MRP set gives the identity Euler parameters.
+TYPED_TEST(RepresentationTransformTest, mrpToEpIdentity) {
+    using T = TypeParam;
+    using Vec3 = Eigen::Vector3<T>;
+    using Vec4 = Eigen::Vector4<T>;
+
+    Vec3 const mrp = Vec3::Zero();
+    Vec4 const expected(T(1), T(0), T(0), T(0));
+
+    Vec4 const result = mrpToEp(mrp);
+
+    EXPECT_EQ(result, expected);
+}
+
+// Verify that principal and shadow MRP sets produce opposite
+// Euler parameters representing the same attitude.
+TYPED_TEST(RepresentationTransformTest, mrpToEpShadowSet) {
+    using T = TypeParam;
+    using Vec3 = Eigen::Vector3<T>;
+    using Vec4 = Eigen::Vector4<T>;
+
+    T const tolerance = T(10) * std::numeric_limits<T>::epsilon();
+
+    Vec3 const mrp(T(0.5), T(0), T(0));
+    Vec3 const shadow(T(-2), T(0), T(0));
+
+    Vec4 const expected(T(0.6), T(0.8), T(0), T(0));
+    Vec4 const expectedShadow = -expected;
+
+    Vec4 const result = mrpToEp(mrp);
+    Vec4 const shadowResult = mrpToEp(shadow);
+
+    EXPECT_TRUE(result.isApprox(expected, tolerance));
+    EXPECT_TRUE(shadowResult.isApprox(expectedShadow, tolerance));
+}
+
+// Verify a 90 deg rotation about X:
+// sigma = axis * tan(phi / 4).
+// q = (cos(phi / 2), axis * sin(phi / 2)).
+TYPED_TEST(RepresentationTransformTest, mrpToEp90DegX) {
+    using T = TypeParam;
+    using Vec3 = Eigen::Vector3<T>;
+    using Vec4 = Eigen::Vector4<T>;
+
+    T const tolerance = T(10) * std::numeric_limits<T>::epsilon();
+
+    T const phi = std::numbers::pi_v<T> / T(2);
+    Vec3 const axis = Vec3::UnitX();
+
+    Vec3 const mrp = std::tan(phi / T(4)) * axis;
+
+    Vec4 const expected(std::cos(phi / T(2)), std::sin(phi / T(2)), T(0), T(0));
+
+    Vec4 const result = mrpToEp(mrp);
+
+    EXPECT_TRUE(result.isApprox(expected, tolerance));
+}
+
+// Verify a 180 deg rotation about X:
+// sigma = (1, 0, 0) gives q = (0, 1, 0, 0).
+TYPED_TEST(RepresentationTransformTest, mrpToEp180DegX) {
+    using T = TypeParam;
+    using Vec3 = Eigen::Vector3<T>;
+    using Vec4 = Eigen::Vector4<T>;
+
+    Vec3 const mrp = Vec3::UnitX();
+    Vec4 const expected(T(0), T(1), T(0), T(0));
+
+    Vec4 const result = mrpToEp(mrp);
+
+    EXPECT_EQ(result, expected);
+}
+
+// ---------------------------------------------------------------------------
 // eulerAngles321ToMrp: converts 3-2-1 Euler angles to the principal MRP set.
 // ---------------------------------------------------------------------------
 

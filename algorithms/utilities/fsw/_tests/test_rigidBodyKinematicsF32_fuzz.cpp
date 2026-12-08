@@ -1025,3 +1025,52 @@ FUZZ_TEST(RigidBodyKinematicsFuzz, eulerAngles321ToMrpPropertiesDouble)
     .WithDomains(fuzztest::InRange(-3.1416, 3.1416),
                  fuzztest::InRange(-3.1416, 3.1416),
                  fuzztest::InRange(-3.1416, 3.1416));
+
+// ---------------------------------------------------------------------------
+// mrpToEp: converts an MRP set to unit Euler parameters (scalar first).
+// ---------------------------------------------------------------------------
+template <typename T>
+void mrpToEpProperties(const Eigen::Vector3<T>& mrp) {
+    using Vec3 = Eigen::Vector3<T>;
+    using Vec4 = Eigen::Vector4<T>;
+
+    T const tolerance = T(10) * std::numeric_limits<T>::epsilon();
+
+    Vec4 const result = mrpToEp(mrp);
+
+    // Verify that the Euler parameters contain only finite values.
+    ASSERT_TRUE(result.allFinite());
+
+    // Verify that the result is a unit quaternion.
+    EXPECT_NEAR(result.stableNorm(), T(1), tolerance);
+
+    // The zero MRP set represents the identity rotation.
+    if (mrp.isZero(T(0))) {
+        Vec4 const expected(T(1), T(0), T(0), T(0));
+        EXPECT_EQ(result, expected);
+        return;
+    }
+
+    // Calculate the rotation angle and unit axis:
+    // phi = 4 * atan(|sigma|), axis = sigma / |sigma|.
+    T const angle = T(4) * std::atan(mrp.stableNorm());
+    Vec3 const axis = mrp.stableNormalized();
+
+    // Construct the Euler parameters independently:
+    // q0 = cos(phi / 2), q_vector = axis * sin(phi / 2).
+    Vec4 analyticalReference;
+    analyticalReference << std::cos(angle / T(2)), std::sin(angle / T(2)) * axis;
+
+    T const absoluteError = (result - analyticalReference).stableNorm();
+
+    EXPECT_LT(absoluteError, tolerance);
+}
+
+void mrpToEpPropertiesFloat(const Eigen::Vector3f& mrp) { mrpToEpProperties(mrp); }
+
+void mrpToEpPropertiesDouble(const Eigen::Vector3d& mrp) { mrpToEpProperties(mrp); }
+
+// Sample principal and shadow MRP sets.
+FUZZ_TEST(RigidBodyKinematicsFuzz, mrpToEpPropertiesFloat).WithDomains(xmera::fuzz::Vector3fInRange(-2.0F, 2.0F));
+
+FUZZ_TEST(RigidBodyKinematicsFuzz, mrpToEpPropertiesDouble).WithDomains(xmera::fuzz::Vector3dInRange(-2.0, 2.0));
