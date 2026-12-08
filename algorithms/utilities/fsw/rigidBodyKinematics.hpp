@@ -217,21 +217,24 @@ Eigen::Vector3<ScalarT> ddmrp(const Eigen::Vector3<ScalarT>& mrp,
 }
 
 /**
- * Return the angular rate for a given mrp vector and mrp derivative.
- * domega/dt = 4 [B(Q)]^(-1) ( ddQ - [Bdot(Q,dQ)] [B(Q)]^(-1) dQ )
- * @param mrp
- * @param dmrp
- * @param ddmrp
- * @return Eigen::Vector3d
+ * Compute the angular acceleration from the first and second time derivatives of the MRP set,
+ *   d(omega)/dt = 4 [B(sigma)]^-1 (d^2(sigma)/dt^2 - [dB/dt] [B(sigma)]^-1 d(sigma)/dt)
+ * with [B(sigma)]^-1 from binvMrp and [dB/dt] from bmatDotMrp.
+ *
+ * @param mrp [-] MRP set of a frame relative to a reference frame
+ * @param dmrp [1/s] MRP time derivative
+ * @param ddmrp [1/s^2] second time derivative of the MRP set
+ * @return [rad/s^2] angular acceleration of the frame relative to the reference frame, in components of the frame the
+ * MRP set describes
  */
 template <typename ScalarT>
 Eigen::Vector3<ScalarT> ddmrpTodOmega(const Eigen::Vector3<ScalarT>& mrp,
                                       const Eigen::Vector3<ScalarT>& dmrp,
                                       const Eigen::Vector3<ScalarT>& ddmrp) {
-    Eigen::Matrix3<ScalarT> Binv = binvMrp(mrp);
-    Eigen::Matrix3<ScalarT> Bdot = bmatDotMrp(mrp, dmrp);
-    Eigen::Vector3<ScalarT> diff = ddmrp - Bdot * Binv * dmrp;
-    return 4.0 * Binv * diff;
+    const Eigen::Matrix3<ScalarT> Binv = binvMrp(mrp);
+    const Eigen::Matrix3<ScalarT> Bdot = bmatDotMrp(mrp, dmrp);
+
+    return ScalarT(4) * Binv * (ddmrp - Bdot * Binv * dmrp);
 }
 
 /**

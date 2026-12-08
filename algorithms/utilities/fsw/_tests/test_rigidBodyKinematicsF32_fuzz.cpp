@@ -1400,3 +1400,70 @@ FUZZ_TEST(RigidBodyKinematicsFuzz, ddmrpPropertiesDouble)
     .WithDomains(xmera::fuzz::Vector3dInRange(-2.0, 2.0),
                  xmera::fuzz::Vector3dInRange(-2.0, 2.0),
                  xmera::fuzz::Vector3dInRange(-2.0, 2.0));
+
+// ---------------------------------------------------------------------------
+// ddmrpTodOmega: computes the angular acceleration from the first
+// and second MRP time derivatives.
+// ---------------------------------------------------------------------------
+template <typename T>
+void ddmrpTodOmegaProperties(const Eigen::Vector3<T>& mrp,
+                             const Eigen::Vector3<T>& mrpRate,
+                             const Eigen::Vector3<T>& mrpAcceleration) {
+    using Vec3 = Eigen::Vector3<T>;
+
+    T const tolerance = T(10) * std::numeric_limits<T>::epsilon();
+
+    Vec3 const result = ddmrpTodOmega(mrp, mrpRate, mrpAcceleration);
+
+    // Verify that the angular acceleration contains only finite values.
+    ASSERT_TRUE(result.allFinite());
+
+    T const mrpSquaredNorm = mrp.squaredNorm();
+    T const onePlusMrpSquared = T(1) + mrpSquaredNorm;
+    T const denominator = onePlusMrpSquared * onePlusMrpSquared;
+
+    // Compute angular velocity using the inverse MRP kinematic equation.
+    Vec3 const omega = T(4) *
+                       ((T(1) - mrpSquaredNorm) * mrpRate - T(2) * mrp.cross(mrpRate) + T(2) * mrp.dot(mrpRate) * mrp) /
+                       denominator;
+
+    // Compute angular acceleration by differentiating
+    // the inverse MRP kinematic equation.
+    Vec3 const analyticalReference =
+        T(4) *
+            ((T(1) - mrpSquaredNorm) * mrpAcceleration - T(2) * mrp.cross(mrpAcceleration) +
+             T(2) * mrp.dot(mrpAcceleration) * mrp + T(2) * mrpRate.squaredNorm() * mrp) /
+            denominator -
+        T(4) * mrp.dot(mrpRate) * omega / onePlusMrpSquared;
+
+    // Scale the tolerance by bounds on the acceleration and
+    // rate-dependent contributions to account for cancellation.
+    T const scale = T(4) * mrpAcceleration.stableNorm() / onePlusMrpSquared +
+                    T(8) * (T(1) + T(3) * mrp.stableNorm()) * mrpRate.squaredNorm() / denominator;
+
+    T const absoluteError = (result - analyticalReference).stableNorm();
+
+    EXPECT_LE(absoluteError, tolerance * scale);
+}
+
+void ddmrpTodOmegaPropertiesFloat(const Eigen::Vector3f& mrp,
+                                  const Eigen::Vector3f& mrpRate,
+                                  const Eigen::Vector3f& mrpAcceleration) {
+    ddmrpTodOmegaProperties(mrp, mrpRate, mrpAcceleration);
+}
+
+void ddmrpTodOmegaPropertiesDouble(const Eigen::Vector3d& mrp,
+                                   const Eigen::Vector3d& mrpRate,
+                                   const Eigen::Vector3d& mrpAcceleration) {
+    ddmrpTodOmegaProperties(mrp, mrpRate, mrpAcceleration);
+}
+
+FUZZ_TEST(RigidBodyKinematicsFuzz, ddmrpTodOmegaPropertiesFloat)
+    .WithDomains(xmera::fuzz::Vector3fInRange(-2.0F, 2.0F),
+                 xmera::fuzz::Vector3fInRange(-2.0F, 2.0F),
+                 xmera::fuzz::Vector3fInRange(-2.0F, 2.0F));
+
+FUZZ_TEST(RigidBodyKinematicsFuzz, ddmrpTodOmegaPropertiesDouble)
+    .WithDomains(xmera::fuzz::Vector3dInRange(-2.0, 2.0),
+                 xmera::fuzz::Vector3dInRange(-2.0, 2.0),
+                 xmera::fuzz::Vector3dInRange(-2.0, 2.0));
