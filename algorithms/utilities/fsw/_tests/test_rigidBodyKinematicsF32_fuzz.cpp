@@ -1176,3 +1176,72 @@ FUZZ_TEST(RigidBodyKinematicsFuzz, prvToMrpPropertiesFloat)
 
 FUZZ_TEST(RigidBodyKinematicsFuzz, prvToMrpPropertiesDouble)
     .WithDomains(xmera::fuzz::Vector3dInRange(-1.0, 1.0), fuzztest::InRange(0.0, 6.18));
+
+// ---------------------------------------------------------------------------
+// binvMrp: computes B^-1 = B^T / (1 + |sigma|^2)^2.
+// ---------------------------------------------------------------------------
+
+// Construct the analytical inverse B-matrix entry by entry,
+// independently of bmatMrp and binvMrp.
+template <typename T>
+Eigen::Matrix3<T> formulaBinvMrp(const Eigen::Vector3<T>& mrp) {
+    T const dotProd = mrp.dot(mrp);
+    T const denom = (T(1) + dotProd) * (T(1) + dotProd);
+
+    Eigen::Matrix3<T> binv;
+
+    binv(0, 0) = 1 - dotProd + 2 * mrp(0) * mrp(0);
+    binv(0, 1) = 2 * (mrp(0) * mrp(1) + mrp(2));
+    binv(0, 2) = 2 * (mrp(0) * mrp(2) - mrp(1));
+
+    binv(1, 0) = 2 * (mrp(1) * mrp(0) - mrp(2));
+    binv(1, 1) = 1 - dotProd + 2 * mrp(1) * mrp(1);
+    binv(1, 2) = 2 * (mrp(1) * mrp(2) + mrp(0));
+
+    binv(2, 0) = 2 * (mrp(2) * mrp(0) + mrp(1));
+    binv(2, 1) = 2 * (mrp(2) * mrp(1) - mrp(0));
+    binv(2, 2) = 1 - dotProd + 2 * mrp(2) * mrp(2);
+
+    return binv / denom;
+}
+
+template <typename T>
+void binvMrpProperties(const Eigen::Vector3<T>& mrp) {
+    using Mat3 = Eigen::Matrix3<T>;
+
+    T const eps = std::numeric_limits<T>::epsilon();
+
+    Mat3 const binv = binvMrp(mrp);
+
+    // Verify that the inverse B-matrix contains only finite values.
+    ASSERT_TRUE(binv.allFinite());
+
+    // Compare the C++ implementation against the analytical reference.
+    Mat3 const analyticalReference = formulaBinvMrp(mrp);
+    T const formulaTolerance = T(10) * eps;
+
+    T const relativeError = (binv - analyticalReference).norm() / (std::max(analyticalReference.norm(), T(1)) + eps);
+
+    EXPECT_LT(relativeError, formulaTolerance);
+
+    // Verify the inverse property: B^-1 * B = I.
+    Mat3 const result = binv * bmatMrp(mrp);
+    Mat3 const expected = Mat3::Identity();
+
+    T const inverseTolerance = T(10) * eps;
+    T const maxError = (result - expected).cwiseAbs().maxCoeff();
+
+    EXPECT_LT(maxError, inverseTolerance);
+}
+
+void binvMrpPropertiesFloat(const Eigen::Vector3f& mrp) { binvMrpProperties(mrp); }
+
+void binvMrpPropertiesDouble(const Eigen::Vector3d& mrp) { binvMrpProperties(mrp); }
+
+// Sample MRP components in [-2, 2] to cover principal
+// and shadow MRP sets.
+FUZZ_TEST(RigidBodyKinematicsFuzz, binvMrpPropertiesFloat)
+    .WithDomains(xmera::fuzz::Vector3fInRange(-2.0F, 2.0F));  // Random MRP components.
+
+FUZZ_TEST(RigidBodyKinematicsFuzz, binvMrpPropertiesDouble)
+    .WithDomains(xmera::fuzz::Vector3dInRange(-2.0, 2.0));  // Random MRP components.
