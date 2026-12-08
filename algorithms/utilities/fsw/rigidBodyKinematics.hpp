@@ -275,33 +275,6 @@ Eigen::Vector3<ScalarT> dcmToMrp(const Eigen::Matrix3<ScalarT>& dcm) {
 }
 
 /**
- * Translate a Euler parameter vector into the corresponding 321 Euler angle set.
- *
- * The function calculates the pitch with atan2(sin(pitch), cos(pitch)) and not asin(sin(pitch)).
- * Refer to dcmToEulerAngles321 for the reasons. The code calculates the three row 0 terms of the
- * direction cosine matrix one time and then uses them again. The norm of the first two terms is the
- * cosine of the pitch.
- *
- * @param ep
- * @return Eigen::Vector3d
- */
-template <typename ScalarT>
-Eigen::Vector3<ScalarT> epToEulerAngles321(const Eigen::Vector4<ScalarT>& ep) {
-    Eigen::Vector3<ScalarT> euler321;
-
-    const ScalarT r00 = ep(0) * ep(0) + ep(1) * ep(1) - ep(2) * ep(2) - ep(3) * ep(3);
-    const ScalarT r01 = 2.0 * (ep(1) * ep(2) + ep(0) * ep(3));
-    const ScalarT r02 = 2.0 * (ep(1) * ep(3) - ep(0) * ep(2));
-
-    euler321(0) = std::atan2(r01, r00);
-    euler321(1) = std::atan2(-r02, std::sqrt(r00 * r00 + r01 * r01));
-    euler321(2) = std::atan2(2.0 * (ep(2) * ep(3) + ep(0) * ep(1)),
-                             ep(0) * ep(0) - ep(1) * ep(1) - ep(2) * ep(2) + ep(3) * ep(3));
-
-    return euler321;
-}
-
-/**
  * Compute the skew-symmetric cross-product matrix of a 3D vector.
  *
  * The matrix satisfies [v~]u = v x u, where
@@ -368,13 +341,37 @@ Eigen::Vector3<ScalarT> mrpToPrv(const Eigen::Vector3<ScalarT>& mrp, ScalarT loc
 }
 
 /**
- * Translate a MRP vector into a 321 Euler angle vector.
- * @param mrp
- * @return Eigen::Vector3d
+ * Convert an MRP set to 3-2-1 Euler angles (yaw, pitch, roll).
+ *
+ * The MRP set is converted to Euler parameters with mrpToEp. The angles are then
+ * extracted directly from the required DCM entries expressed in terms of the
+ * Euler parameters, without constructing the full DCM.
+ *
+ * Pitch is computed using atan2 rather than asin to improve numerical
+ * robustness near +/-90 deg and avoid domain errors caused by
+ * floating-point rounding.
+ *
+ * The 3-2-1 Euler angle representation is singular at +/-90 deg pitch.
+ * Near these singularities, yaw and roll become ill-conditioned.
+ * At the singularities, yaw and roll cannot be uniquely determined
+ * individually. No explicit gimbal-lock convention is applied.
+ *
+ * @param mrp [-] MRP set of a frame relative to a reference frame
+ * @return [rad] 3-2-1 Euler angles (yaw, pitch, roll);
+ *         yaw and roll in [-pi, pi], pitch in [-pi/2, pi/2]
  */
 template <typename ScalarT>
 Eigen::Vector3<ScalarT> mrpToEulerAngles321(const Eigen::Vector3<ScalarT>& mrp) {
-    return epToEulerAngles321(mrpToEp(mrp));
+    const Eigen::Vector4<ScalarT> ep = mrpToEp(mrp);
+
+    const ScalarT r00 = ep(0) * ep(0) + ep(1) * ep(1) - ep(2) * ep(2) - ep(3) * ep(3);
+    const ScalarT r01 = ScalarT(2) * (ep(1) * ep(2) + ep(0) * ep(3));
+    const ScalarT r02 = ScalarT(2) * (ep(1) * ep(3) - ep(0) * ep(2));
+
+    return Eigen::Vector3<ScalarT>(std::atan2(r01, r00),
+                                   std::atan2(-r02, std::sqrt(r00 * r00 + r01 * r01)),
+                                   std::atan2(ScalarT(2) * (ep(2) * ep(3) + ep(0) * ep(1)),
+                                              ep(0) * ep(0) - ep(1) * ep(1) - ep(2) * ep(2) + ep(3) * ep(3)));
 }
 
 /**
