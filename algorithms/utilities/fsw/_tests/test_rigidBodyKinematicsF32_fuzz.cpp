@@ -1120,3 +1120,59 @@ void mrpToPrvPropertiesDouble(const Eigen::Vector3d& mrp) { mrpToPrvProperties(m
 FUZZ_TEST(RigidBodyKinematicsFuzz, mrpToPrvPropertiesFloat).WithDomains(xmera::fuzz::Vector3fInRange(-2.0F, 2.0F));
 
 FUZZ_TEST(RigidBodyKinematicsFuzz, mrpToPrvPropertiesDouble).WithDomains(xmera::fuzz::Vector3dInRange(-2.0, 2.0));
+
+// ---------------------------------------------------------------------------
+// prvToMrp: converts a principal rotation vector to the MRP set.
+// ---------------------------------------------------------------------------
+template <typename T>
+void prvToMrpProperties(const Eigen::Vector3<T>& direction, T angle) {
+    using Vec3 = Eigen::Vector3<T>;
+
+    T const tolerance = T(10) * std::numeric_limits<T>::epsilon();
+
+    // Exclude zero directions because they do not define rotation axes.
+    if (direction.isZero(T(0))) {
+        return;
+    }
+
+    Vec3 const axis = direction.stableNormalized();
+    Vec3 const prv = angle * axis;
+
+    Vec3 const result = prvToMrp(prv);
+
+    // Verify that the MRP set contains only finite values.
+    ASSERT_TRUE(result.allFinite());
+
+    // Verify that the zero PRV gives a zero MRP set.
+    if (prv.isZero(T(0))) {
+        EXPECT_EQ(result, Vec3::Zero());
+        return;
+    }
+
+    // Verify that the MRP preserves the rotation angle:
+    // phi = 4 * atan(|sigma|).
+    T const resultAngle = T(4) * std::atan(result.stableNorm());
+    T const angleError = std::abs(resultAngle - angle);
+
+    EXPECT_LE(angleError, tolerance * angle);
+
+    // Verify that the MRP preserves the PRV rotation axis.
+    Vec3 const expectedAxis = prv.stableNormalized();
+    Vec3 const resultAxis = result.stableNormalized();
+
+    T const axisError = (resultAxis - expectedAxis).stableNorm();
+
+    EXPECT_LE(axisError, tolerance);
+}
+
+void prvToMrpPropertiesFloat(const Eigen::Vector3f& direction, float angle) { prvToMrpProperties(direction, angle); }
+
+void prvToMrpPropertiesDouble(const Eigen::Vector3d& direction, double angle) { prvToMrpProperties(direction, angle); }
+
+// Sample rotations up to approximately 354 deg,
+// avoiding the MRP singularity at 360 deg.
+FUZZ_TEST(RigidBodyKinematicsFuzz, prvToMrpPropertiesFloat)
+    .WithDomains(xmera::fuzz::Vector3fInRange(-1.0F, 1.0F), fuzztest::InRange(0.0F, 6.18F));
+
+FUZZ_TEST(RigidBodyKinematicsFuzz, prvToMrpPropertiesDouble)
+    .WithDomains(xmera::fuzz::Vector3dInRange(-1.0, 1.0), fuzztest::InRange(0.0, 6.18));

@@ -1927,23 +1927,6 @@ TEST(RigidBodyKinematics, addPrvSmallRotations) {
     EXPECT_LT(absoluteError, tolerance);
 }
 
-TYPED_TEST(RepresentationTransformTest, prvToMrp) {
-    using T = TypeParam;
-    using Vec3 = typename RepresentationTransformTest<T>::Vec3;
-    Vec3 rep(RepresentationTransformTest<T>::dist(RepresentationTransformTest<T>::generator),
-             RepresentationTransformTest<T>::dist(RepresentationTransformTest<T>::generator),
-             RepresentationTransformTest<T>::dist(RepresentationTransformTest<T>::generator));
-    T expectedArray[3] = {};
-    if constexpr (std::is_same_v<T, float>) {
-        PRV2MRP_float(rep.data(), expectedArray);
-    } else {
-        PRV2MRP(rep.data(), expectedArray);
-    }
-    Vec3 expected = Eigen::Map<Vec3>(expectedArray);
-    T const tolerance = std::max(rotationParameterTolerance(expected), RepresentationTransformTest<T>::accuracy);
-    EXPECT_LT(relativeErrorNorm(prvToMrp<T>(rep), expected), tolerance);
-}
-
 // ---------------------------------------------------------------------------
 // mrpToEp: converts an MRP set to unit Euler parameters (scalar first).
 // ---------------------------------------------------------------------------
@@ -2097,6 +2080,89 @@ TYPED_TEST(RepresentationTransformTest, mrpToPrvKnownAngles) {
         Vec3 const expected = phi * axis;
 
         Vec3 const result = mrpToPrv(mrp);
+
+        T const relativeError = relativeErrorNorm(result, expected);
+
+        EXPECT_LT(relativeError, tolerance) << "phi = " << deg << " deg";
+    }
+}
+
+// ---------------------------------------------------------------------------
+// prvToMrp: converts a principal rotation vector to the MRP set.
+// ---------------------------------------------------------------------------
+
+// Verify the conversion against the legacy C implementation.
+TYPED_TEST(RepresentationTransformTest, prvToMrpMatchesCReference) {
+    using T = TypeParam;
+    using Vec3 = Eigen::Vector3<T>;
+
+    Vec3 prv(this->dist(this->generator), this->dist(this->generator), this->dist(this->generator));
+
+    T cReferenceArray[3] = {};
+
+    if constexpr (std::is_same_v<T, float>) {
+        PRV2MRP_float(prv.data(), cReferenceArray);
+    } else {
+        PRV2MRP(prv.data(), cReferenceArray);
+    }
+
+    Vec3 const cReference = Eigen::Map<Vec3>(cReferenceArray);
+    Vec3 const result = prvToMrp(prv);
+
+    T const tolerance = std::max(rotationParameterTolerance(cReference), TestFixture::accuracy);
+    T const relativeError = relativeErrorNorm(result, cReference);
+
+    EXPECT_LT(relativeError, tolerance);
+}
+
+// Verify that the zero PRV gives a zero MRP set.
+TYPED_TEST(RepresentationTransformTest, prvToMrpIdentityIsZero) {
+    using T = TypeParam;
+    using Vec3 = Eigen::Vector3<T>;
+
+    Vec3 const prv = Vec3::Zero();
+    Vec3 const expected = Vec3::Zero();
+
+    Vec3 const result = prvToMrp(prv);
+
+    EXPECT_EQ(result, expected);
+}
+
+// Verify that small rotations are preserved:
+// tan(phi / 4) approximates phi / 4 for small angles,
+// therefore sigma approximates prv / 4.
+TYPED_TEST(RepresentationTransformTest, prvToMrpSmallRotation) {
+    using T = TypeParam;
+    using Vec3 = Eigen::Vector3<T>;
+
+    T const tolerance = T(10) * std::numeric_limits<T>::epsilon();
+
+    Vec3 const prv = T(1e-13) * Vec3::UnitZ();
+    Vec3 const expected = prv / T(4);
+
+    Vec3 const result = prvToMrp(prv);
+
+    EXPECT_TRUE(result.isApprox(expected, tolerance));
+}
+
+// Verify known rotations, including the shadow set at 270 deg:
+// prv = phi * axis, sigma = tan(phi / 4) * axis.
+TYPED_TEST(RepresentationTransformTest, prvToMrpKnownAngles) {
+    using T = TypeParam;
+    using Vec3 = Eigen::Vector3<T>;
+
+    T const tolerance = T(10) * std::numeric_limits<T>::epsilon();
+    T const degToRad = std::numbers::pi_v<T> / T(180);
+
+    Vec3 const axis = Vec3::UnitX();
+
+    for (T const deg : {T(90), T(180), T(270)}) {
+        T const phi = deg * degToRad;
+
+        Vec3 const prv = phi * axis;
+        Vec3 const expected = std::tan(phi / T(4)) * axis;
+
+        Vec3 const result = prvToMrp(prv);
 
         T const relativeError = relativeErrorNorm(result, expected);
 
