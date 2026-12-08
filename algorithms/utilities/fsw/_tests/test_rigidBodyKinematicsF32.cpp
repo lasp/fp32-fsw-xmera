@@ -2733,24 +2733,6 @@ TYPED_TEST(RepresentationDerivativesTest, dmrpRatePerpendicularToMrp) {
     EXPECT_TRUE(result.isApprox(expected, tolerance));
 }
 
-TYPED_TEST(RepresentationDerivativesTest, ddmrpToOmega) {
-    using T = TypeParam;
-    typename TestFixture::Vec3 mrp = TestFixture::randVec3();
-    typename TestFixture::Vec3 dmrp = TestFixture::randVec3() / 10.0;
-    typename TestFixture::Vec3 ddmrp = TestFixture::randVec3() / 100.0;
-
-    T expectedArray[3] = {};
-    if constexpr (std::is_same_v<T, float>) {
-        ddMRP2dOmega_float(mrp.data(), dmrp.data(), ddmrp.data(), expectedArray);
-    } else {
-        ddMRP2dOmega(mrp.data(), dmrp.data(), ddmrp.data(), expectedArray);
-    }
-
-    typename TestFixture::Vec3 expected = Eigen::Map<typename TestFixture::Vec3>(expectedArray);
-    T const tolerance = std::max(rotationParameterTolerance(expected), TestFixture::accuracy);
-    EXPECT_LT(relativeErrorNorm(ddmrpTodOmega<T>(mrp, dmrp, ddmrp), expected), tolerance);
-}
-
 // ---------------------------------------------------------------------------
 // dmrpToOmega: computes the angular velocity from the MRP time derivative.
 // ---------------------------------------------------------------------------
@@ -3014,6 +2996,158 @@ TYPED_TEST(RepresentationDerivativesTest, ddmrpZeroAngularAcceleration) {
     Vec3 const expected(-s * (T(1) + s * s) * w * w / T(8), T(0), T(0));
 
     Vec3 const result = ddmrp(mrp, mrpRate, omega, domega);
+
+    EXPECT_TRUE(result.isApprox(expected, tolerance));
+}
+
+// ---------------------------------------------------------------------------
+// ddmrpTodOmega: computes the angular acceleration from the first
+// and second MRP time derivatives.
+// ---------------------------------------------------------------------------
+TYPED_TEST(RepresentationDerivativesTest, ddmrpTodOmegaMatchesCReference) {
+    using T = TypeParam;
+    using Vec3 = Eigen::Vector3<T>;
+
+    Vec3 mrp = this->randVec3();
+    Vec3 mrpRate = this->randVec3() / T(10);
+    Vec3 mrpAcceleration = this->randVec3() / T(100);
+
+    T cReferenceArray[3] = {};
+
+    if constexpr (std::is_same_v<T, float>) {
+        ddMRP2dOmega_float(mrp.data(), mrpRate.data(), mrpAcceleration.data(), cReferenceArray);
+    } else {
+        ddMRP2dOmega(mrp.data(), mrpRate.data(), mrpAcceleration.data(), cReferenceArray);
+    }
+
+    Vec3 const cReference = Eigen::Map<Vec3>(cReferenceArray);
+    Vec3 const result = ddmrpTodOmega(mrp, mrpRate, mrpAcceleration);
+
+    T const tolerance = std::max(rotationParameterTolerance(cReference), TestFixture::accuracy);
+    T const relativeError = relativeErrorNorm(result, cReference);
+
+    EXPECT_LT(relativeError, tolerance);
+}
+
+// Verify that zero MRP rate and acceleration
+// give zero angular acceleration.
+TYPED_TEST(RepresentationDerivativesTest, ddmrpTodOmegaZeroRatesIsZero) {
+    using T = TypeParam;
+    using Vec3 = Eigen::Vector3<T>;
+
+    Vec3 const mrp(T(0.3), T(-0.4), T(0.5));
+    Vec3 const mrpRate = Vec3::Zero();
+    Vec3 const mrpAcceleration = Vec3::Zero();
+    Vec3 const expected = Vec3::Zero();
+
+    Vec3 const result = ddmrpTodOmega(mrp, mrpRate, mrpAcceleration);
+
+    EXPECT_EQ(result, expected);
+}
+
+// At zero MRP, B^-1 = I and the Bdot contribution vanishes,
+// so domega = 4 * sigmaDDot.
+TYPED_TEST(RepresentationDerivativesTest, ddmrpTodOmegaAtZeroMrp) {
+    using T = TypeParam;
+    using Vec3 = Eigen::Vector3<T>;
+
+    T const tolerance = T(10) * std::numeric_limits<T>::epsilon();
+
+    Vec3 const mrp = Vec3::Zero();
+    Vec3 const mrpRate(T(0.1), T(-0.2), T(0.3));
+    Vec3 const mrpAcceleration(T(-0.05), T(0.02), T(0.04));
+
+    Vec3 const expected = T(4) * mrpAcceleration;
+
+    Vec3 const result = ddmrpTodOmega(mrp, mrpRate, mrpAcceleration);
+
+    EXPECT_LT(relativeErrorNorm(result, expected), tolerance);
+}
+
+// Verify angular acceleration for rotation about a fixed axis:
+// sigma = tan(phi / 4) * axis,
+// sigmaDot = sec^2(phi / 4) * phiRate / 4 * axis,
+// sigmaDDot = sec^2(phi / 4) / 4 *
+//             (phiAcceleration + tan(phi / 4) * phiRate^2 / 2) * axis,
+// domega = phiAcceleration * axis.
+// The 250 deg case verifies a shadow MRP set.
+TYPED_TEST(RepresentationDerivativesTest, ddmrpTodOmegaRotationAboutFixedAxis) {
+    using T = TypeParam;
+    using Vec3 = Eigen::Vector3<T>;
+
+    T const tolerance = T(10) * std::numeric_limits<T>::epsilon();
+    T const degToRad = std::numbers::pi_v<T> / T(180);
+
+    Vec3 const axis = Vec3(T(1), T(-2), T(0.5)).stableNormalized();
+
+    T const phiRate = T(0.3);
+    T const phiAcceleration = T(-0.2);
+
+    Vec3 const expected = phiAcceleration * axis;
+
+    for (T const deg : {T(30), T(120), T(250)}) {
+        T const phi = deg * degToRad;
+        T const tanQuarterPhi = std::tan(phi / T(4));
+        T const secSquaredQuarterPhi = T(1) + tanQuarterPhi * tanQuarterPhi;
+
+        Vec3 const mrp = tanQuarterPhi * axis;
+
+        Vec3 const mrpRate = secSquaredQuarterPhi * phiRate / T(4) * axis;
+
+        Vec3 const mrpAcceleration =
+            secSquaredQuarterPhi / T(4) * (phiAcceleration + tanQuarterPhi * phiRate * phiRate / T(2)) * axis;
+
+        Vec3 const result = ddmrpTodOmega(mrp, mrpRate, mrpAcceleration);
+
+        EXPECT_LT(relativeErrorNorm(result, expected), tolerance) << "phi = " << deg << " deg";
+    }
+}
+
+// With zero MRP rate, Bdot = 0,
+// so domega = 4 * B^-1 * sigmaDDot.
+TYPED_TEST(RepresentationDerivativesTest, ddmrpTodOmegaZeroMrpRate) {
+    using T = TypeParam;
+    using Vec3 = Eigen::Vector3<T>;
+
+    T const tolerance = T(10) * std::numeric_limits<T>::epsilon();
+
+    T const s = T(0.5);
+    T const acceleration = T(0.2);
+
+    Vec3 const mrp(s, T(0), T(0));
+    Vec3 const mrpRate = Vec3::Zero();
+    Vec3 const mrpAcceleration(T(0), acceleration, T(0));
+
+    T const denominator = (T(1) + s * s) * (T(1) + s * s);
+
+    Vec3 const expected = T(4) * Vec3(T(0), (T(1) - s * s) * acceleration, -T(2) * s * acceleration) / denominator;
+
+    Vec3 const result = ddmrpTodOmega(mrp, mrpRate, mrpAcceleration);
+
+    EXPECT_TRUE(result.isApprox(expected, tolerance));
+}
+
+// With zero MRP acceleration and nonzero MRP rate perpendicular
+// to the MRP vector, angular acceleration arises from the changing
+// inverse B-matrix.
+TYPED_TEST(RepresentationDerivativesTest, ddmrpTodOmegaZeroMrpAcceleration) {
+    using T = TypeParam;
+    using Vec3 = Eigen::Vector3<T>;
+
+    T const tolerance = T(10) * std::numeric_limits<T>::epsilon();
+
+    T const s = T(0.5);
+    T const rate = T(0.25);
+
+    Vec3 const mrp(s, T(0), T(0));
+    Vec3 const mrpRate(T(0), rate, T(0));
+    Vec3 const mrpAcceleration = Vec3::Zero();
+
+    T const denominator = (T(1) + s * s) * (T(1) + s * s);
+
+    Vec3 const expected(T(8) * s * rate * rate / denominator, T(0), T(0));
+
+    Vec3 const result = ddmrpTodOmega(mrp, mrpRate, mrpAcceleration);
 
     EXPECT_TRUE(result.isApprox(expected, tolerance));
 }
