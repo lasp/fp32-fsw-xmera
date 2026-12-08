@@ -1074,3 +1074,49 @@ void mrpToEpPropertiesDouble(const Eigen::Vector3d& mrp) { mrpToEpProperties(mrp
 FUZZ_TEST(RigidBodyKinematicsFuzz, mrpToEpPropertiesFloat).WithDomains(xmera::fuzz::Vector3fInRange(-2.0F, 2.0F));
 
 FUZZ_TEST(RigidBodyKinematicsFuzz, mrpToEpPropertiesDouble).WithDomains(xmera::fuzz::Vector3dInRange(-2.0, 2.0));
+
+// ---------------------------------------------------------------------------
+// mrpToPrv: converts an MRP set to the principal rotation vector.
+// ---------------------------------------------------------------------------
+template <typename T>
+void mrpToPrvProperties(const Eigen::Vector3<T>& mrp) {
+    using Vec3 = Eigen::Vector3<T>;
+
+    T const tolerance = T(10) * std::numeric_limits<T>::epsilon();
+
+    Vec3 const result = mrpToPrv(mrp);
+
+    // Verify that the rotation vector contains only finite values.
+    ASSERT_TRUE(result.allFinite());
+
+    // Verify that the zero MRP set gives a zero PRV.
+    if (mrp.isZero(T(0))) {
+        EXPECT_EQ(result, Vec3::Zero());
+        return;
+    }
+
+    // Verify the rotation angle: phi = 4 * atan(|sigma|).
+    T const expectedAngle = T(4) * std::atan(mrp.stableNorm());
+    T const resultAngle = result.stableNorm();
+
+    T const angleError = std::abs(resultAngle - expectedAngle);
+
+    EXPECT_LE(angleError, tolerance * expectedAngle);
+
+    // Verify that the PRV preserves the MRP rotation axis.
+    Vec3 const expectedAxis = mrp.stableNormalized();
+    Vec3 const resultAxis = result.stableNormalized();
+
+    T const axisError = (resultAxis - expectedAxis).stableNorm();
+
+    EXPECT_LE(axisError, tolerance);
+}
+
+void mrpToPrvPropertiesFloat(const Eigen::Vector3f& mrp) { mrpToPrvProperties(mrp); }
+
+void mrpToPrvPropertiesDouble(const Eigen::Vector3d& mrp) { mrpToPrvProperties(mrp); }
+
+// Sample principal and shadow MRP sets.
+FUZZ_TEST(RigidBodyKinematicsFuzz, mrpToPrvPropertiesFloat).WithDomains(xmera::fuzz::Vector3fInRange(-2.0F, 2.0F));
+
+FUZZ_TEST(RigidBodyKinematicsFuzz, mrpToPrvPropertiesDouble).WithDomains(xmera::fuzz::Vector3dInRange(-2.0, 2.0));

@@ -1927,23 +1927,6 @@ TEST(RigidBodyKinematics, addPrvSmallRotations) {
     EXPECT_LT(absoluteError, tolerance);
 }
 
-TYPED_TEST(RepresentationTransformTest, mrpToPrv) {
-    using T = TypeParam;
-    using Vec3 = typename RepresentationTransformTest<T>::Vec3;
-    Vec3 rep(RepresentationTransformTest<T>::dist(RepresentationTransformTest<T>::generator),
-             RepresentationTransformTest<T>::dist(RepresentationTransformTest<T>::generator),
-             RepresentationTransformTest<T>::dist(RepresentationTransformTest<T>::generator));
-    T expectedArray[3] = {};
-    if constexpr (std::is_same_v<T, float>) {
-        MRP2PRV_float(rep.data(), expectedArray);
-    } else {
-        MRP2PRV(rep.data(), expectedArray);
-    }
-    Vec3 expected = Eigen::Map<Vec3>(expectedArray);
-    T const tolerance = std::max(rotationParameterTolerance(expected), RepresentationTransformTest<T>::accuracy);
-    EXPECT_LT(relativeErrorNorm(mrpToPrv<T>(rep), expected), tolerance);
-}
-
 TYPED_TEST(RepresentationTransformTest, prvToMrp) {
     using T = TypeParam;
     using Vec3 = typename RepresentationTransformTest<T>::Vec3;
@@ -2036,6 +2019,89 @@ TYPED_TEST(RepresentationTransformTest, mrpToEp180DegX) {
     Vec4 const result = mrpToEp(mrp);
 
     EXPECT_EQ(result, expected);
+}
+
+// ---------------------------------------------------------------------------
+// mrpToPrv: converts an MRP set to the principal rotation vector.
+// ---------------------------------------------------------------------------
+
+// Verify the conversion against the legacy C implementation.
+TYPED_TEST(RepresentationTransformTest, mrpToPrvMatchesCReference) {
+    using T = TypeParam;
+    using Vec3 = Eigen::Vector3<T>;
+
+    Vec3 mrp(this->dist(this->generator), this->dist(this->generator), this->dist(this->generator));
+
+    T cReferenceArray[3] = {};
+
+    if constexpr (std::is_same_v<T, float>) {
+        MRP2PRV_float(mrp.data(), cReferenceArray);
+    } else {
+        MRP2PRV(mrp.data(), cReferenceArray);
+    }
+
+    Vec3 const cReference = Eigen::Map<Vec3>(cReferenceArray);
+    Vec3 const result = mrpToPrv(mrp);
+
+    T const tolerance = std::max(rotationParameterTolerance(cReference), TestFixture::accuracy);
+    T const relativeError = relativeErrorNorm(result, cReference);
+
+    EXPECT_LT(relativeError, tolerance);
+}
+
+// Verify that the zero MRP set gives a zero PRV.
+TYPED_TEST(RepresentationTransformTest, mrpToPrvIdentityIsZero) {
+    using T = TypeParam;
+    using Vec3 = Eigen::Vector3<T>;
+
+    Vec3 const mrp = Vec3::Zero();
+    Vec3 const expected = Vec3::Zero();
+
+    Vec3 const result = mrpToPrv(mrp);
+
+    EXPECT_EQ(result, expected);
+}
+
+// Verify that small rotations are preserved:
+// atan(|sigma|) approximates |sigma| for small MRPs,
+// therefore prv approximates 4 * sigma.
+TYPED_TEST(RepresentationTransformTest, mrpToPrvSmallRotation) {
+    using T = TypeParam;
+    using Vec3 = Eigen::Vector3<T>;
+
+    T const tolerance = T(10) * std::numeric_limits<T>::epsilon();
+
+    Vec3 const mrp = T(1e-13) * Vec3::UnitZ();
+    Vec3 const expected = T(4) * mrp;
+
+    Vec3 const result = mrpToPrv(mrp);
+
+    EXPECT_TRUE(result.isApprox(expected, tolerance));
+}
+
+// Verify known rotations, including the long rotation of a shadow set:
+// sigma = axis * tan(phi / 4), prv = phi * axis.
+TYPED_TEST(RepresentationTransformTest, mrpToPrvKnownAngles) {
+    using T = TypeParam;
+    using Vec3 = Eigen::Vector3<T>;
+
+    T const tolerance = T(10) * std::numeric_limits<T>::epsilon();
+    T const degToRad = std::numbers::pi_v<T> / T(180);
+
+    Vec3 const axis = Vec3::UnitX();
+
+    for (T const deg : {T(90), T(180), T(270)}) {
+        T const phi = deg * degToRad;
+
+        Vec3 const mrp = std::tan(phi / T(4)) * axis;
+        Vec3 const expected = phi * axis;
+
+        Vec3 const result = mrpToPrv(mrp);
+
+        T const relativeError = relativeErrorNorm(result, expected);
+
+        EXPECT_LT(relativeError, tolerance) << "phi = " << deg << " deg";
+    }
 }
 
 // ---------------------------------------------------------------------------

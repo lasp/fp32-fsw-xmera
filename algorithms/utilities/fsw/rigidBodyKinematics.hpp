@@ -330,17 +330,22 @@ Eigen::Matrix3<ScalarT> mrpToDcm(const Eigen::Vector3<ScalarT>& mrp) {
 }
 
 /**
- * Translate a mrp vector into a principal rotation vector
- * @param mrp
- * @return Eigen::Vector3d
+ * Convert an MRP set to the principal rotation vector, prv = 4 atan(|sigma|) sigma / |sigma|.
+ *
+ * The angle is in [0, pi] for a principal set (|sigma| <= 1) and in (pi, 2 pi) for a shadow set (|sigma| > 1); the
+ * function does not switch a shadow set to the short rotation. A zero MRP set gives a zero vector, and any nonzero
+ * set, however small, keeps its rotation.
+ *
+ * @param mrp [-] MRP set of a frame relative to a reference frame
+ * @return [-] principal rotation vector, angle times unit axis
  */
 template <typename ScalarT>
-Eigen::Vector3<ScalarT> mrpToPrv(const Eigen::Vector3<ScalarT>& mrp, ScalarT localEps = ScalarT(1e-10)) {
-    ScalarT norm = mrp.stableNorm();
-    if (norm < localEps) {
+Eigen::Vector3<ScalarT> mrpToPrv(const Eigen::Vector3<ScalarT>& mrp) {
+    const ScalarT norm = mrp.stableNorm();
+    if (norm == ScalarT(0)) {
         return Eigen::Vector3<ScalarT>::Zero();
     }
-    return (mrp / norm) * (4.0 * std::atan(norm));
+    return mrp / norm * (ScalarT(4) * std::atan(norm));
 }
 
 /**
