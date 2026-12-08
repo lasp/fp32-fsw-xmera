@@ -1245,3 +1245,56 @@ FUZZ_TEST(RigidBodyKinematicsFuzz, binvMrpPropertiesFloat)
 
 FUZZ_TEST(RigidBodyKinematicsFuzz, binvMrpPropertiesDouble)
     .WithDomains(xmera::fuzz::Vector3dInRange(-2.0, 2.0));  // Random MRP components.
+
+// ---------------------------------------------------------------------------
+// bmatDotMrp: computes the time derivative of [B(sigma)].
+// ---------------------------------------------------------------------------
+
+// Analytical time derivative of the B-matrix, independent of bmatDotMrp:
+// [dB/dt] = -2 (sigma . sigmaRate) I + 2 [sigmaRate ~]
+//           + 2 (sigmaRate sigma^T + sigma sigmaRate^T).
+template <typename T>
+Eigen::Matrix3<T> formulaBmatDotMrp(const Eigen::Vector3<T>& mrp, const Eigen::Vector3<T>& mrpRate) {
+    return T(-2) * mrp.dot(mrpRate) * Eigen::Matrix3<T>::Identity() + T(2) * tildeMatrix(mrpRate) +
+           T(2) * (mrpRate * mrp.transpose() + mrp * mrpRate.transpose());
+}
+
+template <typename T>
+void bmatDotMrpProperties(const Eigen::Vector3<T>& mrp, const Eigen::Vector3<T>& mrpRate) {
+    using Mat3 = Eigen::Matrix3<T>;
+
+    T const eps = std::numeric_limits<T>::epsilon();
+    T const tolerance = T(10) * eps;
+
+    Mat3 const result = bmatDotMrp(mrp, mrpRate);
+
+    // Verify that the B-matrix derivative contains only finite values.
+    ASSERT_TRUE(result.allFinite());
+
+    // Compare the C++ implementation against the analytical reference.
+    Mat3 const analyticalReference = formulaBmatDotMrp(mrp, mrpRate);
+
+    // Bound the normalization scale below by one to avoid
+    // amplifying errors when the analytical reference is near zero.
+    T const relativeError = (result - analyticalReference).norm() / (std::max(analyticalReference.norm(), T(1)) + eps);
+
+    EXPECT_LT(relativeError, tolerance);
+}
+
+void bmatDotMrpPropertiesFloat(const Eigen::Vector3f& mrp, const Eigen::Vector3f& mrpRate) {
+    bmatDotMrpProperties(mrp, mrpRate);
+}
+
+void bmatDotMrpPropertiesDouble(const Eigen::Vector3d& mrp, const Eigen::Vector3d& mrpRate) {
+    bmatDotMrpProperties(mrp, mrpRate);
+}
+
+// Sample principal and shadow MRP sets with positive, negative,
+// and zero MRP rate components.
+FUZZ_TEST(RigidBodyKinematicsFuzz, bmatDotMrpPropertiesFloat)
+    .WithDomains(xmera::fuzz::Vector3fInRange(-2.0F, 2.0F),   // MRP components.
+                 xmera::fuzz::Vector3fInRange(-2.0F, 2.0F));  // MRP rate components [1/s].
+
+FUZZ_TEST(RigidBodyKinematicsFuzz, bmatDotMrpPropertiesDouble)
+    .WithDomains(xmera::fuzz::Vector3dInRange(-2.0, 2.0),   // MRP components.
+                 xmera::fuzz::Vector3dInRange(-2.0, 2.0));  // MRP rate components [1/s].

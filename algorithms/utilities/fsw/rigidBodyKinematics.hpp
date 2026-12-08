@@ -78,12 +78,13 @@ Eigen::Matrix3<ScalarT> binvMrp(const Eigen::Vector3<ScalarT>& mrp) {
 }
 
 /**
- * Return the matrix derivative of the bmatMrp matrix, and it is used to relate the  body angular acceleration
- * vector dw to the second order derivative of the mrp vector
- * (d^2Q)/(dt^2) = 1/4 ( [B(Q)] dw + [Bdot(Q,dQ)] w )
- * @param mrp
- * @param dmrp
- * @return Eigen::Matrix3d
+ * Compute the time derivative of [B(sigma)], used for the second time derivative of the MRP:
+ *   d^2(sigma)/dt^2 = 1/4 ([B(sigma)] d(omega)/dt + [dB/dt] omega)
+ *   [dB/dt] = -2 (sigma . d(sigma)/dt) I + 2 [d(sigma)/dt ~] + 2 (d(sigma)/dt sigma^T + sigma d(sigma)/dt^T)
+ *
+ * @param mrp [-] MRP set of a frame relative to a reference frame
+ * @param dmrp [1/s] MRP time derivative
+ * @return [1/s] matrix d[B(sigma)]/dt
  */
 template <typename ScalarT>
 Eigen::Matrix3<ScalarT> bmatDotMrp(const Eigen::Vector3<ScalarT>& mrp, const Eigen::Vector3<ScalarT>& dmrp) {
