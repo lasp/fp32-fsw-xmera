@@ -9,7 +9,12 @@ constexpr float kAccuracy = 1e-5F;
 constexpr float kDegToRad = std::numbers::pi_v<float> / 180.0F;
 
 // A mount that is rotated about two axes, thus the tests examine the mounting orientation.
-Eigen::Vector3f rotatedMount() { return dcmToMrp(eulerAngles123ToDcm(Eigen::Vector3f(0.087F, 0.175F, 0.0F))); }
+Eigen::Vector3f rotatedMount() {
+    return dcmToMrp(Eigen::Matrix3f(
+        (Eigen::AngleAxisf(0.087F, Eigen::Vector3f::UnitX()) * Eigen::AngleAxisf(0.175F, Eigen::Vector3f::UnitY()))
+            .toRotationMatrix()
+            .transpose()));
+}
 }  // namespace
 
 // ---------------------------------------------------------------------------
@@ -292,7 +297,8 @@ TEST(AxisToGimbalAnglesTest, SetConfigAppliesNewMounting) {
     AxisToGimbalAnglesAlgorithm alg{makeConfig(Eigen::Vector3f::Zero())};
 
     constexpr float angle2 = 20.0F * kDegToRad;
-    const Eigen::Vector3f sigma_MB = dcmToMrp(eulerAngles123ToDcm(Eigen::Vector3f(0.0F, -angle2, 0.0F)));
+    const Eigen::Vector3f sigma_MB =
+        dcmToMrp(Eigen::Matrix3f(Eigen::AngleAxisf(-angle2, Eigen::Vector3f::UnitY()).toRotationMatrix().transpose()));
     alg.setConfig(makeConfig(sigma_MB));
 
     const AxisToGimbalAnglesOutput out = alg.update(Eigen::Vector3f::UnitZ());
