@@ -179,16 +179,18 @@ Eigen::Vector3<ScalarT> dmrp(const Eigen::Vector3<ScalarT>& mrp, const Eigen::Ve
 }
 
 /**
- * Return the angular rate for a given mrp vector and mrp derivative.
- * omega = 4 [B(Q)]^(-1) dQ/dt
- * @param mrp
- * @param dmrp
- * @return Eigen::Vector3d
+ * Compute the angular velocity from the MRP time derivative, omega = 4 [B(sigma)]^-1 d(sigma)/dt, with
+ * [B(sigma)]^-1 from binvMrp. This is the inverse of dmrp.
+ *
+ * @param mrp [-] MRP set of a frame relative to a reference frame
+ * @param dmrp [1/s] MRP time derivative
+ * @return [rad/s] angular velocity of the frame relative to the reference frame, in components of the frame the MRP
+ * set describes
  */
 template <typename ScalarT>
 Eigen::Vector3<ScalarT> dmrpToOmega(const Eigen::Vector3<ScalarT>& mrp, const Eigen::Vector3<ScalarT>& dmrp) {
-    Eigen::Matrix3<ScalarT> Binv = binvMrp(mrp);
-    return 4.0 * Binv * dmrp;
+    const Eigen::Matrix3<ScalarT> Binv = binvMrp(mrp);
+    return ScalarT(4) * Binv * dmrp;
 }
 
 /**
