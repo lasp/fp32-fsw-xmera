@@ -194,24 +194,26 @@ Eigen::Vector3<ScalarT> dmrpToOmega(const Eigen::Vector3<ScalarT>& mrp, const Ei
 }
 
 /**
- * Return the second order mrp derivative for a given mrp vector, first mrp derivative, body angular
- * velocity vector and body angular acceleration vector.
- * (d^2Q)/(dt^2) = 1/4 ( [B(Q)] dw + [Bdot(Q,dQ)] w )
- * @param mrp
- * @param dmrp
- * @param omega
- * @param domega
- * @return Eigen::Vector3d
+ * Compute the second time derivative of the MRP set from the angular velocity and angular acceleration,
+ *   d^2(sigma)/dt^2 = 1/4 ([B(sigma)] d(omega)/dt + [dB/dt] omega)
+ * with [B(sigma)] from bmatMrp and [dB/dt] from bmatDotMrp.
+ *
+ * @param mrp [-] MRP set of a frame relative to a reference frame
+ * @param dmrp [1/s] MRP time derivative; must equal dmrp(mrp, omega)
+ * @param omega [rad/s] angular velocity of the frame relative to the reference frame, in components of the frame the
+ * MRP set describes
+ * @param domega [rad/s^2] angular acceleration of the frame relative to the reference frame, in the same components
+ * @return [1/s^2] second time derivative of the MRP set
  */
 template <typename ScalarT>
 Eigen::Vector3<ScalarT> ddmrp(const Eigen::Vector3<ScalarT>& mrp,
                               const Eigen::Vector3<ScalarT>& dmrp,
                               const Eigen::Vector3<ScalarT>& omega,
                               const Eigen::Vector3<ScalarT>& domega) {
-    Eigen::Matrix3<ScalarT> B = bmatMrp(mrp);
-    Eigen::Matrix3<ScalarT> Bdot = bmatDotMrp(mrp, dmrp);
+    const Eigen::Matrix3<ScalarT> B = bmatMrp(mrp);
+    const Eigen::Matrix3<ScalarT> Bdot = bmatDotMrp(mrp, dmrp);
 
-    return (B * domega + Bdot * omega) / 4.0;
+    return (B * domega + Bdot * omega) / ScalarT(4);
 }
 
 /**
