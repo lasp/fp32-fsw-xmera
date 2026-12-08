@@ -852,3 +852,64 @@ FUZZ_TEST(RigidBodyKinematicsFuzz, tildeMatrixPropertiesFloat)
 FUZZ_TEST(RigidBodyKinematicsFuzz, tildeMatrixPropertiesDouble)
     .WithDomains(xmera::fuzz::Vector3dInRange(-2.0, 2.0), xmera::fuzz::Vector3dInRange(-2.0, 2.0));
 }  // namespace
+
+// ---------------------------------------------------------------------------
+// eulerAngles321ToMrp: converts 3-2-1 Euler angles to the principal MRP set.
+// ---------------------------------------------------------------------------
+template <typename T>
+void eulerAngles321ToMrpProperties(T yaw, T pitch, T roll) {
+    using Vec3 = Eigen::Vector3<T>;
+    using Mat3 = Eigen::Matrix3<T>;
+
+    T const tolerance = T(10) * std::numeric_limits<T>::epsilon();
+
+    Vec3 const euler321(yaw, pitch, roll);
+    Vec3 const result = eulerAngles321ToMrp(euler321);
+
+    // Verify that the MRP set contains only finite values.
+    ASSERT_TRUE(result.allFinite());
+
+    // Verify that the result is the principal MRP set.
+    EXPECT_LE(result.stableNorm(), T(1) + tolerance);
+
+    // Construct the individual passive rotation matrices.
+    Mat3 const yawDcm = Eigen::AngleAxis<T>(yaw, Vec3::UnitZ()).toRotationMatrix().transpose();
+
+    Mat3 const pitchDcm = Eigen::AngleAxis<T>(pitch, Vec3::UnitY()).toRotationMatrix().transpose();
+
+    Mat3 const rollDcm = Eigen::AngleAxis<T>(roll, Vec3::UnitX()).toRotationMatrix().transpose();
+
+    // Construct the 3-2-1 DCM: M1(roll) * M2(pitch) * M3(yaw).
+    Mat3 const analyticalReference = rollDcm * pitchDcm * yawDcm;
+
+    // Recover the DCM from the resulting MRP using its angle and axis.
+    Mat3 resultDcm = Mat3::Identity();
+
+    if (!result.isZero(T(0))) {
+        T const angle = T(4) * std::atan(result.stableNorm());
+        Vec3 const axis = result.stableNormalized();
+
+        resultDcm = Eigen::AngleAxis<T>(angle, axis).toRotationMatrix().transpose();
+    }
+
+    EXPECT_TRUE(resultDcm.isApprox(analyticalReference, tolerance));
+}
+
+void eulerAngles321ToMrpPropertiesFloat(float yaw, float pitch, float roll) {
+    eulerAngles321ToMrpProperties(yaw, pitch, roll);
+}
+
+void eulerAngles321ToMrpPropertiesDouble(double yaw, double pitch, double roll) {
+    eulerAngles321ToMrpProperties(yaw, pitch, roll);
+}
+
+// Sample yaw, pitch and roll angles from approximately -180 to 180 deg.
+FUZZ_TEST(RigidBodyKinematicsFuzz, eulerAngles321ToMrpPropertiesFloat)
+    .WithDomains(fuzztest::InRange(-3.1416F, 3.1416F),
+                 fuzztest::InRange(-3.1416F, 3.1416F),
+                 fuzztest::InRange(-3.1416F, 3.1416F));
+
+FUZZ_TEST(RigidBodyKinematicsFuzz, eulerAngles321ToMrpPropertiesDouble)
+    .WithDomains(fuzztest::InRange(-3.1416, 3.1416),
+                 fuzztest::InRange(-3.1416, 3.1416),
+                 fuzztest::InRange(-3.1416, 3.1416));

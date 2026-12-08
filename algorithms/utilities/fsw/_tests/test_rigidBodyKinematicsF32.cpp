@@ -1987,23 +1987,6 @@ TYPED_TEST(RepresentationTransformTest, prvToMrp) {
     EXPECT_LT(relativeErrorNorm(prvToMrp<T>(rep), expected), tolerance);
 }
 
-TYPED_TEST(RepresentationTransformTest, eulerAngles321ToMrp) {
-    using T = TypeParam;
-    using Vec3 = typename RepresentationTransformTest<T>::Vec3;
-    Vec3 rep(RepresentationTransformTest<T>::dist(RepresentationTransformTest<T>::generator),
-             RepresentationTransformTest<T>::dist(RepresentationTransformTest<T>::generator),
-             RepresentationTransformTest<T>::dist(RepresentationTransformTest<T>::generator));
-    T expectedArray[3] = {};
-    if constexpr (std::is_same_v<T, float>) {
-        Euler3212MRP_float(rep.data(), expectedArray);
-    } else {
-        Euler3212MRP(rep.data(), expectedArray);
-    }
-    Vec3 expected = Eigen::Map<Vec3>(expectedArray);
-    T const tolerance = std::max(rotationParameterTolerance(expected), RepresentationTransformTest<T>::accuracy);
-    EXPECT_LT(relativeErrorNorm(eulerAngles321ToMrp<T>(rep), expected), tolerance);
-}
-
 TYPED_TEST(RepresentationTransformTest, mrpToEulerAngles321) {
     using T = TypeParam;
     using Vec3 = typename RepresentationTransformTest<T>::Vec3;
@@ -2019,6 +2002,130 @@ TYPED_TEST(RepresentationTransformTest, mrpToEulerAngles321) {
     Vec3 expected = Eigen::Map<Vec3>(expectedArray);
     T const tolerance = std::max(rotationParameterTolerance(expected), RepresentationTransformTest<T>::accuracy);
     EXPECT_LT(relativeErrorNorm(mrpToEulerAngles321<T>(rep), expected), tolerance);
+}
+
+// ---------------------------------------------------------------------------
+// eulerAngles321ToMrp: converts 3-2-1 Euler angles to the principal MRP set.
+// ---------------------------------------------------------------------------
+// Reference 3-2-1 Euler angles to Euler parameters with the closed-form formula. With the half angles of yaw, pitch
+// and roll, c = cos and s = sin of each half angle:
+//   q0 = c_yaw c_pitch c_roll + s_yaw s_pitch s_roll
+//   q1 = c_yaw c_pitch s_roll - s_yaw s_pitch c_roll
+//   q2 = c_yaw s_pitch c_roll + s_yaw c_pitch s_roll
+//   q3 = s_yaw c_pitch c_roll - c_yaw s_pitch s_roll
+template <typename T>
+Eigen::Vector4<T> formulaEulerAngles321ToEp(const Eigen::Vector3<T>& euler321) {
+    T const cYaw = std::cos(euler321(0) / T(2));
+    T const sYaw = std::sin(euler321(0) / T(2));
+    T const cPitch = std::cos(euler321(1) / T(2));
+    T const sPitch = std::sin(euler321(1) / T(2));
+    T const cRoll = std::cos(euler321(2) / T(2));
+    T const sRoll = std::sin(euler321(2) / T(2));
+    return Eigen::Vector4<T>(cYaw * cPitch * cRoll + sYaw * sPitch * sRoll,
+                             cYaw * cPitch * sRoll - sYaw * sPitch * cRoll,
+                             cYaw * sPitch * cRoll + sYaw * cPitch * sRoll,
+                             sYaw * cPitch * cRoll - cYaw * sPitch * sRoll);
+}
+
+// Verify the conversion against the legacy C implementation.
+TYPED_TEST(RepresentationTransformTest, eulerAngles321ToMrpMatchesCReference) {
+    using T = TypeParam;
+    using Vec3 = Eigen::Vector3<T>;
+
+    Vec3 euler321(this->dist(this->generator), this->dist(this->generator), this->dist(this->generator));
+
+    T cReferenceArray[3] = {};
+
+    if constexpr (std::is_same_v<T, float>) {
+        Euler3212MRP_float(euler321.data(), cReferenceArray);
+    } else {
+        Euler3212MRP(euler321.data(), cReferenceArray);
+    }
+
+    Vec3 const cReference = Eigen::Map<Vec3>(cReferenceArray);
+    Vec3 const result = eulerAngles321ToMrp(euler321);
+
+    T const tolerance = std::max(rotationParameterTolerance(cReference), TestFixture::accuracy);
+    T const relativeError = relativeErrorNorm(result, cReference);
+
+    EXPECT_LT(relativeError, tolerance);
+}
+
+// Verify that zero Euler angles give a zero MRP set.
+TYPED_TEST(RepresentationTransformTest, eulerAngles321ToMrpIdentityIsZero) {
+    using T = TypeParam;
+    using Vec3 = Eigen::Vector3<T>;
+
+    Vec3 const euler321 = Vec3::Zero();
+    Vec3 const expected = Vec3::Zero();
+
+    Vec3 const result = eulerAngles321ToMrp(euler321);
+
+    EXPECT_EQ(result, expected);
+}
+
+// Verify single-axis rotations:
+// yaw about Z, pitch about Y, and roll about X.
+TYPED_TEST(RepresentationTransformTest, eulerAngles321ToMrpSingleAxis) {
+    using T = TypeParam;
+    using Vec3 = Eigen::Vector3<T>;
+
+    T const tolerance = T(10) * std::numeric_limits<T>::epsilon();
+    T const degToRad = std::numbers::pi_v<T> / T(180);
+
+    Vec3 const yaw(T(90) * degToRad, T(0), T(0));
+    Vec3 const pitch(T(0), T(60) * degToRad, T(0));
+    Vec3 const roll(T(0), T(0), T(-90) * degToRad);
+
+    Vec3 const expectedYaw = std::tan(yaw(0) / T(4)) * Vec3::UnitZ();
+
+    Vec3 const expectedPitch = std::tan(pitch(1) / T(4)) * Vec3::UnitY();
+
+    Vec3 const expectedRoll = std::tan(roll(2) / T(4)) * Vec3::UnitX();
+
+    Vec3 const yawResult = eulerAngles321ToMrp(yaw);
+    Vec3 const pitchResult = eulerAngles321ToMrp(pitch);
+    Vec3 const rollResult = eulerAngles321ToMrp(roll);
+
+    EXPECT_TRUE(yawResult.isApprox(expectedYaw, tolerance));
+    EXPECT_TRUE(pitchResult.isApprox(expectedPitch, tolerance));
+    EXPECT_TRUE(rollResult.isApprox(expectedRoll, tolerance));
+}
+
+// Verify a combined 90 deg yaw and 90 deg roll rotation.
+// The Euler parameters are (0.5, 0.5, 0.5, 0.5),
+// giving an MRP set of (1/3, 1/3, 1/3).
+TYPED_TEST(RepresentationTransformTest, eulerAngles321ToMrpMixedAxes) {
+    using T = TypeParam;
+    using Vec3 = Eigen::Vector3<T>;
+
+    T const tolerance = T(10) * std::numeric_limits<T>::epsilon();
+    T const halfPi = std::numbers::pi_v<T> / T(2);
+
+    Vec3 const euler321(halfPi, T(0), halfPi);
+    Vec3 const expected(T(1) / T(3), T(1) / T(3), T(1) / T(3));
+
+    Vec3 const result = eulerAngles321ToMrp(euler321);
+
+    EXPECT_TRUE(result.isApprox(expected, tolerance));
+}
+
+// Verify that a 270 deg yaw returns the shortest rotation
+// of -90 deg about Z, as enforced by epToMrp.
+TYPED_TEST(RepresentationTransformTest, eulerAngles321ToMrpPrincipalSet) {
+    using T = TypeParam;
+    using Vec3 = Eigen::Vector3<T>;
+
+    T const tolerance = T(10) * std::numeric_limits<T>::epsilon();
+    T const degToRad = std::numbers::pi_v<T> / T(180);
+
+    Vec3 const euler321(T(270) * degToRad, T(0), T(0));
+
+    Vec3 const expected = std::tan(T(-90) * degToRad / T(4)) * Vec3::UnitZ();
+
+    Vec3 const result = eulerAngles321ToMrp(euler321);
+
+    EXPECT_TRUE(result.isApprox(expected, tolerance));
 }
 
 // Representation Derivatives Tests
@@ -2475,7 +2582,7 @@ TEST(Euler321NearGimbalLock, ExtractionAccurateApproachingNinety) {
     for (double pitchDeg : {89.0, 89.9, 89.99}) {
         double const pitch = pitchDeg * std::numbers::pi / 180.0;
         Eigen::Vector3d const eIn(yaw, pitch, roll);
-        Eigen::Vector4d const ep = eulerAngles321ToEp<double>(eIn);
+        Eigen::Vector4d const ep = formulaEulerAngles321ToEp<double>(eIn);
         Eigen::Vector3d const eFromEp = epToEulerAngles321<double>(ep);
         EXPECT_TRUE(eFromEp.allFinite());
         EXPECT_LT(relativeErrorNorm(eFromEp, eIn), 1e-9) << "epToEuler pitch=" << pitchDeg;
@@ -2487,7 +2594,7 @@ TEST(Euler321NearGimbalLock, ExactNinetyStaysFinite) {
     // lock only the pitch is uniquely recoverable (yaw/roll couple), so only pitch is checked.
     double const pitch = std::numbers::pi / 2.0;
     Eigen::Vector3d const eIn(0.3, pitch, -0.2);
-    Eigen::Vector4d const ep = eulerAngles321ToEp<double>(eIn);
+    Eigen::Vector4d const ep = formulaEulerAngles321ToEp<double>(eIn);
     Eigen::Vector3d const eFromEp = epToEulerAngles321<double>(ep);
     EXPECT_TRUE(eFromEp.allFinite());
     EXPECT_NEAR(eFromEp(1), pitch, 1e-9);
