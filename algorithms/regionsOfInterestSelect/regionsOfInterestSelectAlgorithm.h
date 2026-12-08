@@ -1,6 +1,6 @@
 /**
  * This module selects the key region of interest from a set of detected image regions,
- * based on pixel count and spatial proximity of their centers of brightness.
+ * based on input rank and spatial proximity of their centers of brightness.
  */
 
 #ifndef F32XMERA_REGIONS_OF_INTEREST_SELECT_ALGORITHM_H
@@ -111,8 +111,7 @@ class RegionsOfInterestSelectConfig final {
  *
  * This class implements a region of interest identification algorithm that can:
  * - Apply windowing to filter regions based on spatial constraints
- * - Order regions by pixel count
- * - Identify the most relevant region based on proximity and size
+ * - Identify the most relevant region based on proximity and input rank
  * - Handle multiple regions that may represent the same object
  *
  * The algorithm uses a barycenter approach when multiple regions are close together,
@@ -133,8 +132,6 @@ class RegionsOfInterestSelectAlgorithm final {
     std::array<RegionOfInterest, MAX_NUMBER_REGIONS> applyWindow(
         std::array<RegionOfInterest, MAX_NUMBER_REGIONS> const& regions) const;
     RegionOfInterest identifyRoi(std::array<RegionOfInterest, MAX_NUMBER_REGIONS> const& regions) const;
-    static std::array<RegionOfInterest, MAX_NUMBER_REGIONS> orderRegions(
-        std::array<RegionOfInterest, MAX_NUMBER_REGIONS> const& regions);
 
     RegionsOfInterestSelectConfig cfg;                                 //!< Validated configuration
     Eigen::Vector2i windowPointTopLeft = Eigen::Vector2i::Zero();      //!< [px] top left point of window

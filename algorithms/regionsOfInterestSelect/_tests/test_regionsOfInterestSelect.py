@@ -298,9 +298,10 @@ def region_identification(show_plots, num_regions, use_windowing):
     regions_msg_payload = messaging.RegionsIdentifiedMsgF32Payload()
 
     # Define test regions with varying properties
+    # Ranked brightest first, as regionsOfInterestPrune publishes them
     test_regions = [
-        {'pixels': 150, 'x': 300, 'y': 300},
         {'pixels': 250, 'x': 512, 'y': 384},  # Center, brightest
+        {'pixels': 150, 'x': 300, 'y': 300},
         {'pixels': 120, 'x': 700, 'y': 500},
         {'pixels': 80, 'x': 200, 'y': 600},
         {'pixels': 180, 'x': 600, 'y': 300},

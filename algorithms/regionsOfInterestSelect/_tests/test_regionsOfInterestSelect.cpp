@@ -136,14 +136,14 @@ TEST_F(RegionsOfInterestSelectAlgorithmTest, SingleRegion) {
     EXPECT_EQ(384, result.centerOfBrightness[1]);
 }
 
-TEST_F(RegionsOfInterestSelectAlgorithmTest, MultipleRegionsSelectsLargest) {
+TEST_F(RegionsOfInterestSelectAlgorithmTest, MultipleRegionsSelectsFirst) {
     if (MAX_NUMBER_REGIONS < 3) {
         GTEST_SKIP() << "MAX_NUMBER_REGIONS is less than the 3 regions this test uses";
     }
     Eigen::Vector2i windowCorner(62, 62);  // window centered at (512, 512)
     algorithm.setConfig(
         makeConfig(50, DEFAULT_MIN_DETECTION, Eigen::Vector2i(1'024, 1'024), windowCorner, Eigen::Vector2i(900, 900)));
-    // Multiple regions, should select the largest one if they're far apart (small separation prevents merging)
+    // Multiple regions far apart (small separation prevents merging): the first valid one is selected
     std::array<RegionOfInterest, MAX_NUMBER_REGIONS> regions{};
 
     regions[0].numberOfPixels = 100;
@@ -157,9 +157,9 @@ TEST_F(RegionsOfInterestSelectAlgorithmTest, MultipleRegionsSelectsLargest) {
 
     RegionOfInterest result = algorithm.update(regions);
 
-    // Should return the largest region (150 pixels)
-    EXPECT_EQ(150, result.numberOfPixels);
-    Eigen::Vector2i predictedCenter = regions[1].centerOfBrightness;
+    // Should return the first region (100 pixels), not the largest
+    EXPECT_EQ(100, result.numberOfPixels);
+    Eigen::Vector2i predictedCenter = regions[0].centerOfBrightness;
     for (auto i = 0; i < 2; ++i) {
         EXPECT_EQ(predictedCenter[i], result.centerOfBrightness[i]);
     }
@@ -347,14 +347,14 @@ TEST_F(RegionsOfInterestSelectAlgorithmTest, WindowingAllRegionsOutsideReturnsEm
 }
 
 // ============================================================================
-// REGION ORDERING TESTS
+// INPUT ORDER TESTS
 // ============================================================================
 
-TEST_F(RegionsOfInterestSelectAlgorithmTest, RegionsOrderedByPixelCount) {
+TEST_F(RegionsOfInterestSelectAlgorithmTest, RegionsKeepInputOrder) {
     if (MAX_NUMBER_REGIONS < 3) {
         GTEST_SKIP() << "MAX_NUMBER_REGIONS is less than the 3 regions this test uses";
     }
-    // Verify that regions are processed in descending order of pixel count
+    // Regions are not reordered by pixel count; the input (prune) ranking is kept
     std::array<RegionOfInterest, MAX_NUMBER_REGIONS> regions{};
 
     regions[0].numberOfPixels = 50;
@@ -370,9 +370,9 @@ TEST_F(RegionsOfInterestSelectAlgorithmTest, RegionsOrderedByPixelCount) {
 
     RegionOfInterest result = algorithm.update(regions);
 
-    // Should select the largest region (150 pixels) even though it's not first
-    EXPECT_EQ(150, result.numberOfPixels);
-    Eigen::Vector2i predictedCenter = regions[1].centerOfBrightness;
+    // Should select the first region (50 pixels) even though it's not the largest
+    EXPECT_EQ(50, result.numberOfPixels);
+    Eigen::Vector2i predictedCenter = regions[0].centerOfBrightness;
     for (auto i = 0; i < 2; ++i) {
         EXPECT_EQ(predictedCenter[i], result.centerOfBrightness[i]);
     }
@@ -453,11 +453,11 @@ TEST(RegionsOfInterestSelectTest, MultipleTargetsSelectBrightest) {
     // Multiple targets, should select the brightest
     std::array<RegionOfInterest, MAX_NUMBER_REGIONS> regions{};
 
-    regions[0].numberOfPixels = 150;
-    regions[0].centerOfBrightness << 300, 300;
+    regions[0].numberOfPixels = 250;  // Brightest, ranked first as prune does
+    regions[0].centerOfBrightness << 512, 384;
 
-    regions[1].numberOfPixels = 250;  // Brightest
-    regions[1].centerOfBrightness << 512, 384;
+    regions[1].numberOfPixels = 150;
+    regions[1].centerOfBrightness << 300, 300;
 
     regions[2].numberOfPixels = 100;
     regions[2].centerOfBrightness << 700, 500;
@@ -544,7 +544,7 @@ TEST(RegionsOfInterestSelectRegressionTest, SingleRegionKeepsOwnFields) {
     testRegionsOfInterestSelect({makeRegion(250, 512, 384, 3.5)}, fullImageParams(100));
 }
 
-TEST(RegionsOfInterestSelectRegressionTest, FarApartRegionsSelectLargest) {
+TEST(RegionsOfInterestSelectRegressionTest, FarApartRegionsSelectFirst) {
     if (MAX_NUMBER_REGIONS < 3) {
         GTEST_SKIP() << "MAX_NUMBER_REGIONS is less than the 3 regions this test uses";
     }
@@ -617,10 +617,9 @@ TEST(RegionsOfInterestSelectPropertyTest, OutputIndependentOfInputOrder) {
     if (MAX_NUMBER_REGIONS < 3) {
         GTEST_SKIP() << "MAX_NUMBER_REGIONS is less than the 3 regions this test uses";
     }
-    // One merging and one non-merging input set; pixel counts are distinct so ordering is well defined
-    const std::array<std::array<RegionOfInterest, 3>, 2> inputSets{{
+    // A merged output does not depend on the input order; a non-merged output is the first valid region
+    const std::array<std::array<RegionOfInterest, 3>, 1> inputSets{{
         {makeRegion(100, 500, 400, 1.0), makeRegion(80, 510, 405, 2.0), makeRegion(50, 800, 600, 3.0)},
-        {makeRegion(150, 300, 300, 1.0), makeRegion(250, 512, 384, 2.0), makeRegion(120, 700, 500, 3.0)},
     }};
     for (const auto &inputs : inputSets) {
         const RegionsOfInterestSelectAlgorithm algorithm{makeConfig(200)};
@@ -691,7 +690,7 @@ TEST(RegionsOfInterestSelectEdgeCaseTest, SeparationBoundaryIsExclusive) {
                                                                    makeRegion(100, 650, 500)};
 
     const RegionOfInterest atBoundary = RegionsOfInterestSelectAlgorithm{makeConfig(150)}.update(regions);
-    EXPECT_EQ(300, atBoundary.numberOfPixels);  // B not close: no merge, largest region returned
+    EXPECT_EQ(300, atBoundary.numberOfPixels);  // B not close: no merge, first region returned
     EXPECT_EQ(Eigen::Vector2i(450, 500), atBoundary.centerOfBrightness);
 
     const RegionOfInterest pastBoundary = RegionsOfInterestSelectAlgorithm{makeConfig(151)}.update(regions);
@@ -699,14 +698,14 @@ TEST(RegionsOfInterestSelectEdgeCaseTest, SeparationBoundaryIsExclusive) {
     EXPECT_EQ(Eigen::Vector2i(500, 500), pastBoundary.centerOfBrightness);
 }
 
-TEST(RegionsOfInterestSelectEdgeCaseTest, TiedLargestRegionsPreferEarlierSlot) {
+TEST(RegionsOfInterestSelectEdgeCaseTest, FarApartRegionsPreferEarlierSlot) {
     if (MAX_NUMBER_REGIONS < 2) {
         GTEST_SKIP() << "MAX_NUMBER_REGIONS is less than the 2 regions this test uses";
     }
-    // Far apart, so no merge: the tied 200 px regions resolve by input slot
+    // Far apart, so no merge: the earlier slot wins, whatever its pixel count
     const RegionsOfInterestSelectAlgorithm algorithm{makeConfig(100)};
     const RegionOfInterest a = makeRegion(200, 100, 100, 1.0);
-    const RegionOfInterest b = makeRegion(200, 800, 600, 2.0);
+    const RegionOfInterest b = makeRegion(100, 800, 600, 2.0);
     EXPECT_EQ(Eigen::Vector2i(100, 100), algorithm.update({a, b}).centerOfBrightness);
     EXPECT_EQ(Eigen::Vector2i(800, 600), algorithm.update({b, a}).centerOfBrightness);
 }

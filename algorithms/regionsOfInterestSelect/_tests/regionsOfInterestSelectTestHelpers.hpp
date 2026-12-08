@@ -19,7 +19,7 @@
 // Independently reimplements RegionsOfInterestSelectAlgorithm::update() with std::vector and double
 // math, sharing no code with the algorithm under test.
 //
-// Pixel-count ties keep input order (stable sort), as in the algorithm.
+// Regions keep their input order; with no merge, the first valid region is returned.
 
 struct RefRegionsOfInterestSelectParams {
     int32_t maxSeparation;
@@ -55,9 +55,6 @@ inline RegionOfInterest referenceRegionsOfInterestSelect(
             windowed.push_back(region);
         }
     }
-    std::stable_sort(windowed.begin(), windowed.end(), [](const RegionOfInterest& a, const RegionOfInterest& b) {
-        return a.numberOfPixels > b.numberOfPixels;
-    });
 
     // Valid regions exceed the detection threshold
     std::vector<RegionOfInterest> valid;
@@ -89,7 +86,7 @@ inline RegionOfInterest referenceRegionsOfInterestSelect(
 
     RegionOfInterest out{};
     if (closeCount < 2) {
-        out = windowed.front();
+        out = valid.front();
     } else {
         out.centerOfBrightness = barycenter;
         out.numberOfPixels = static_cast<int>(std::min<int64_t>(totalPixels, INT32_MAX));

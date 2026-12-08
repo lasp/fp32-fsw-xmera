@@ -28,8 +28,7 @@ void RegionsOfInterestSelectAlgorithm::setConfig(const RegionsOfInterestSelectCo
  *
  * This method performs the complete processing pipeline:
  * 1. Applies windowing to filter out regions outside the detection area
- * 2. Orders the windowed regions by size (pixel count)
- * 3. Identifies the most relevant region of interest
+ * 2. Identifies the most relevant region of interest
  *
  * @param regions Input array of detected regions from image processing
  * @return RegionOfInterest The identified key region of interest
@@ -39,11 +38,8 @@ RegionOfInterest RegionsOfInterestSelectAlgorithm::update(
     // Apply spatial windowing to filter regions
     auto const regionsWindowed = this->applyWindow(regions);
 
-    // Order regions by pixel count (largest first)
-    auto const windowedAndOrderedRegions = RegionsOfInterestSelectAlgorithm::orderRegions(regionsWindowed);
-
     // Identify the key region of interest
-    const RegionOfInterest outputRegion = this->identifyRoi(windowedAndOrderedRegions);
+    const RegionOfInterest outputRegion = this->identifyRoi(regionsWindowed);
 
     return outputRegion;
 }
@@ -71,37 +67,6 @@ std::array<RegionOfInterest, MAX_NUMBER_REGIONS> RegionsOfInterestSelectAlgorith
         }
     }
     return checkedRegions;
-}
-
-/**
- * @brief Orders regions by pixel count in descending order
- *
- * Arranges regions from largest to smallest based on numberOfPixels. Regions with equal
- * pixel counts keep their input order, so the result is deterministic. Sorting slot
- * indices with a strict total order gives a stable result without the buffer
- * allocation std::stable_sort may make.
- *
- * @param regions Input array of regions
- * @return std::array<RegionOfInterest, MAX_NUMBER_REGIONS> Sorted array with largest regions first
- */
-std::array<RegionOfInterest, MAX_NUMBER_REGIONS> RegionsOfInterestSelectAlgorithm::orderRegions(
-    const std::array<RegionOfInterest, MAX_NUMBER_REGIONS>& regions) {
-    std::array<size_t, MAX_NUMBER_REGIONS> order{};
-    for (size_t index = 0; index < order.size(); ++index) {
-        order.at(index) = index;
-    }
-    // Larger pixel count first; on a tie, the earlier slot first
-    std::ranges::sort(order, [&regions](const size_t a, const size_t b) {
-        const int pixelsA = regions.at(a).numberOfPixels;
-        const int pixelsB = regions.at(b).numberOfPixels;
-        return pixelsA != pixelsB ? pixelsA > pixelsB : a < b;
-    });
-
-    std::array<RegionOfInterest, MAX_NUMBER_REGIONS> sorted{};
-    for (size_t index = 0; index < order.size(); ++index) {
-        sorted.at(index) = regions.at(order.at(index));
-    }
-    return sorted;
 }
 
 /**
@@ -142,14 +107,14 @@ void RegionsOfInterestSelectAlgorithm::computeWindow() {
 }
 
 /**
- * @brief Identifies the key region of interest from an ordered array of regions
+ * @brief Identifies the key region of interest from an array of regions
  *
  * This method implements the core region selection/merging logic:
  *
  * 1. If all regions are at or below the minimum detection threshold, returns empty region
  * 2. Calculates the pixel-weighted barycenter of the centers of brightness of all valid regions
  * 3. Counts how many regions are close to this barycenter (within maxSeparation)
- * 4. If fewer than two regions are close to the barycenter: returns the largest region
+ * 4. If fewer than two regions are close to the barycenter: returns the first valid region
  * 5. If multiple regions are close: merges them into a composite region
  *    - Center of brightness becomes the barycenter
  *    - Total pixel count is sum of all valid regions
@@ -159,7 +124,7 @@ void RegionsOfInterestSelectAlgorithm::computeWindow() {
  * The barycentric approach handles cases where a single object has been split
  * into multiple detected regions due to image processing artifacts.
  *
- * @param regions Input array of regions, ordered by size (largest first)
+ * @param regions Input array of regions, in input order (ranked upstream)
  * @return RegionOfInterest The identified key region, or empty region if none found
  */
 RegionOfInterest RegionsOfInterestSelectAlgorithm::identifyRoi(
@@ -204,8 +169,9 @@ RegionOfInterest RegionsOfInterestSelectAlgorithm::identifyRoi(
 
         // Decide whether to use single region or merged composite
         if (numberOfRegionsCloseToBarycenter < kMinRegionsToMerge) {
-            // Only one significant region - use it directly
-            keyRegion = regions.at(0);
+            // No merge: the first valid region, in input (prune) order
+            keyRegion = *std::ranges::find_if(
+                regions, [threshold](const RegionOfInterest& item) { return item.numberOfPixels > threshold; });
         } else {
             // Multiple close regions - create merged region at barycenter
             keyRegion.centerOfBrightness = cobBarycenter;

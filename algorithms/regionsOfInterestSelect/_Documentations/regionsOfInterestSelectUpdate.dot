@@ -14,7 +14,6 @@ digraph regionsOfInterestSelectUpdate {
     start [label="Detected regions (up to MAX_NUMBER_REGIONS)\neach with center of brightness pᵢ and pixel count Nᵢ", style="filled", fillcolor="#dde8f5"];
 
     window [label="Keep only regions inside the search window\ntopLeft < pᵢ < bottomRight"];
-    order [label="Sort regions by size, largest first\nN₁ ≥ N₂ ≥ …  (tie: earlier input first)"];
 
     anyValid [label="Any region larger than\nthe detection threshold?\nNᵢ > N_min", shape=diamond, style="filled", fillcolor="#fff4cc"];
     empty [label="No target found\nreturn an empty region (all zeros)", fillcolor="#f6d5d5"];
@@ -23,15 +22,14 @@ digraph regionsOfInterestSelectUpdate {
     close [label="Count the valid regions near that center\nN_close = #{ ‖pᵢ − p̄‖ < d_max }"];
     merge [label="Two or more regions\nnear the center?\nN_close ≥ 2", shape=diamond, style="filled", fillcolor="#fff4cc"];
 
-    passThrough [label="Regions are far apart\nreturn the largest region", fillcolor="#e6f2e6"];
+    passThrough [label="Regions are far apart\nreturn the first valid region", fillcolor="#e6f2e6"];
     merged [label="Nearby regions are pieces of one target\nmerge all valid regions at the center\np = p̄,  N = Σ Nᵢ,  timeTag = 0", fillcolor="#e6f2e6"];
 
     size [label="Set the output box size and corner,\ncentered on the center of brightness p\nw = h = 2·d_max,  corner = p − ⌊[w, h] / 2⌋"];
     publish [label="Return the selected region", fillcolor="#d5ecd5"];
 
     start -> window;
-    window -> order;
-    order -> anyValid;
+    window -> anyValid;
     anyValid -> empty [label=" no"];
     anyValid -> barycenter [label=" yes"];
     barycenter -> close;

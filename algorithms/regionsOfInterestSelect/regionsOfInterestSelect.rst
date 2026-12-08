@@ -8,10 +8,10 @@ Executive Summary
 The regions of interest module processes an array of detected regions from image processing and identifies the
 primary region of interest representing the target object. Each input region is characterized by its top-left
 corner coordinates, dimensions, pixel count, and center of brightness. The module employs a multi-stage algorithm to
-select or merge regions based on size, spatial proximity, and optional windowing constraints.
+select or merge regions based on input rank, spatial proximity, and optional windowing constraints.
 
-The algorithm first applies spatial windowing to restrict the search area, then orders regions by pixel count as
-a proxy for brightness or significance. When multiple regions are detected in close proximity, the module computes
+The algorithm first applies spatial windowing to restrict the search area. Regions keep their input order, the
+ranking from ``regionsOfInterestPrune``, most significant first. When multiple regions are detected in close proximity, the module computes
 a weighted barycenter and merges them into a composite region, addressing scenarios where a single object is
 fragmented across multiple detections due to saturation or image processing artifacts.
 
@@ -100,7 +100,7 @@ Module Assumptions and Limitations
 
 The module implementation relies on the following assumptions regarding input data and operating conditions:
 
-#. Region pixel count provides a monotonic relationship with target brightness or significance within each frame
+#. Input regions are ranked most significant first, as ``regionsOfInterestPrune`` publishes them
 #. Input region centers of brightness are expressed in a consistent image coordinate frame
 
 **Operational Limitations:**
@@ -141,14 +141,13 @@ Detailed Module Description
 Algorithm Overview
 ^^^^^^^^^^^^^^^^^^
 
-The region identification algorithm implements a five-stage processing pipeline that transforms multiple detected
+The region identification algorithm implements a four-stage processing pipeline that transforms multiple detected
 regions into a single identified target:
 
 1. **Spatial Windowing**: Applies optional rectangular masking to filter regions based on their center of brightness position relative to user-defined bounds
-2. **Region Ordering**: Sorts valid regions by descending pixel count, prioritizing brighter or larger detections
-3. **Barycentric Analysis**: Computes the pixel-weighted center of mass across all valid regions
-4. **Proximity Classification**: Identifies regions within a specified separation distance from the barycenter
-5. **Target Selection**: Selects the largest individual region or merges multiple proximate regions based on proximity analysis
+2. **Barycentric Analysis**: Computes the pixel-weighted center of mass across all valid regions
+3. **Proximity Classification**: Identifies regions within a specified separation distance from the barycenter
+4. **Target Selection**: Selects the first valid region or merges multiple proximate regions based on proximity analysis
 
 This pipeline enables robust target identification in scenarios where detection algorithms may fragment a single
 physical object into multiple regions, while maintaining the ability to discriminate between genuinely distinct
@@ -181,15 +180,13 @@ Note that boundary pixels are excluded from the valid region. When no window is 
 dimension is zero), the algorithm defaults to considering the entire image frame, effectively
 disabling spatial filtering.
 
-Region Ordering and Selection
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+Region Selection
+^^^^^^^^^^^^^^^^
 
-Following spatial windowing, valid regions are sorted in descending order by pixel count. This ordering assumes
-that pixel count serves as a reliable proxy for target brightness or significance, with larger detected regions
-corresponding to more prominent objects in the scene. Regions with equal pixel counts keep their input order, so
-the earlier input slot wins a tie.
+Regions are not reordered: they keep their input order, the ranking from ``regionsOfInterestPrune``. When no
+merge occurs, the first valid region in that order is selected.
 
-Prior to sorting, regions are filtered against a minimum detection threshold to eliminate noise and spurious
+Regions are first filtered against a minimum detection threshold to eliminate noise and spurious
 detections. The set of valid regions is defined as:
 
 .. math::
@@ -232,7 +229,7 @@ norm. This count determines the subsequent merging behavior:
     * - Condition
       - Action
     * - :math:`N_{\mathrm{close}} < 2`
-      - Return the largest region, as only one significant region exists
+      - Return the first valid region, as only one significant region exists
     * - :math:`N_{\mathrm{close}} \geq 2`
       - Merge all valid regions into a composite region centered at the barycenter
 
