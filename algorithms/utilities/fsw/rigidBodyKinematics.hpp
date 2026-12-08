@@ -37,32 +37,6 @@ Eigen::Vector3<ScalarT> mrpSwitch(const Eigen::Vector3<ScalarT>& mrp, const Scal
 }
 
 /**
- * Return the matrix which relates the derivative of mrp vector Q to the body angular velocity vector
- * omega = 4 [B(Q)]^(-1) dQ/dt
- * @param mrp Eigen::Vector3d
- * @return Eigen::Matrix3d
- */
-template <typename ScalarT>
-Eigen::Matrix3<ScalarT> binvMrp(const Eigen::Vector3<ScalarT>& mrp) {
-    Eigen::Matrix3<ScalarT> Binv;
-
-    ScalarT dotProd = mrp.dot(mrp);
-    ScalarT denom = (1 + dotProd) * (1 + dotProd);
-
-    Binv(0, 0) = 1 - dotProd + 2 * mrp(0) * mrp(0);
-    Binv(0, 1) = 2 * (mrp(0) * mrp(1) + mrp(2));
-    Binv(0, 2) = 2 * (mrp(0) * mrp(2) - mrp(1));
-    Binv(1, 0) = 2 * (mrp(1) * mrp(0) - mrp(2));
-    Binv(1, 1) = 1 - dotProd + 2 * mrp(1) * mrp(1);
-    Binv(1, 2) = 2 * (mrp(1) * mrp(2) + mrp(0));
-    Binv(2, 0) = 2 * (mrp(2) * mrp(0) + mrp(1));
-    Binv(2, 1) = 2 * (mrp(2) * mrp(1) - mrp(0));
-    Binv(2, 2) = 1 - dotProd + 2 * mrp(2) * mrp(2);
-
-    return Binv / denom;
-}
-
-/**
  * Compute the matrix [B(sigma)] that maps the angular velocity to the MRP time derivative:
  *   d(sigma)/dt = 1/4 [B(sigma)] omega
  *   [B(sigma)] = (1 - |sigma|^2) I + 2 [sigma~] + 2 sigma sigma^T
@@ -87,6 +61,20 @@ Eigen::Matrix3<ScalarT> bmatMrp(const Eigen::Vector3<ScalarT>& mrp) {
     B(2, 2) = 1 - mrp.dot(mrp) + 2 * mrp(2) * mrp(2);
 
     return B;
+}
+
+/**
+ * Compute the inverse of [B(sigma)], which maps the MRP time derivative to the angular velocity:
+ *   omega = 4 [B(sigma)]^-1 d(sigma)/dt
+ * Since [B] [B]^T = (1 + |sigma|^2)^2 I, the inverse is [B]^T / (1 + |sigma|^2)^2, with [B] from bmatMrp.
+ *
+ * @param mrp [-] MRP set of a frame relative to a reference frame
+ * @return [-] matrix [B(sigma)]^-1
+ */
+template <typename ScalarT>
+Eigen::Matrix3<ScalarT> binvMrp(const Eigen::Vector3<ScalarT>& mrp) {
+    const ScalarT onePlusMrpSquared = ScalarT(1) + mrp.squaredNorm();
+    return bmatMrp(mrp).transpose() / (onePlusMrpSquared * onePlusMrpSquared);
 }
 
 /**

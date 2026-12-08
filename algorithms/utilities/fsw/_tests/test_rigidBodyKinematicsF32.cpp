@@ -274,28 +274,6 @@ class BMatrixTypedTest : public ::testing::Test {
 
 TYPED_TEST_SUITE(BMatrixTypedTest, FloatingPointTypes);
 
-TYPED_TEST(BMatrixTypedTest, BinvMrp) {
-    auto mrp = this->randVec3();
-    TypeParam expectedArray[3][3] = {};
-    if constexpr (std::is_same_v<TypeParam, float>) {
-        BinvMRP_float(mrp.data(), expectedArray);
-    } else {
-        BinvMRP(mrp.data(), expectedArray);
-    }
-    auto expected = cArray33ToEigenMatrix33(expectedArray);
-
-    TypeParam const tolerance = rotationParameterTolerance(mrp);
-    TypeParam const eps = std::numeric_limits<TypeParam>::epsilon();
-    Eigen::Matrix<TypeParam, 3, 3> const scaledBinv = (1 + mrp.dot(mrp)) * (1 + mrp.dot(mrp)) * binvMrp(mrp);
-    Eigen::Matrix<TypeParam, 3, 3> const transposeBmat = bmatMrp(mrp).transpose();
-    TypeParam const scaledRelativeError = (scaledBinv - transposeBmat).norm() / (transposeBmat.norm() + eps);
-    EXPECT_LT(scaledRelativeError, tolerance);
-
-    auto m = binvMrp(mrp);
-    TypeParam const relativeBinvError = (m - expected).norm() / (expected.norm() + eps);
-    EXPECT_LT(relativeBinvError, tolerance);
-}
-
 // ---------------------------------------------------------------------------
 // bmatMrp: computes [B(sigma)] = (1 - |sigma|^2) I + 2 [sigma~] + 2 sigma sigma^T.
 // ---------------------------------------------------------------------------
@@ -400,6 +378,102 @@ TYPED_TEST(BMatrixTypedTest, BdotMrp) {
     TypeParam const eps = std::numeric_limits<TypeParam>::epsilon();
     TypeParam const relativeError = (bmatDotMrp(mrp, dmrp) - expected).norm() / (expected.norm() + eps);
     EXPECT_LT(relativeError, tolerance);
+}
+
+// ---------------------------------------------------------------------------
+// binvMrp: computes B^-1 = B^T / (1 + |sigma|^2)^2.
+// ---------------------------------------------------------------------------
+// Construct the analytical inverse B-matrix entry by entry,
+// independently of bmatMrp and binvMrp.
+template <typename T>
+Eigen::Matrix3<T> formulaBinvMrp(const Eigen::Vector3<T>& mrp) {
+    T const dotProd = mrp.dot(mrp);
+    T const denom = (1 + dotProd) * (1 + dotProd);
+    Eigen::Matrix3<T> binv;
+    binv(0, 0) = 1 - dotProd + 2 * mrp(0) * mrp(0);
+    binv(0, 1) = 2 * (mrp(0) * mrp(1) + mrp(2));
+    binv(0, 2) = 2 * (mrp(0) * mrp(2) - mrp(1));
+    binv(1, 0) = 2 * (mrp(1) * mrp(0) - mrp(2));
+    binv(1, 1) = 1 - dotProd + 2 * mrp(1) * mrp(1);
+    binv(1, 2) = 2 * (mrp(1) * mrp(2) + mrp(0));
+    binv(2, 0) = 2 * (mrp(2) * mrp(0) + mrp(1));
+    binv(2, 1) = 2 * (mrp(2) * mrp(1) - mrp(0));
+    binv(2, 2) = 1 - dotProd + 2 * mrp(2) * mrp(2);
+    return binv / denom;
+}
+
+// Compare binvMrp with the entry-by-entry reference, and check [B]^-1 [B] = I, for random MRP sets with components
+// in [-2, 2], so principal and shadow sets are both covered.
+TYPED_TEST(BMatrixTypedTest, binvMrpMatchesFormulaReference) {
+    using T = TypeParam;
+    using Vec3 = Eigen::Vector3<T>;
+    using Mat3 = Eigen::Matrix3<T>;
+    T const tolerance = T(10) * std::numeric_limits<T>::epsilon();
+
+    std::uniform_real_distribution<T> componentDist(T(-2), T(2));
+    for (int i = 0; i < 1000; ++i) {
+        Vec3 const mrp(componentDist(this->generator), componentDist(this->generator), componentDist(this->generator));
+        auto const analyticalReference = formulaBinvMrp(mrp);
+        auto const result = binvMrp(mrp);
+
+        EXPECT_LT(relativeErrorNorm(result, analyticalReference), tolerance);
+
+        // Verify the inverse property: B^-1 * B = I.
+        Mat3 const product = result * bmatMrp(mrp);
+        Mat3 const expected = Mat3::Identity();
+
+        EXPECT_LT(relativeErrorNorm(product, expected), tolerance);
+    }
+}
+
+// Verify the C++ inverse B-matrix against the legacy C implementation.
+TYPED_TEST(BMatrixTypedTest, binvMrpMatchesCReference) {
+    auto mrp = this->randVec3();
+    TypeParam cReferenceArray[3][3] = {};
+
+    // Compute the legacy C reference.
+    if constexpr (std::is_same_v<TypeParam, float>) {
+        BinvMRP_float(mrp.data(), cReferenceArray);
+    } else {
+        BinvMRP(mrp.data(), cReferenceArray);
+    }
+
+    auto const cReference = cArray33ToEigenMatrix33(cReferenceArray);
+
+    // Compute the result using the C++ implementation.
+    auto const result = binvMrp(mrp);
+
+    TypeParam const tolerance = rotationParameterTolerance(mrp);
+    TypeParam const eps = std::numeric_limits<TypeParam>::epsilon();
+
+    TypeParam const relativeError = (result - cReference).norm() / (cReference.norm() + eps);
+
+    EXPECT_LT(relativeError, tolerance);
+}
+
+// At the zero MRP set, [B] = I, so [B]^-1 = I.
+TYPED_TEST(BMatrixTypedTest, binvMrpAtZeroIsIdentity) {
+    using T = TypeParam;
+
+    EXPECT_EQ(binvMrp(Eigen::Vector3<T>::Zero().eval()), Eigen::Matrix3<T>::Identity());
+}
+
+// Verify the inverse B-matrix against a manually calculated
+// result for sigma = (0.5, 0, 0).
+TYPED_TEST(BMatrixTypedTest, binvMrpKnownValue) {
+    using T = TypeParam;
+    using Vec3 = Eigen::Vector3<T>;
+    using Mat3 = Eigen::Matrix3<T>;
+
+    Vec3 const mrp(T(0.5), T(0), T(0));
+
+    Mat3 expected;
+    expected << T(0.8), T(0), T(0), T(0), T(0.48), T(0.64), T(0), T(-0.64), T(0.48);
+
+    Mat3 const result = binvMrp(mrp);
+    T const tolerance = T(10) * std::numeric_limits<T>::epsilon();
+
+    EXPECT_TRUE(result.isApprox(expected, tolerance));
 }
 
 // DCM to representations test
