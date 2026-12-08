@@ -8,8 +8,7 @@
 // ---------------------------------------------------------------------------
 
 TEST(MrpRotationTest, RegressionStaticFrame) {
-    regressionTestMrpRotation(/* sigma_RcR0 = */ Eigen::Vector3f{0.3F, 0.5F, 0.0F},
-                              /* sigma_RpRc = */ Eigen::Vector3f{0.05F, 0.0F, -0.02F},
+    regressionTestMrpRotation(/* sigma_RpR0 = */ Eigen::Vector3f{0.3F, 0.5F, -0.2F},
                               /* spinAxis_Rp = */ Eigen::Vector3f::UnitX(),
                               /* spinRate = */ 0.0017453F,
                               /* sigma_R0N = */ Eigen::Vector3f{0.1F, 0.2F, 0.3F},
@@ -20,8 +19,7 @@ TEST(MrpRotationTest, RegressionStaticFrame) {
 }
 
 TEST(MrpRotationTest, RegressionSpinningInputFrame) {
-    regressionTestMrpRotation(/* sigma_RcR0 = */ Eigen::Vector3f{0.0F, 0.0F, 0.0F},
-                              /* sigma_RpRc = */ Eigen::Vector3f{0.0F, 0.1F, 0.0F},
+    regressionTestMrpRotation(/* sigma_RpR0 = */ Eigen::Vector3f{0.0F, -0.2F, 0.1F},
                               /* spinAxis_Rp = */ Eigen::Vector3f{0.01F, -0.005F, 0.002F}.stableNormalized(),
                               /* spinRate = */ -0.0113578F,
                               /* sigma_R0N = */ Eigen::Vector3f{0.05F, 0.05F, 0.0F},
@@ -35,78 +33,108 @@ TEST(MrpRotationTest, RegressionSpinningInputFrame) {
 // Setup tests: Config validators and constructor behavior.
 // ---------------------------------------------------------------------------
 
-TEST(MrpRotationConfigTest, RejectsNonFiniteSigma_RcR0) {
-    const Eigen::Vector3f bad{std::nanf(""), 0.0F, 0.0F};
-    const Eigen::Vector3f good = Eigen::Vector3f::Zero();
+TEST(MrpRotationConfigTest, RejectsNonFiniteSigma_RpR0) {
+    const Eigen::Vector3f badSigmas[] = {
+        Eigen::Vector3f{std::nanf(""), 0.0F, 0.0F},
+        Eigen::Vector3f{0.0F, -std::numeric_limits<float>::infinity(), 0.0F},
+        Eigen::Vector3f{0.0F, 0.0F, std::numeric_limits<float>::infinity()},
+    };
     const Eigen::Vector3f axis = Eigen::Vector3f::UnitX();
-    EXPECT_THROW(MrpRotationConfig::create(bad, good, axis, /* spinRate = */ 0.0F, /* controlPeriod = */ 0.5F),
-                 fsw::invalid_argument);
+    for (const Eigen::Vector3f& bad : badSigmas) {
+        EXPECT_THROW(MrpRotationConfig::create(bad, axis, /* spinRate = */ 0.0F, /* controlPeriod = */ 0.5F),
+                     fsw::invalid_argument);
+    }
 }
 
-TEST(MrpRotationConfigTest, RejectsNonFiniteSigma_RpRc) {
-    const Eigen::Vector3f bad{0.0F, 0.0F, std::numeric_limits<float>::infinity()};
+TEST(MrpRotationConfigTest, RejectsNonFiniteSpinAxis) {
     const Eigen::Vector3f good = Eigen::Vector3f::Zero();
-    const Eigen::Vector3f axis = Eigen::Vector3f::UnitX();
-    EXPECT_THROW(MrpRotationConfig::create(good, bad, axis, /* spinRate = */ 0.0F, /* controlPeriod = */ 0.5F),
-                 fsw::invalid_argument);
+    const Eigen::Vector3f badAxes[] = {
+        Eigen::Vector3f{std::nanf(""), 0.0F, 0.0F},
+        Eigen::Vector3f{0.0F, std::numeric_limits<float>::infinity(), 0.0F},
+    };
+    for (const Eigen::Vector3f& bad : badAxes) {
+        EXPECT_THROW(MrpRotationConfig::create(good, bad, /* spinRate = */ 0.0F, /* controlPeriod = */ 0.5F),
+                     fsw::invalid_argument);
+        EXPECT_THROW(MrpRotationConfig::create(good, bad, /* spinRate = */ 0.01F, /* controlPeriod = */ 0.5F),
+                     fsw::invalid_argument);
+    }
 }
 
-TEST(MrpRotationConfigTest, RejectsNonFiniteOrNonUnitSpinAxis) {
+TEST(MrpRotationConfigTest, RejectsNonUnitSpinAxisWhenRateIsNonzero) {
     const Eigen::Vector3f good = Eigen::Vector3f::Zero();
     const Eigen::Vector3f badAxes[] = {
         Eigen::Vector3f::Zero(),
         1.002F * Eigen::Vector3f::UnitY(),
         0.998F * Eigen::Vector3f::UnitY(),
-        Eigen::Vector3f{std::nanf(""), 0.0F, 0.0F},
-        Eigen::Vector3f{0.0F, std::numeric_limits<float>::infinity(), 0.0F},
     };
     for (const Eigen::Vector3f& bad : badAxes) {
-        EXPECT_THROW(MrpRotationConfig::create(good, good, bad, /* spinRate = */ 0.0F, /* controlPeriod = */ 0.5F),
+        EXPECT_THROW(MrpRotationConfig::create(good, bad, /* spinRate = */ 0.01F, /* controlPeriod = */ 0.5F),
+                     fsw::invalid_argument);
+        EXPECT_THROW(MrpRotationConfig::create(good, bad, /* spinRate = */ -0.01F, /* controlPeriod = */ 0.5F),
                      fsw::invalid_argument);
     }
+}
+
+// With zero rate, the spin axis has no effect: create() accepts a zero or non-unit axis and stores a zero axis.
+TEST(MrpRotationConfigTest, AcceptsZeroOrNonUnitSpinAxisWhenRateIsZero) {
+    const Eigen::Vector3f good = Eigen::Vector3f::Zero();
+    const Eigen::Vector3f axes[] = {
+        Eigen::Vector3f::Zero(),
+        1.002F * Eigen::Vector3f::UnitY(),
+        Eigen::Vector3f{3.0F, -4.0F, 12.0F},
+        Eigen::Vector3f::UnitZ(),
+    };
+    for (const Eigen::Vector3f& axis : axes) {
+        const auto cfg = MrpRotationConfig::create(good, axis, /* spinRate = */ 0.0F, /* controlPeriod = */ 0.5F);
+        EXPECT_TRUE(cfg.getSpinAxis_Rp().isZero(/* prec = */ 0.0F));
+    }
+}
+
+// A zero spin axis with zero rate gives a finite output that holds the offset input reference.
+TEST(MrpRotationTest, ZeroRateWithZeroSpinAxisGivesFiniteOutput) {
+    propertyZeroRateAcceptsAnyFiniteSpinAxis(/* sigma_RpR0 = */ {0.3F, -0.4F, 0.2F},
+                                             /* spinAxis_Rp = */ {0.0F, 0.0F, 0.0F},
+                                             /* sigma_R0N = */ {0.1F, 0.2F, -0.3F},
+                                             /* omega_R0N_N = */ {0.05F, -0.02F, 0.01F});
 }
 
 TEST(MrpRotationConfigTest, RejectsNonFiniteSpinRate) {
     const Eigen::Vector3f good = Eigen::Vector3f::Zero();
     const Eigen::Vector3f axis = Eigen::Vector3f::UnitX();
-    EXPECT_THROW(MrpRotationConfig::create(good, good, axis, std::nanf(""), /* controlPeriod = */ 0.5F),
+    EXPECT_THROW(MrpRotationConfig::create(good, axis, std::nanf(""), /* controlPeriod = */ 0.5F),
                  fsw::invalid_argument);
-    EXPECT_THROW(MrpRotationConfig::create(
-                     good, good, axis, -std::numeric_limits<float>::infinity(), /* controlPeriod = */ 0.5F),
-                 fsw::invalid_argument);
+    EXPECT_THROW(
+        MrpRotationConfig::create(good, axis, -std::numeric_limits<float>::infinity(), /* controlPeriod = */ 0.5F),
+        fsw::invalid_argument);
 }
 
 TEST(MrpRotationConfigTest, RejectsNonPositiveControlPeriod) {
     const Eigen::Vector3f good = Eigen::Vector3f::Zero();
     const Eigen::Vector3f axis = Eigen::Vector3f::UnitX();
-    EXPECT_THROW(MrpRotationConfig::create(good, good, axis, /* spinRate = */ 0.0F, /* controlPeriod = */ 0.0F),
+    EXPECT_THROW(MrpRotationConfig::create(good, axis, /* spinRate = */ 0.0F, /* controlPeriod = */ 0.0F),
                  fsw::invalid_argument);
-    EXPECT_THROW(MrpRotationConfig::create(good, good, axis, /* spinRate = */ 0.0F, /* controlPeriod = */ -0.1F),
+    EXPECT_THROW(MrpRotationConfig::create(good, axis, /* spinRate = */ 0.0F, /* controlPeriod = */ -0.1F),
                  fsw::invalid_argument);
-    EXPECT_THROW(
-        MrpRotationConfig::create(good, good, axis, /* spinRate = */ 0.0F, /* controlPeriod = */ std::nanf("")),
-        fsw::invalid_argument);
+    EXPECT_THROW(MrpRotationConfig::create(good, axis, /* spinRate = */ 0.0F, /* controlPeriod = */ std::nanf("")),
+                 fsw::invalid_argument);
 }
 
 TEST(MrpRotationConfigTest, AcceptsFiniteInputs) {
-    EXPECT_NO_THROW(MrpRotationConfig::create(/* sigma_RcR0 = */ Eigen::Vector3f{0.1F, 0.2F, 0.3F},
-                                              /* sigma_RpRc = */ Eigen::Vector3f{-0.1F, 0.0F, 0.05F},
+    EXPECT_NO_THROW(MrpRotationConfig::create(/* sigma_RpR0 = */ Eigen::Vector3f{0.1F, 0.2F, 0.3F},
                                               /* spinAxis_Rp = */ Eigen::Vector3f{0.6F, 0.0F, -0.8F},
                                               /* spinRate = */ -0.02F,
                                               /* controlPeriod = */ 0.5F));
 }
 
 TEST(MrpRotationConfigTest, GettersRoundTrip) {
-    const Eigen::Vector3f sigma_RcR0{0.1F, 0.2F, 0.3F};
-    const Eigen::Vector3f sigma_RpRc{-0.1F, 0.0F, 0.05F};
+    const Eigen::Vector3f sigma_RpR0{0.1F, 0.2F, 0.3F};
     const Eigen::Vector3f spinAxis_Rp{0.0F, 0.6F, 0.8F};
     constexpr float spinRate = -0.03F;
     constexpr float controlPeriod = 0.25F;
-    const auto cfg = MrpRotationConfig::create(sigma_RcR0, sigma_RpRc, spinAxis_Rp, spinRate, controlPeriod);
+    const auto cfg = MrpRotationConfig::create(sigma_RpR0, spinAxis_Rp, spinRate, controlPeriod);
 
     for (int i = 0; i < 3; ++i) {
-        EXPECT_FLOAT_EQ(cfg.getSigma_RcR0()(i), sigma_RcR0(i));
-        EXPECT_FLOAT_EQ(cfg.getSigma_RpRc()(i), sigma_RpRc(i));
+        EXPECT_FLOAT_EQ(cfg.getSigma_RpR0()(i), sigma_RpR0(i));
         EXPECT_FLOAT_EQ(cfg.getSpinAxis_Rp()(i), spinAxis_Rp(i));
     }
     EXPECT_FLOAT_EQ(cfg.getSpinRate(), spinRate);
@@ -117,8 +145,7 @@ TEST(MrpRotationConfigTest, GettersRoundTrip) {
 TEST(MrpRotationConfigTest, SpinAxisStoredNormalized) {
     const Eigen::Vector3f direction = Eigen::Vector3f{1.0F, -2.0F, 2.0F}.stableNormalized();
     const Eigen::Vector3f nearUnitAxis = 1.0009F * direction;
-    const auto cfg = MrpRotationConfig::create(Eigen::Vector3f::Zero(),
-                                               Eigen::Vector3f::Zero(),
+    const auto cfg = MrpRotationConfig::create(/* sigma_RpR0 = */ Eigen::Vector3f::Zero(),
                                                nearUnitAxis,
                                                /* spinRate = */ 0.01F,
                                                /* controlPeriod = */ 0.5F);
@@ -129,61 +156,56 @@ TEST(MrpRotationConfigTest, SpinAxisStoredNormalized) {
     }
 }
 
-// create() bounds both offset MRPs to the principal set: an MRP with norm > 1 is stored as its shadow-set
+// create() bounds the pointing offset to the principal set: an MRP with norm > 1 is stored as its shadow-set
 // representative (-sigma / |sigma|^2), which has norm <= 1.
-TEST(MrpRotationConfigTest, OffsetsSwitchedToShadowSetWhenNormExceedsOne) {
+TEST(MrpRotationConfigTest, OffsetSwitchedToShadowSetWhenNormExceedsOne) {
     const Eigen::Vector3f largeSigma{0.8F, 0.6F, 0.6F};  // |sigma|^2 = 1.36 > 1
     ASSERT_GT(largeSigma.stableNorm(), 1.0F) << "Test setup: MRP must exceed the norm-1 boundary";
     const Eigen::Vector3f expectedShadow = -largeSigma / largeSigma.squaredNorm();
 
     const auto cfg = MrpRotationConfig::create(largeSigma,
-                                               largeSigma,
                                                /* spinAxis_Rp = */ Eigen::Vector3f::UnitX(),
                                                /* spinRate = */ 0.0F,
                                                /* controlPeriod = */ 0.5F);
 
     for (int i = 0; i < 3; ++i) {
-        EXPECT_FLOAT_EQ(cfg.getSigma_RcR0()(i), expectedShadow(i));
-        EXPECT_FLOAT_EQ(cfg.getSigma_RpRc()(i), expectedShadow(i));
+        EXPECT_FLOAT_EQ(cfg.getSigma_RpR0()(i), expectedShadow(i));
     }
 }
 
-// Offset MRPs already within the principal set (norm <= 1) are stored unchanged.
-TEST(MrpRotationConfigTest, OffsetsWithinBoundStoredUnchanged) {
-    const Eigen::Vector3f sigma_RcR0{0.3F, -0.4F, 0.2F};
-    const Eigen::Vector3f sigma_RpRc{-0.1F, 0.2F, 0.0F};
-    ASSERT_LE(sigma_RcR0.stableNorm(), 1.0F);
-    ASSERT_LE(sigma_RpRc.stableNorm(), 1.0F);
+// A pointing offset already within the principal set (norm <= 1) is stored unchanged.
+TEST(MrpRotationConfigTest, OffsetWithinBoundStoredUnchanged) {
+    const Eigen::Vector3f sigma_RpR0{0.3F, -0.4F, 0.2F};
+    ASSERT_LE(sigma_RpR0.stableNorm(), 1.0F);
 
-    const auto cfg = MrpRotationConfig::create(sigma_RcR0,
-                                               sigma_RpRc,
+    const auto cfg = MrpRotationConfig::create(sigma_RpR0,
                                                /* spinAxis_Rp = */ Eigen::Vector3f::UnitX(),
                                                /* spinRate = */ 0.0F,
                                                /* controlPeriod = */ 0.5F);
     for (int i = 0; i < 3; ++i) {
-        EXPECT_FLOAT_EQ(cfg.getSigma_RcR0()(i), sigma_RcR0(i));
-        EXPECT_FLOAT_EQ(cfg.getSigma_RpRc()(i), sigma_RpRc(i));
+        EXPECT_FLOAT_EQ(cfg.getSigma_RpR0()(i), sigma_RpR0(i));
     }
 }
 
 TEST(MrpRotationConfigTest, IsValidValidatorsHonorContracts) {
-    EXPECT_TRUE(MrpRotationConfig::isValidSigma_RcR0(Eigen::Vector3f{0.0F, 0.0F, 0.0F}));
-    EXPECT_TRUE(MrpRotationConfig::isValidSigma_RcR0(Eigen::Vector3f{1.5F, -2.0F, 3.5F}));
-    EXPECT_FALSE(MrpRotationConfig::isValidSigma_RcR0(Eigen::Vector3f{std::nanf(""), 0.0F, 0.0F}));
-
-    EXPECT_TRUE(MrpRotationConfig::isValidSigma_RpRc(Eigen::Vector3f{0.0F, 0.0F, 0.0F}));
-    EXPECT_TRUE(MrpRotationConfig::isValidSigma_RpRc(Eigen::Vector3f{-1.5F, 2.0F, 0.5F}));
-    EXPECT_FALSE(MrpRotationConfig::isValidSigma_RpRc(Eigen::Vector3f{0.0F, std::nanf(""), 0.0F}));
-
-    EXPECT_TRUE(MrpRotationConfig::isValidSpinAxis_Rp(Eigen::Vector3f::UnitZ()));
-    EXPECT_TRUE(MrpRotationConfig::isValidSpinAxis_Rp(1.0009F * Eigen::Vector3f::UnitZ()));
-    EXPECT_TRUE(MrpRotationConfig::isValidSpinAxis_Rp(0.9991F * Eigen::Vector3f::UnitZ()));
-    EXPECT_FALSE(MrpRotationConfig::isValidSpinAxis_Rp(1.0011F * Eigen::Vector3f::UnitZ()));
-    EXPECT_FALSE(MrpRotationConfig::isValidSpinAxis_Rp(0.9989F * Eigen::Vector3f::UnitZ()));
-    EXPECT_FALSE(MrpRotationConfig::isValidSpinAxis_Rp(Eigen::Vector3f::Zero()));
-    EXPECT_FALSE(MrpRotationConfig::isValidSpinAxis_Rp(Eigen::Vector3f{std::nanf(""), 0.0F, 0.0F}));
+    EXPECT_TRUE(MrpRotationConfig::isValidSigma_RpR0(Eigen::Vector3f{0.0F, 0.0F, 0.0F}));
+    EXPECT_TRUE(MrpRotationConfig::isValidSigma_RpR0(Eigen::Vector3f{1.5F, -2.0F, 3.5F}));
+    EXPECT_FALSE(MrpRotationConfig::isValidSigma_RpR0(Eigen::Vector3f{std::nanf(""), 0.0F, 0.0F}));
     EXPECT_FALSE(
-        MrpRotationConfig::isValidSpinAxis_Rp(Eigen::Vector3f{0.0F, 0.0F, std::numeric_limits<float>::infinity()}));
+        MrpRotationConfig::isValidSigma_RpR0(Eigen::Vector3f{0.0F, 0.0F, -std::numeric_limits<float>::infinity()}));
+
+    EXPECT_TRUE(MrpRotationConfig::isValidSpinAxis_Rp(Eigen::Vector3f::UnitZ(), /* spinRate = */ 0.1F));
+    EXPECT_TRUE(MrpRotationConfig::isValidSpinAxis_Rp(1.0009F * Eigen::Vector3f::UnitZ(), /* spinRate = */ 0.1F));
+    EXPECT_TRUE(MrpRotationConfig::isValidSpinAxis_Rp(0.9991F * Eigen::Vector3f::UnitZ(), /* spinRate = */ -0.1F));
+    EXPECT_FALSE(MrpRotationConfig::isValidSpinAxis_Rp(1.0011F * Eigen::Vector3f::UnitZ(), /* spinRate = */ 0.1F));
+    EXPECT_FALSE(MrpRotationConfig::isValidSpinAxis_Rp(0.9989F * Eigen::Vector3f::UnitZ(), /* spinRate = */ -0.1F));
+    EXPECT_FALSE(MrpRotationConfig::isValidSpinAxis_Rp(Eigen::Vector3f::Zero(), /* spinRate = */ 0.1F));
+    EXPECT_TRUE(MrpRotationConfig::isValidSpinAxis_Rp(Eigen::Vector3f::Zero(), /* spinRate = */ 0.0F));
+    EXPECT_TRUE(MrpRotationConfig::isValidSpinAxis_Rp(1.0011F * Eigen::Vector3f::UnitZ(), /* spinRate = */ 0.0F));
+    EXPECT_FALSE(
+        MrpRotationConfig::isValidSpinAxis_Rp(Eigen::Vector3f{std::nanf(""), 0.0F, 0.0F}, /* spinRate = */ 0.0F));
+    EXPECT_FALSE(MrpRotationConfig::isValidSpinAxis_Rp(
+        Eigen::Vector3f{0.0F, 0.0F, std::numeric_limits<float>::infinity()}, /* spinRate = */ 0.1F));
 
     EXPECT_TRUE(MrpRotationConfig::isValidSpinRate(0.0F));
     EXPECT_TRUE(MrpRotationConfig::isValidSpinRate(0.5F));
@@ -204,35 +226,31 @@ TEST(MrpRotationConfigTest, IsValidValidatorsHonorContracts) {
 // ---------------------------------------------------------------------------
 
 TEST(MrpRotationTest, OutputIsFiniteSmallInputs) {
-    propertyOutputIsFinite(/* sigma_RcR0 = */ {0.1F, -0.2F, 0.3F},
-                           /* sigma_RpRc = */ {0.0F, 0.05F, 0.0F},
+    propertyOutputIsFinite(/* sigma_RpR0 = */ {0.1F, -0.2F, 0.3F},
                            /* spinAxis_Rp = */ {1.0F, 0.0F, 0.0F},
                            /* spinRate = */ 0.01F);
 }
 
 TEST(MrpRotationTest, OutputIsFiniteLargeOmega) {
-    propertyOutputIsFinite(/* sigma_RcR0 = */ {0.0F, 0.0F, 0.0F},
-                           /* sigma_RpRc = */ {0.0F, 0.0F, 0.0F},
+    propertyOutputIsFinite(/* sigma_RpR0 = */ {0.0F, 0.0F, 0.0F},
                            /* spinAxis_Rp = */ Eigen::Vector3f{5.0F, -3.0F, 2.0F}.stableNormalized(),
                            /* spinRate = */ 6.164414F);
 }
 
-TEST(MrpRotationTest, SigmaRNEqualsSigmaRRpWhenOffsetsAndInputRefAreIdentity) {
-    propertySigmaRNEqualsSigmaRRpWhenOffsetsAndInputRefAreIdentity(
+TEST(MrpRotationTest, SigmaRNEqualsSigmaRRpWhenOffsetAndInputRefAreIdentity) {
+    propertySigmaRNEqualsSigmaRRpWhenOffsetAndInputRefAreIdentity(
         /* spinAxis_Rp = */ Eigen::Vector3f{0.05F, -0.02F, 0.01F}.stableNormalized(), /* spinRate = */ 0.054772F);
 }
 
 TEST(MrpRotationTest, SigmaRNNormLessOrEqualToOne) {
     // The rate is large enough that the 100-step run crosses the |sigma| = 1 shadow-switch boundary several times.
-    propertySigmaRNNormLessOrEqualToOne(/* sigma_RcR0 = */ {0.5F, 0.0F, 0.0F},
-                                        /* sigma_RpRc = */ {0.0F, 0.1F, 0.0F},
+    propertySigmaRNNormLessOrEqualToOne(/* sigma_RpR0 = */ {0.5F, 0.1F, 0.2F},
                                         /* spinAxis_Rp = */ Eigen::Vector3f{0.3F, 0.1F, -0.2F}.stableNormalized(),
                                         /* spinRate = */ 0.374166F);
 }
 
 TEST(MrpRotationTest, OmegaRNDecomposesCorrectly) {
-    propertyOmegaRNDecomposesCorrectly(/* sigma_RcR0 = */ {0.1F, 0.2F, -0.1F},
-                                       /* sigma_RpRc = */ {0.0F, -0.05F, 0.02F},
+    propertyOmegaRNDecomposesCorrectly(/* sigma_RpR0 = */ {0.1F, 0.2F, -0.1F},
                                        /* spinAxis_Rp = */ Eigen::Vector3f{0.05F, -0.03F, 0.02F}.stableNormalized(),
                                        /* spinRate = */ -0.061644F,
                                        /* sigma_R0N = */ {0.05F, 0.1F, 0.0F},
@@ -246,14 +264,12 @@ TEST(MrpRotationTest, OutputRefEqualsInputRefWhenRotationIsZero) {
 }
 
 TEST(MrpRotationTest, OutputEqualsOffsetInputRefWhenRateIsZero) {
-    propertyOutputEqualsOffsetInputRefWhenRateIsZero(/* sigma_RcR0 = */ {0.3F, -0.4F, 0.2F},
-                                                     /* sigma_RpRc = */ {0.0F, 0.0F, 0.0437F},
+    propertyOutputEqualsOffsetInputRefWhenRateIsZero(/* sigma_RpR0 = */ {0.3F, -0.4F, 0.2F},
                                                      /* sigma_R0N = */ {0.1F, 0.2F, -0.3F});
 }
 
 TEST(MrpRotationTest, RotationAxisFixedInInputRef) {
-    propertyRotationAxisFixedInInputRef(/* sigma_RcR0 = */ {0.3F, -0.4F, 0.2F},
-                                        /* sigma_RpRc = */ {0.0437F, 0.0F, 0.0F},
+    propertyRotationAxisFixedInInputRef(/* sigma_RpR0 = */ {0.3F, -0.4F, 0.2F},
                                         /* spinAxis_Rp = */ {1.0F, 0.0F, 0.0F},
                                         /* spinRate = */ 0.05F);
 }
@@ -264,8 +280,7 @@ TEST(MrpRotationTest, RotationAxisFixedInInputRef) {
 
 // Zero rate: the output attitude does not change across updates.
 TEST(MrpRotationTest, ZeroRateHoldsAttitude) {
-    const auto cfg = MrpRotationConfig::create(/* sigma_RcR0 = */ Eigen::Vector3f{0.2F, 0.3F, 0.4F},
-                                               /* sigma_RpRc = */ Eigen::Vector3f{0.0F, -0.1F, 0.0F},
+    const auto cfg = MrpRotationConfig::create(/* sigma_RpR0 = */ Eigen::Vector3f{0.2F, 0.3F, 0.4F},
                                                /* spinAxis_Rp = */ Eigen::Vector3f::UnitX(),
                                                /* spinRate = */ 0.0F,
                                                /* controlPeriod = */ 1.0F);
@@ -286,8 +301,7 @@ TEST(MrpRotationTest, ZeroRateHoldsAttitude) {
 
 // reInitialize() restarts the rotation at identity, so a second pass after reInitialize matches the first.
 TEST(MrpRotationTest, ReInitializeRestartsRotationForRepeatability) {
-    const auto cfg = MrpRotationConfig::create(/* sigma_RcR0 = */ Eigen::Vector3f{0.1F, -0.2F, 0.3F},
-                                               /* sigma_RpRc = */ Eigen::Vector3f{0.0F, 0.0F, 0.05F},
+    const auto cfg = MrpRotationConfig::create(/* sigma_RpR0 = */ Eigen::Vector3f{0.1F, -0.2F, 0.3F},
                                                /* spinAxis_Rp = */ Eigen::Vector3f::UnitX(),
                                                /* spinRate = */ 0.01F,
                                                /* controlPeriod = */ 0.5F);
@@ -314,15 +328,13 @@ TEST(MrpRotationTest, ReInitializeRestartsRotationForRepeatability) {
 }
 
 // After setConfig(cfgB) + reInitialize(), the algorithm behaves exactly like a new algorithm built from cfgB:
-// the rotation restarts at identity and the step uses cfgB's offsets, rate and controlPeriod.
+// the rotation restarts at identity and the step uses cfgB's pointing offset, rate and controlPeriod.
 TEST(MrpRotationTest, ReInitializeAfterSetConfigMatchesFreshAlgorithm) {
-    const auto cfgA = MrpRotationConfig::create(/* sigma_RcR0 = */ Eigen::Vector3f{0.1F, 0.0F, 0.0F},
-                                                /* sigma_RpRc = */ Eigen::Vector3f{0.0F, 0.0F, 0.0F},
+    const auto cfgA = MrpRotationConfig::create(/* sigma_RpR0 = */ Eigen::Vector3f{0.1F, -0.3F, 0.1F},
                                                 /* spinAxis_Rp = */ Eigen::Vector3f::UnitX(),
                                                 /* spinRate = */ 0.05F,
                                                 /* controlPeriod = */ 0.5F);
-    const auto cfgB = MrpRotationConfig::create(/* sigma_RcR0 = */ Eigen::Vector3f{0.0F, 0.5F, 0.0F},
-                                                /* sigma_RpRc = */ Eigen::Vector3f{0.0F, 0.0F, 0.1F},
+    const auto cfgB = MrpRotationConfig::create(/* sigma_RpR0 = */ Eigen::Vector3f{0.2F, 0.5F, 0.1F},
                                                 /* spinAxis_Rp = */ Eigen::Vector3f::UnitY(),
                                                 /* spinRate = */ -0.2F,
                                                 /* controlPeriod = */ 0.25F);
@@ -351,14 +363,13 @@ TEST(MrpRotationTest, ReInitializeAfterSetConfigMatchesFreshAlgorithm) {
 // algorithm that switches from offset 1 to offset 2 after k steps matches, from then on, an algorithm that
 // ran with offset 2 from the start.
 TEST(MrpRotationTest, SetConfigAppliesNewOffsetAndKeepsRotationPhase) {
-    const Eigen::Vector3f sigma_RcR0{0.2F, -0.1F, 0.3F};
     const Eigen::Vector3f spinAxis_Rp = Eigen::Vector3f{2.0F, 0.0F, 1.0F}.stableNormalized();
     constexpr float kSpinRate = 0.0223607F;
     constexpr float kControlPeriod = 0.5F;
     const auto cfg1 = MrpRotationConfig::create(
-        sigma_RcR0, /* sigma_RpRc = */ Eigen::Vector3f{0.0F, 0.0F, 0.0F}, spinAxis_Rp, kSpinRate, kControlPeriod);
+        /* sigma_RpR0 = */ Eigen::Vector3f{0.2F, -0.1F, 0.3F}, spinAxis_Rp, kSpinRate, kControlPeriod);
     const auto cfg2 = MrpRotationConfig::create(
-        sigma_RcR0, /* sigma_RpRc = */ Eigen::Vector3f{0.0437F, 0.0F, 0.0F}, spinAxis_Rp, kSpinRate, kControlPeriod);
+        /* sigma_RpR0 = */ Eigen::Vector3f{0.2437F, -0.1F, 0.3F}, spinAxis_Rp, kSpinRate, kControlPeriod);
 
     MrpRotationAlgorithm switched{cfg1};
     MrpRotationAlgorithm reference{cfg2};
@@ -388,26 +399,23 @@ TEST(MrpRotationTest, SetConfigAppliesNewOffsetAndKeepsRotationPhase) {
     }
 }
 
-// The body correction puts body -y on the target (input reference x-axis), the pointing offset tilts the
-// boresight 10 deg about body x, and the rate points along the target line in Rp axes. The boresight then
-// sweeps a cone around the target: constant 10 deg from it, reaching 20 deg from its start after half a turn.
+// The input reference already points the boresight, body -y, at the target. The pointing offset tilts the boresight
+// 10 deg about body x, and the spin axis points along the target line in Rp axes. The boresight then sweeps a cone
+// around the target: constant 10 deg from it, reaching 20 deg from its start after half a turn.
 TEST(MrpRotationTest, ConeAroundTargetKeepsConstantHalfAngle) {
     constexpr float halfAngle = 10.0F * std::numbers::pi_v<float> / 180.0F;
     constexpr float rate = 0.02F;
     constexpr float kControlPeriod = 0.5F;
     constexpr int kNumSteps = 2000;  // more than 3 turns
 
-    Eigen::Matrix3f dcm_RcR0;
-    dcm_RcR0 << 0.0F, 1.0F, 0.0F, -1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F;
-    const Eigen::Vector3f sigma_RcR0 = dcmToMrp(dcm_RcR0);
-    const Eigen::Vector3f sigma_RpRc = std::tan(halfAngle / 4.0F) * Eigen::Vector3f::UnitX();
+    const Eigen::Vector3f sigma_RpR0 = std::tan(halfAngle / 4.0F) * Eigen::Vector3f::UnitX();
     const Eigen::Vector3f boresight_B = -Eigen::Vector3f::UnitY();
-    const Eigen::Vector3f spinAxis_Rp = mrpToDcm(sigma_RpRc) * boresight_B;
+    const Eigen::Vector3f spinAxis_Rp = mrpToDcm(sigma_RpR0) * boresight_B;
 
-    const auto cfg = MrpRotationConfig::create(sigma_RcR0, sigma_RpRc, spinAxis_Rp, rate, kControlPeriod);
+    const auto cfg = MrpRotationConfig::create(sigma_RpR0, spinAxis_Rp, rate, kControlPeriod);
     MrpRotationAlgorithm alg{cfg};
 
-    const Eigen::Vector3f target_R0 = Eigen::Vector3f::UnitX();
+    const Eigen::Vector3f target_R0 = boresight_B;
     const MrpRotationAttRefInputs identityRef{};
 
     Eigen::Vector3f initialBoresight_R0 = Eigen::Vector3f::Zero();
@@ -436,10 +444,10 @@ TEST(MrpRotationTest, MrpShadowSwitchActivates) {
     const Eigen::Vector3f expectedShadow = -preSwitchSigma / preSwitchSigma.squaredNorm();
 
     const auto cfg = MrpRotationConfig::create(
-        Eigen::Vector3f::Zero(), Eigen::Vector3f::Zero(), spinAxis_Rp, kSpinRate, kControlPeriod);
+        /* sigma_RpR0 = */ Eigen::Vector3f::Zero(), spinAxis_Rp, kSpinRate, kControlPeriod);
     MrpRotationAlgorithm alg{cfg};
 
-    // Identity offsets and input reference make sigma_RN equal to the internal (post-switch) sigma_RRp.
+    // Identity pointing offset and input reference make sigma_RN equal to the internal (post-switch) sigma_RRp.
     const MrpRotationOutput out = alg.update(MrpRotationAttRefInputs{});
 
     EXPECT_LT(out.sigma_RN.stableNorm(), 1.0F);

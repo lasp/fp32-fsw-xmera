@@ -116,6 +116,7 @@ set(algorithms
     "regionsOfInterestPrune"
     "regionsOfInterestSelect"
     "cobConverter"
+    "attRefCorrection"
     "attTrackingError"
     "axisToGimbalAngles"
     "averageMimuData"
