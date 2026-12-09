@@ -82,6 +82,16 @@ inline ReferenceUndistortion undistortBrownConrady(const Eigen::Vector3d& distor
             {1.0, std::abs(xDistorted), std::abs(yDistorted), std::abs(x * kPolynomial), std::abs(y * kPolynomial)});
         if (std::isfinite(residualScale) &&
             std::max(std::abs(residualX), std::abs(residualY)) <= kResidualTolerance * residualScale) {
+            // Mirrors the fold rejection (forward-model Jacobian determinant <= 0).
+            const double kSlope = k1 + (2.0 * k2 * r2) + (3.0 * k3 * r2 * r2);
+            const double jxx = kPolynomial + (2.0 * x * x * kSlope) + (2.0 * p1 * y) + (6.0 * p2 * x);
+            const double jxy = (2.0 * x * y * kSlope) + (2.0 * p1 * x) + (2.0 * p2 * y);
+            const double jyx = (2.0 * x * y * kSlope) + (2.0 * p2 * y) + (2.0 * p1 * x);
+            const double jyy = kPolynomial + (2.0 * y * y * kSlope) + (2.0 * p2 * x) + (6.0 * p1 * y);
+            const double jacobianDeterminant = (jxx * jyy) - (jxy * jyx);
+            if (!std::isfinite(jacobianDeterminant) || jacobianDeterminant <= 0.0) {
+                break;
+            }
             return {{x, y, 1.0}, true};
         }
         if (iteration == kMaxIterations ||
