@@ -49,6 +49,7 @@
  */
 
 // Test-wide Helpers
+// Run typed tests in both single and double precision.
 using FloatingPointTypes = ::testing::Types<float, double>;
 
 // Numerical tolerance for C-reference comparisons and DCM orthogonality checks, in relativeErrorNorm units. It is
@@ -59,6 +60,8 @@ constexpr T referenceTolerance() {
     return T(32) * std::numeric_limits<T>::epsilon();
 }
 
+// Compute the normalized error between the actual and expected results.
+// Below an expected norm of 1, the metric behaves approximately as absolute error.
 template <typename DerivedA, typename DerivedB>
 typename DerivedA::Scalar relativeErrorNorm(Eigen::MatrixBase<DerivedA> const& actual,
                                             Eigen::MatrixBase<DerivedB> const& expected) {
@@ -69,11 +72,13 @@ typename DerivedA::Scalar relativeErrorNorm(Eigen::MatrixBase<DerivedA> const& a
     return (actual - expected).norm() / (scale + eps);
 }
 
+// Map a legacy C matrix to an Eigen matrix without copying its elements.
 template <typename T>
 Eigen::Map<Eigen::Matrix<T, 3, 3, Eigen::RowMajor> const> cArray33ToEigenMatrix33(T const (&array)[3][3]) {
     return Eigen::Map<Eigen::Matrix<T, 3, 3, Eigen::RowMajor> const>(&array[0][0]);
 }
 
+// Copy an Eigen matrix into a C array for use by the legacy reference functions.
 template <typename Derived, typename T>
 void eigenMatrix3ToCArray(Eigen::MatrixBase<Derived> const& mat, T out[3][3]) {
     for (int i = 0; i < 3; ++i) {
@@ -84,6 +89,8 @@ void eigenMatrix3ToCArray(Eigen::MatrixBase<Derived> const& mat, T out[3][3]) {
 }
 
 // Addition and subtraction of kinematic representation tests
+// Group the legacy C reference, C++ implementation, and DCM conversion
+// required to verify each addition or subtraction operation.
 template <typename T>
 struct AdditiveTestCase {
     std::string name;
@@ -92,6 +99,7 @@ struct AdditiveTestCase {
     std::function<Eigen::Matrix<T, 3, 3>(Eigen::Matrix<T, 3, 1>)> dcmFunc;
 };
 
+// Provide readable test-case descriptions for GTest output.
 template <typename T>
 std::ostream& operator<<(std::ostream& os, AdditiveTestCase<T> const& param) {
     os << param.name;
@@ -105,6 +113,8 @@ std::ostream& operator<<(std::ostream& os, AdditiveTestCase<T> const& param) {
     return os;
 }
 
+// Shared fixture for addition and subtraction tests, providing random
+// input vectors with components in [-pi, pi].
 template <typename T>
 class AdditiveTest : public ::testing::TestWithParam<AdditiveTestCase<T>> {
    public:
@@ -117,6 +127,7 @@ class AdditiveTest : public ::testing::TestWithParam<AdditiveTestCase<T>> {
     Vec3 randVec3() { return Vec3(dist(generator), dist(generator), dist(generator)); }
 };
 
+// Return the scalar precision name for test identification.
 template <typename T>
 std::string GetTypeName();
 
@@ -130,6 +141,7 @@ std::string GetTypeName<double>() {
     return "double";
 }
 
+// Generate a valid GTest parameter name including the scalar precision.
 template <typename T>
 std::string MakeNameWithType(AdditiveTestCase<T> const& testCase) {
     std::string name;
@@ -143,8 +155,8 @@ std::string MakeNameWithType(AdditiveTestCase<T> const& testCase) {
     return name + "_" + GetTypeName<T>();
 }
 
-// Switches a PRV with an angle above pi to the short rotation of the same attitude, angle - 2 pi about the same axis.
-// The C addPRV keeps the long rotation and addPrv returns the short one.
+// Convert the legacy PRV result to the shortest equivalent rotation (angle - 2 pi about the same axis when the angle is
+// above pi), matching the rotation convention of the C++ addPrv implementation.
 template <typename T>
 void toShortRotation(T* prv) {
     Eigen::Map<Eigen::Vector3<T>> vector(prv);
@@ -154,14 +166,18 @@ void toShortRotation(T* prv) {
     }
 }
 
+// Generate parameterized test names for single-precision cases.
 std::string AdditiveTestNameFloat(::testing::TestParamInfo<AdditiveTestCase<float>> const& info) {
     return MakeNameWithType<float>(info.param);
 }
 
+// Generate parameterized test names for double-precision cases.
 std::string AdditiveTestNameDouble(::testing::TestParamInfo<AdditiveTestCase<double>> const& info) {
     return MakeNameWithType<double>(info.param);
 }
 
+// Compare the C and C++ results using identical inputs and verify
+// the orthogonality of the DCM obtained from the C++ result.
 template <typename T>
 void runAdditiveTest(AdditiveTestCase<T> const& param,
                      Eigen::Matrix<T, 3, 1> const& a,
@@ -182,6 +198,7 @@ void runAdditiveTest(AdditiveTestCase<T> const& param,
     EXPECT_LT(relativeErrorNorm(result, expected), valueTolerance);
 }
 
+// Execute the parameterized additive tests in single precision.
 class AdditiveFloatTest : public AdditiveTest<float> {};
 
 TEST_P(AdditiveFloatTest, AdditiveProperties) {
@@ -191,6 +208,7 @@ TEST_P(AdditiveFloatTest, AdditiveProperties) {
     runAdditiveTest<float>(param, a, b);
 }
 
+// Execute the parameterized additive tests in double precision.
 class AdditiveDoubleTest : public AdditiveTest<double> {};
 
 TEST_P(AdditiveDoubleTest, AdditiveProperties) {
@@ -200,6 +218,7 @@ TEST_P(AdditiveDoubleTest, AdditiveProperties) {
     runAdditiveTest<double>(param, a, b);
 }
 
+// Register the FP32 reference comparisons for addMrp, addPrv, and subMrp.
 INSTANTIATE_TEST_SUITE_P(
     FloatAddTests,
     AdditiveFloatTest,
@@ -221,6 +240,7 @@ INSTANTIATE_TEST_SUITE_P(
                                 [](Eigen::Vector3f const& a) { return mrpToDcm<float>(a); }}),
     AdditiveTestNameFloat);
 
+// Register the FP64 reference comparisons for addMrp, addPrv, and subMrp.
 INSTANTIATE_TEST_SUITE_P(
     DoubleAddTests,
     AdditiveDoubleTest,
@@ -244,7 +264,11 @@ INSTANTIATE_TEST_SUITE_P(
                           [](Eigen::Vector3d const& a) { return mrpToDcm<double>(a); }}),
     AdditiveTestNameDouble);
 
-// Bmatrix tests
+// ---------------------------------------------------------------------------
+// Typed test fixtures. Each one is shared by the functions named in its comment.
+// ---------------------------------------------------------------------------
+// Shared fixture for verifying the MRP kinematic matrices B, Binv, and Bdot, providing random
+// MRP sets with components in [-pi, pi].
 template <typename T>
 class BMatrixTypedTest : public ::testing::Test {
    public:
@@ -257,7 +281,53 @@ class BMatrixTypedTest : public ::testing::Test {
     Vec3 randVec3() { return Vec3(dist(generator), dist(generator), dist(generator)); }
 };
 
+// Run every B-matrix test in single and double precision.
 TYPED_TEST_SUITE(BMatrixTypedTest, FloatingPointTypes);
+
+// Shared fixture for conversions between DCMs and the MRP and PRV representations, providing random
+// angles in [-pi, pi] for building test DCMs and random vectors for the inverse conversions.
+template <typename T>
+class DcmToRepresentationTest : public ::testing::Test {
+   public:
+    using Mat3 = Eigen::Matrix<T, 3, 3>;
+    using Vec3 = Eigen::Matrix<T, 3, 1>;
+
+    std::default_random_engine generator{std::random_device{}()};
+    std::uniform_real_distribution<T> dist{-std::numbers::pi, std::numbers::pi};
+};
+
+// Run every DCM conversion test in single and double precision.
+TYPED_TEST_SUITE(DcmToRepresentationTest, FloatingPointTypes);
+
+// Shared fixture for conversions between Euler parameters, MRP, PRV, and 3-2-1 Euler angles, and for
+// PRV and MRP composition, providing random values in [-pi, pi].
+template <typename T>
+class RepresentationTransformTest : public ::testing::Test {
+   public:
+    using Vec3 = Eigen::Matrix<T, 3, 1>;
+
+    std::default_random_engine generator{std::random_device{}()};
+    std::uniform_real_distribution<T> dist{-std::numbers::pi, std::numbers::pi};
+};
+
+// Run every representation conversion test in single and double precision.
+TYPED_TEST_SUITE(RepresentationTransformTest, FloatingPointTypes);
+
+// Shared fixture for the MRP rate functions, MRP switching and shadowing, and the tilde matrix,
+// providing random vectors with components in [-pi, pi].
+template <typename T>
+class RepresentationDerivativesTest : public ::testing::Test {
+   public:
+    using Vec3 = Eigen::Matrix<T, 3, 1>;
+
+    std::default_random_engine generator{std::random_device{}()};
+    std::uniform_real_distribution<T> dist{-std::numbers::pi, std::numbers::pi};
+
+    Vec3 randVec3() { return Vec3(dist(generator), dist(generator), dist(generator)); }
+};
+
+// Run every derivative, switching, shadowing, and tilde-matrix test in single and double precision.
+TYPED_TEST_SUITE(RepresentationDerivativesTest, FloatingPointTypes);
 
 // ---------------------------------------------------------------------------
 // bmatMrp: computes [B(sigma)] = (1 - |sigma|^2) I + 2 [sigma~] + 2 sigma sigma^T.
@@ -534,19 +604,6 @@ TYPED_TEST(BMatrixTypedTest, bmatDotMrpAtZeroMrp) {
 
     EXPECT_EQ(result, expected);
 }
-
-// DCM to representations test
-template <typename T>
-class DcmToRepresentationTest : public ::testing::Test {
-   public:
-    using Mat3 = Eigen::Matrix<T, 3, 3>;
-    using Vec3 = Eigen::Matrix<T, 3, 1>;
-
-    std::default_random_engine generator{std::random_device{}()};
-    std::uniform_real_distribution<T> dist{-std::numbers::pi, std::numbers::pi};
-};
-
-TYPED_TEST_SUITE(DcmToRepresentationTest, FloatingPointTypes);
 
 // ---------------------------------------------------------------------------
 // dcmToMrp: converts a DCM to the principal MRP set with norm at most 1.
@@ -1327,18 +1384,6 @@ TYPED_TEST(DcmToRepresentationTest, prvToDcmSmallRotation) {
 
     EXPECT_TRUE(resultDeviation.isApprox(expectedDeviation, tolerance));
 }
-
-// Representation-to-representation tests
-template <typename T>
-class RepresentationTransformTest : public ::testing::Test {
-   public:
-    using Vec3 = Eigen::Matrix<T, 3, 1>;
-
-    std::default_random_engine generator{std::random_device{}()};
-    std::uniform_real_distribution<T> dist{-std::numbers::pi, std::numbers::pi};
-};
-
-TYPED_TEST_SUITE(RepresentationTransformTest, FloatingPointTypes);
 
 // ---------------------------------------------------------------------------
 // epToMrp: converts Euler parameters to the principal MRP set.
@@ -2594,20 +2639,6 @@ TYPED_TEST(RepresentationTransformTest, mrpToEulerAngles321ExactGimbalLockFinite
         EXPECT_NEAR(result(1), pitch, tolerance);
     }
 }
-
-// Representation Derivatives Tests
-template <typename T>
-class RepresentationDerivativesTest : public ::testing::Test {
-   public:
-    using Vec3 = Eigen::Matrix<T, 3, 1>;
-
-    std::default_random_engine generator{std::random_device{}()};
-    std::uniform_real_distribution<T> dist{-std::numbers::pi, std::numbers::pi};
-
-    Vec3 randVec3() { return Vec3(dist(generator), dist(generator), dist(generator)); }
-};
-
-TYPED_TEST_SUITE(RepresentationDerivativesTest, FloatingPointTypes);
 
 // ---------------------------------------------------------------------------
 // dmrp: computes the MRP time derivative from the angular velocity.

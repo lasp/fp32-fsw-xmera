@@ -10,6 +10,31 @@
 #include <numbers>
 #include <type_traits>
 
+/**
+ * @file test_rigidBodyKinematicsF32_fuzz.cpp
+ * @brief Property-based fuzz tests for the rigid-body kinematics utilities.
+ *
+ * @section scope Scope
+ * Each function in rigidBodyKinematics.hpp has a section with the same name as in the GTest file. The GTests check
+ * known values and the C reference; the fuzz tests check mathematical properties over wide input ranges, such as
+ * round trips, identities between functions, and agreement with an independent Eigen construction.
+ *
+ * @section structure Structure
+ * A section holds a templated `<name>Properties` function with the checks, float and double wrappers, and one
+ * FUZZ_TEST per precision. Each domain is commented with its range. MRP inputs are random components in [-2, 2],
+ * which cover principal and shadow sets. Rotation axes have components in [-1, 1] and rotation angles are in
+ * [0, 2 pi]; angular velocities and other vectors have components in [-2, 2].
+ *
+ * @section tolerances Tolerances
+ * Each bound scales with the quantity that limits accuracy, for example the MRP norm or 1 / cos(pitch), and is
+ * explained next to the check. The constants were set from measurements with margin, not chosen to make a test pass.
+ *
+ * @section running Running
+ * In unit-test mode, ctest runs each FUZZ_TEST for a short time with random inputs. For longer runs, use
+ * `--fuzz=RigidBodyKinematicsFuzz.<name> --fuzz_for=<time>` on a fuzzing-mode build. A failure prints the input that
+ * caused it, so it can be reproduced.
+ */
+
 namespace {
 bool closeRel(Eigen::Vector3d const& a, Eigen::Vector3d const& b, double tol) {
     return (a - b).norm() <= tol * (1.0 + b.norm());
