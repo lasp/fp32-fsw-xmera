@@ -31,12 +31,11 @@
  * the C arrays back into Eigen objects, comparing outputs, and checking secondary invariants such as
  * DCM orthogonality.
  *
- * @section relative_tolerance Relative tolerance strategy
- * Rather than loosening global tolerances, tests rely on `rotationParameterTolerance(param)` to
- * scale machine epsilon by max(‖param‖, 1) and a conditioning term (including a safety factor). The
- * helper `relativeErrorNorm(actual, expected)` computes `(actual-expected).norm() /
- * (max(expected.norm(), 1) + eps)`. Most expectations bound this relative error to keep precision
- * requirements realistic near singular regions while keeping tight checks elsewhere.
+ * @section relative_tolerance Tolerances
+ * `relativeErrorNorm(actual, expected)` computes `(actual-expected).norm() / (max(expected.norm(), 1) + eps)`, a
+ * relative error that becomes absolute below norm 1. Comparisons with the C reference and DCM orthonormality checks
+ * bound it by `referenceTolerance<T>()` = 32 eps, set from measurement: the largest error over 3.3 million random
+ * inputs per check was 17.4 eps. Other tests use bounds derived for the quantity they check.
  *
  * @section sections Section guide
  * - AdditiveTest: Ensures the MRP/PRV addition and subtraction routines preserve valid states and
@@ -52,23 +51,12 @@
 // Test-wide Helpers
 using FloatingPointTypes = ::testing::Types<float, double>;
 
+// Numerical tolerance for C-reference comparisons and DCM orthogonality checks, in relativeErrorNorm units. It is
+// empirical: the largest measured error was 17.4 eps over 3.3 million random inputs per check, in float and double,
+// a margin of about 1.8. A check whose output is ill-conditioned adds its own term (see mrpToEulerAngles321).
 template <typename T>
-T kinematicsAccuracy() {
-    if constexpr (std::is_same_v<T, float>) {
-        return static_cast<T>(1e-7);
-    } else {
-        return static_cast<T>(1e-15);
-    }
-}
-
-template <typename Derived>
-typename Derived::Scalar rotationParameterTolerance(Eigen::MatrixBase<Derived> const& param) {
-    using Scalar = typename Derived::Scalar;
-    Scalar const eps = std::numeric_limits<Scalar>::epsilon();
-    Scalar const magnitude = std::max<Scalar>(static_cast<Scalar>(1), param.norm());
-    Scalar const conditioning = static_cast<Scalar>(1) + magnitude + magnitude * magnitude;
-    Scalar const safetyFactor = static_cast<Scalar>(32);
-    return safetyFactor * eps * conditioning;
+constexpr T referenceTolerance() {
+    return T(32) * std::numeric_limits<T>::epsilon();
 }
 
 template <typename DerivedA, typename DerivedB>
@@ -125,7 +113,6 @@ class AdditiveTest : public ::testing::TestWithParam<AdditiveTestCase<T>> {
 
     std::default_random_engine generator{std::random_device{}()};
     std::uniform_real_distribution<T> dist{-std::numbers::pi, std::numbers::pi};
-    T const accuracy = kinematicsAccuracy<T>();
 
     Vec3 randVec3() { return Vec3(dist(generator), dist(generator), dist(generator)); }
 };
@@ -178,8 +165,7 @@ std::string AdditiveTestNameDouble(::testing::TestParamInfo<AdditiveTestCase<dou
 template <typename T>
 void runAdditiveTest(AdditiveTestCase<T> const& param,
                      Eigen::Matrix<T, 3, 1> const& a,
-                     Eigen::Matrix<T, 3, 1> const& b,
-                     T accuracy) {
+                     Eigen::Matrix<T, 3, 1> const& b) {
     Eigen::Matrix<T, 3, 1> expected;
     T expectedArray[3] = {};
     param.cFunc(const_cast<T*>(a.data()), const_cast<T*>(b.data()), expectedArray);
@@ -189,10 +175,10 @@ void runAdditiveTest(AdditiveTestCase<T> const& param,
     Eigen::Matrix<T, 3, 3> dcm = param.dcmFunc(result);
 
     auto const identity = Eigen::Matrix<T, 3, 3>::Identity();
-    T const orthoTolerance = std::max(rotationParameterTolerance(result), accuracy);
+    T const orthoTolerance = referenceTolerance<T>();
     EXPECT_LT(relativeErrorNorm(dcm * dcm.transpose(), identity), orthoTolerance);
 
-    T const valueTolerance = std::max(rotationParameterTolerance(expected), accuracy);
+    T const valueTolerance = referenceTolerance<T>();
     EXPECT_LT(relativeErrorNorm(result, expected), valueTolerance);
 }
 
@@ -202,7 +188,7 @@ TEST_P(AdditiveFloatTest, AdditiveProperties) {
     auto const& param = GetParam();
     Vec3 a = this->randVec3();
     Vec3 b = this->randVec3();
-    runAdditiveTest<float>(param, a, b, accuracy);
+    runAdditiveTest<float>(param, a, b);
 }
 
 class AdditiveDoubleTest : public AdditiveTest<double> {};
@@ -211,7 +197,7 @@ TEST_P(AdditiveDoubleTest, AdditiveProperties) {
     auto const& param = GetParam();
     Vec3 a = this->randVec3();
     Vec3 b = this->randVec3();
-    runAdditiveTest<double>(param, a, b, accuracy);
+    runAdditiveTest<double>(param, a, b);
 }
 
 INSTANTIATE_TEST_SUITE_P(
@@ -267,7 +253,6 @@ class BMatrixTypedTest : public ::testing::Test {
 
     std::default_random_engine generator{std::random_device{}()};
     std::uniform_real_distribution<T> dist{-std::numbers::pi, std::numbers::pi};
-    T const accuracy = kinematicsAccuracy<T>();
 
     Vec3 randVec3() { return Vec3(dist(generator), dist(generator), dist(generator)); }
 };
@@ -291,7 +276,7 @@ TYPED_TEST(BMatrixTypedTest, bmatMrpMatchesCReference) {
     auto const expected = cArray33ToEigenMatrix33(expectedArray);
     auto const result = bmatMrp(mrp);
 
-    TypeParam const tolerance = rotationParameterTolerance(mrp);
+    TypeParam const tolerance = referenceTolerance<TypeParam>();
     TypeParam const eps = std::numeric_limits<TypeParam>::epsilon();
 
     TypeParam const relativeError = (result - expected).norm() / (expected.norm() + eps);
@@ -426,7 +411,7 @@ TYPED_TEST(BMatrixTypedTest, binvMrpMatchesCReference) {
     // Compute the result using the C++ implementation.
     auto const result = binvMrp(mrp);
 
-    TypeParam const tolerance = rotationParameterTolerance(mrp);
+    TypeParam const tolerance = referenceTolerance<TypeParam>();
     TypeParam const eps = std::numeric_limits<TypeParam>::epsilon();
 
     TypeParam const relativeError = (result - cReference).norm() / (cReference.norm() + eps);
@@ -510,7 +495,7 @@ TYPED_TEST(BMatrixTypedTest, bmatDotMrpMatchesCReference) {
     auto const cReference = cArray33ToEigenMatrix33(cReferenceArray);
     auto const result = bmatDotMrp(mrp, mrpRate);
 
-    T const tolerance = std::max(rotationParameterTolerance(mrp), rotationParameterTolerance(mrpRate));
+    T const tolerance = referenceTolerance<T>();
     T const eps = std::numeric_limits<T>::epsilon();
 
     T const relativeError = (result - cReference).norm() / (cReference.norm() + eps);
@@ -559,7 +544,6 @@ class DcmToRepresentationTest : public ::testing::Test {
 
     std::default_random_engine generator{std::random_device{}()};
     std::uniform_real_distribution<T> dist{-std::numbers::pi, std::numbers::pi};
-    T const accuracy = kinematicsAccuracy<T>();
 };
 
 TYPED_TEST_SUITE(DcmToRepresentationTest, FloatingPointTypes);
@@ -669,14 +653,14 @@ TYPED_TEST(DcmToRepresentationTest, dcmToMrpMatchesCReference) {
 
     // Verify that the input DCM is orthogonal.
     Mat3 const identity = Mat3::Identity();
-    T const orthoTolerance = std::max(rotationParameterTolerance(dcm), this->accuracy);
+    T const orthoTolerance = referenceTolerance<T>();
     T const orthoError = relativeErrorNorm(dcm * dcm.transpose(), identity);
 
     EXPECT_LT(orthoError, orthoTolerance);
 
     // Compare the C++ implementation against the legacy C reference.
     Vec3 const result = dcmToMrp(dcm);
-    T const valueTolerance = std::max(rotationParameterTolerance(cReference), this->accuracy);
+    T const valueTolerance = referenceTolerance<T>();
     T const relativeError = relativeErrorNorm(result, cReference);
 
     EXPECT_LT(relativeError, valueTolerance);
@@ -822,10 +806,10 @@ TYPED_TEST(DcmToRepresentationTest, mrpToDcmMatchesCReference) {
     Mat3 result = mrpToDcm<T>(mrp);
 
     auto const identity = Mat3::Identity();
-    T const orthoTolerance = std::max(rotationParameterTolerance(result), this->accuracy);
+    T const orthoTolerance = referenceTolerance<T>();
     EXPECT_LT(relativeErrorNorm(result * result.transpose(), identity), orthoTolerance);
 
-    T const valueTolerance = std::max(rotationParameterTolerance(expected), this->accuracy);
+    T const valueTolerance = referenceTolerance<T>();
     EXPECT_LT(relativeErrorNorm(result, expected), valueTolerance);
 }
 
@@ -1035,14 +1019,14 @@ TYPED_TEST(DcmToRepresentationTest, dcmToPrvMatchesCReference) {
 
     // Verify that the input DCM is orthogonal.
     Mat3 const identity = Mat3::Identity();
-    T const orthoTolerance = std::max(rotationParameterTolerance(dcm), this->accuracy);
+    T const orthoTolerance = referenceTolerance<T>();
     T const orthoError = relativeErrorNorm(dcm * dcm.transpose(), identity);
 
     EXPECT_LT(orthoError, orthoTolerance);
 
     // Compare the C++ implementation against the legacy C reference.
     Vec3 const result = dcmToPrv(dcm);
-    T const valueTolerance = std::max(rotationParameterTolerance(cReference), this->accuracy);
+    T const valueTolerance = referenceTolerance<T>();
     T const relativeError = relativeErrorNorm(result, cReference);
 
     EXPECT_LT(relativeError, valueTolerance);
@@ -1204,13 +1188,13 @@ TYPED_TEST(DcmToRepresentationTest, prvToDcmMatchesCReference) {
 
     // Verify that the resulting DCM is orthogonal.
     Mat3 const identity = Mat3::Identity();
-    T const orthoTolerance = std::max(rotationParameterTolerance(result), this->accuracy);
+    T const orthoTolerance = referenceTolerance<T>();
     T const orthoError = relativeErrorNorm(result * result.transpose(), identity);
 
     EXPECT_LT(orthoError, orthoTolerance);
 
     // Compare the C++ implementation against the legacy C reference.
-    T const valueTolerance = std::max(rotationParameterTolerance(cReference), this->accuracy);
+    T const valueTolerance = referenceTolerance<T>();
     T const relativeError = relativeErrorNorm(result, cReference);
 
     EXPECT_LT(relativeError, valueTolerance);
@@ -1352,7 +1336,6 @@ class RepresentationTransformTest : public ::testing::Test {
 
     std::default_random_engine generator{std::random_device{}()};
     std::uniform_real_distribution<T> dist{-std::numbers::pi, std::numbers::pi};
-    T const accuracy = kinematicsAccuracy<T>();
 };
 
 TYPED_TEST_SUITE(RepresentationTransformTest, FloatingPointTypes);
@@ -1388,7 +1371,7 @@ TYPED_TEST(RepresentationTransformTest, epToMrpMatchesCReference) {
     Vec3 const cReference = Eigen::Map<Vec3>(cReferenceArray);
     Vec3 const result = epToMrp(ep);
 
-    T const tolerance = std::max(rotationParameterTolerance(cReference), TestFixture::accuracy);
+    T const tolerance = referenceTolerance<T>();
     T const relativeError = relativeErrorNorm(result, cReference);
 
     EXPECT_LT(relativeError, tolerance);
@@ -1524,7 +1507,7 @@ TYPED_TEST(RepresentationTransformTest, epToPrvMatchesCReference) {
     Vec3 const cReference = Eigen::Map<Vec3>(cReferenceArray);
     Vec3 const result = epToPrv(ep);
 
-    T const tolerance = std::max(rotationParameterTolerance(cReference), TestFixture::accuracy);
+    T const tolerance = referenceTolerance<T>();
     T const relativeError = relativeErrorNorm(result, cReference);
 
     EXPECT_LT(relativeError, tolerance);
@@ -1722,7 +1705,7 @@ TYPED_TEST(RepresentationTransformTest, subMrpMatchesCReference) {
     Vec3 const cReference = Eigen::Map<Vec3>(cReferenceArray);
     Vec3 const result = subMrp(mrp1, mrp2);
 
-    T const tolerance = std::max(rotationParameterTolerance(cReference), TestFixture::accuracy);
+    T const tolerance = referenceTolerance<T>();
     T const relativeError = relativeErrorNorm(result, cReference);
 
     EXPECT_LT(relativeError, tolerance);
@@ -1843,7 +1826,7 @@ TYPED_TEST(RepresentationTransformTest, addMrpMatchesCReference) {
     Vec3 const cReference = Eigen::Map<Vec3>(cReferenceArray);
     Vec3 const result = addMrp(mrp1, mrp2);
 
-    T const tolerance = std::max(rotationParameterTolerance(cReference), TestFixture::accuracy);
+    T const tolerance = referenceTolerance<T>();
     T const relativeError = relativeErrorNorm(result, cReference);
 
     EXPECT_LT(relativeError, tolerance);
@@ -1972,7 +1955,7 @@ TYPED_TEST(RepresentationTransformTest, addPrvMatchesCReference) {
 
     Vec3 const result = addPrv(prv1, prv2);
 
-    T const tolerance = std::max(rotationParameterTolerance(cReference), TestFixture::accuracy);
+    T const tolerance = referenceTolerance<T>();
     T const relativeError = relativeErrorNorm(result, cReference);
 
     EXPECT_LT(relativeError, tolerance);
@@ -2174,7 +2157,7 @@ TYPED_TEST(RepresentationTransformTest, mrpToPrvMatchesCReference) {
     Vec3 const cReference = Eigen::Map<Vec3>(cReferenceArray);
     Vec3 const result = mrpToPrv(mrp);
 
-    T const tolerance = std::max(rotationParameterTolerance(cReference), TestFixture::accuracy);
+    T const tolerance = referenceTolerance<T>();
     T const relativeError = relativeErrorNorm(result, cReference);
 
     EXPECT_LT(relativeError, tolerance);
@@ -2257,7 +2240,7 @@ TYPED_TEST(RepresentationTransformTest, prvToMrpMatchesCReference) {
     Vec3 const cReference = Eigen::Map<Vec3>(cReferenceArray);
     Vec3 const result = prvToMrp(prv);
 
-    T const tolerance = std::max(rotationParameterTolerance(cReference), TestFixture::accuracy);
+    T const tolerance = referenceTolerance<T>();
     T const relativeError = relativeErrorNorm(result, cReference);
 
     EXPECT_LT(relativeError, tolerance);
@@ -2340,7 +2323,7 @@ TYPED_TEST(RepresentationTransformTest, eulerAngles321ToMrpMatchesCReference) {
     Vec3 const cReference = Eigen::Map<Vec3>(cReferenceArray);
     Vec3 const result = eulerAngles321ToMrp(euler321);
 
-    T const tolerance = std::max(rotationParameterTolerance(cReference), TestFixture::accuracy);
+    T const tolerance = referenceTolerance<T>();
     T const relativeError = relativeErrorNorm(result, cReference);
 
     EXPECT_LT(relativeError, tolerance);
@@ -2474,8 +2457,7 @@ TYPED_TEST(RepresentationTransformTest, mrpToEulerAngles321MatchesCReference) {
 
     // Account for the ill-conditioning of yaw and roll near
     // pitch = +/-90 deg.
-    T const tolerance = std::max(rotationParameterTolerance(cReference), TestFixture::accuracy) +
-                        T(2) * std::numeric_limits<T>::epsilon() / std::cos(cReference(1));
+    T const tolerance = referenceTolerance<T>() + T(2) * std::numeric_limits<T>::epsilon() / std::cos(cReference(1));
 
     T const relativeError = relativeErrorNorm(result, cReference);
 
@@ -2621,7 +2603,6 @@ class RepresentationDerivativesTest : public ::testing::Test {
 
     std::default_random_engine generator{std::random_device{}()};
     std::uniform_real_distribution<T> dist{-std::numbers::pi, std::numbers::pi};
-    T const accuracy = kinematicsAccuracy<T>();
 
     Vec3 randVec3() { return Vec3(dist(generator), dist(generator), dist(generator)); }
 };
@@ -2651,7 +2632,7 @@ TYPED_TEST(RepresentationDerivativesTest, dmrpMatchesCReference) {
     Vec3 const cReference = Eigen::Map<Vec3>(cReferenceArray);
     Vec3 const result = dmrp(mrp, omega);
 
-    T const tolerance = std::max(rotationParameterTolerance(cReference), TestFixture::accuracy);
+    T const tolerance = referenceTolerance<T>();
     T const relativeError = relativeErrorNorm(result, cReference);
 
     EXPECT_LT(relativeError, tolerance);
@@ -2756,7 +2737,7 @@ TYPED_TEST(RepresentationDerivativesTest, dmrpToOmegaMatchesCReference) {
     Vec3 const cReference = Eigen::Map<Vec3>(cReferenceArray);
     Vec3 const result = dmrpToOmega(mrp, mrpRate);
 
-    T const tolerance = std::max(rotationParameterTolerance(cReference), TestFixture::accuracy);
+    T const tolerance = referenceTolerance<T>();
     T const relativeError = relativeErrorNorm(result, cReference);
 
     EXPECT_LT(relativeError, tolerance);
@@ -2871,7 +2852,7 @@ TYPED_TEST(RepresentationDerivativesTest, ddmrpMatchesCReference) {
     Vec3 const cReference = Eigen::Map<Vec3>(cReferenceArray);
     Vec3 const result = ddmrp(mrp, mrpRate, omega, domega);
 
-    T const tolerance = std::max(rotationParameterTolerance(cReference), TestFixture::accuracy);
+    T const tolerance = referenceTolerance<T>();
     T const relativeError = relativeErrorNorm(result, cReference);
 
     EXPECT_LT(relativeError, tolerance);
@@ -3023,7 +3004,7 @@ TYPED_TEST(RepresentationDerivativesTest, ddmrpTodOmegaMatchesCReference) {
     Vec3 const cReference = Eigen::Map<Vec3>(cReferenceArray);
     Vec3 const result = ddmrpTodOmega(mrp, mrpRate, mrpAcceleration);
 
-    T const tolerance = std::max(rotationParameterTolerance(cReference), TestFixture::accuracy);
+    T const tolerance = referenceTolerance<T>();
     T const relativeError = relativeErrorNorm(result, cReference);
 
     EXPECT_LT(relativeError, tolerance);
@@ -3175,7 +3156,7 @@ TYPED_TEST(RepresentationDerivativesTest, mrpSwitchMatchesCReference) {
     Vec3 const cReference = Eigen::Map<Vec3>(cReferenceArray);
     Vec3 const result = mrpSwitch(mrp, mrpNormLimit);
 
-    T const tolerance = std::max(rotationParameterTolerance(cReference), TestFixture::accuracy);
+    T const tolerance = referenceTolerance<T>();
     T const relativeError = relativeErrorNorm(result, cReference);
 
     EXPECT_LT(relativeError, tolerance);
@@ -3240,7 +3221,7 @@ TYPED_TEST(RepresentationDerivativesTest, mrpShadowMatchesCReference) {
     Vec3 const cReference = Eigen::Map<Vec3>(cReferenceArray);
     Vec3 const result = mrpShadow(mrp);
 
-    T const tolerance = std::max(rotationParameterTolerance(cReference), TestFixture::accuracy);
+    T const tolerance = referenceTolerance<T>();
     T const relativeError = relativeErrorNorm(result, cReference);
 
     EXPECT_LT(relativeError, tolerance);
@@ -3274,7 +3255,7 @@ TYPED_TEST(RepresentationDerivativesTest, mrpShadowKnownValues) {
     Mat3 const dcmMrp = mrpToDcm(mrp);
     Mat3 const dcmShadow = mrpToDcm(result);
 
-    T const tolerance = rotationParameterTolerance(dcmMrp);
+    T const tolerance = referenceTolerance<T>();
     T const relativeError = relativeErrorNorm(dcmShadow, dcmMrp);
 
     EXPECT_LT(relativeError, tolerance);
@@ -3316,10 +3297,7 @@ TYPED_TEST(RepresentationDerivativesTest, tildeMatrixMatchesCReference) {
     Mat3 const cReference = cArray33ToEigenMatrix33(cReferenceArray);
     Mat3 const result = tildeMatrix(vector);
 
-    T const tolerance = std::max({rotationParameterTolerance(vector),
-                                  rotationParameterTolerance(testVector),
-                                  rotationParameterTolerance(cReference),
-                                  TestFixture::accuracy});
+    T const tolerance = referenceTolerance<T>();
 
     // Verify that the cross product of a vector with itself is zero.
     Vec3 const expectedZero = Vec3::Zero();
