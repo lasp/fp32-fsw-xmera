@@ -144,7 +144,7 @@ inline void propertyThrustBodyHeadingAlignedToThrustInertialHeading(const Eigen:
     Eigen::Vector3f thrustReqHat_B = (dcm_RN * thrustReqHat_N).stableNormalized();
 
     // The chain from input to the compared value is 4 normalizations, 4 cross products, a 3x3
-    // matrix product, dcmToEp plus its division, mrpToDcm, a matrix-vector product and a final
+    // matrix product, dcmToMrp, mrpToDcm, a matrix-vector product and a final
     // stableNormalized: order 55 float operations, so 55 * 1.19e-7 = 6.5e-6, rounded up to 1e-5.
     // This also matches the sibling tolerance in testTriadRegression above.
     //
