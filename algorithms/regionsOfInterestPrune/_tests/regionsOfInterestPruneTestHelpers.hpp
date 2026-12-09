@@ -57,15 +57,6 @@ inline Frame makeFrame(uint32_t numRows,
                        uint32_t numCols,
                        uint32_t regionSize,
                        const std::vector<TestObject>& objects) {
-    std::vector<uint32_t> pixels(static_cast<size_t>(numRows) * numCols, 0U);
-    for (const auto& o : objects) {
-        for (uint32_t r = o.row; r < o.row + o.height && r < numRows; ++r) {
-            for (uint32_t c = o.col; c < o.col + o.width && c < numCols; ++c) {
-                pixels[(static_cast<size_t>(r) * numCols) + c] = o.value;
-            }
-        }
-    }
-
     Frame f;
     f.numRows = numRows;
     f.numCols = numCols;
@@ -77,17 +68,30 @@ inline Frame makeFrame(uint32_t numRows,
     f.numRegionRows = (numRows + regionSize - 1U) / regionSize;
     f.numRegionCols = (numCols + regionSize - 1U) / regionSize;
     f.litCounts.assign(static_cast<size_t>(f.numRegionRows) * f.numRegionCols, 0U);
-    for (uint32_t r = 0; r < numRows; ++r) {
-        for (uint32_t c = 0; c < numCols; ++c) {
-            const uint32_t v = pixels[(static_cast<size_t>(r) * numCols) + c];
-            if (v == 0U) {
-                continue;
+    // Only the objects' own pixels are visited, so a few small objects on a full camera frame stay cheap. A pixel
+    // belongs to the last object that covers it; an object with value 0 leaves its pixels unlit.
+    const auto covers = [](const TestObject& o, uint32_t r, uint32_t c) {
+        return r >= o.row && r < o.row + o.height && c >= o.col && c < o.col + o.width;
+    };
+    for (size_t i = 0; i < objects.size(); ++i) {
+        const TestObject& o = objects[i];
+        if (o.value == 0U) {
+            continue;
+        }
+        for (uint32_t r = o.row; r < o.row + o.height && r < numRows; ++r) {
+            for (uint32_t c = o.col; c < o.col + o.width && c < numCols; ++c) {
+                const bool overwritten = std::any_of(objects.begin() + static_cast<std::ptrdiff_t>(i) + 1,
+                                                     objects.end(),
+                                                     [&](const TestObject& later) { return covers(later, r, c); });
+                if (overwritten) {
+                    continue;
+                }
+                ++f.rowSums[r];
+                ++f.colSums[c];
+                f.rowIntensities[r] += o.value;
+                f.colIntensities[c] += o.value;
+                ++f.litCounts[(static_cast<size_t>(r / regionSize) * f.numRegionCols) + (c / regionSize)];
             }
-            ++f.rowSums[r];
-            ++f.colSums[c];
-            f.rowIntensities[r] += v;
-            f.colIntensities[c] += v;
-            ++f.litCounts[(static_cast<size_t>(r / regionSize) * f.numRegionCols) + (c / regionSize)];
         }
     }
     return f;

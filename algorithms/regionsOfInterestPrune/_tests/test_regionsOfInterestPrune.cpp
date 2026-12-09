@@ -639,6 +639,43 @@ TEST(RegionsOfInterestPruneTest, SceneStreakDistanceTermRestoresTarget) {
 }
 
 // ---------------------------------------------------------------------------
+// Full camera frame
+// ---------------------------------------------------------------------------
+//
+// The full camera image (MAX_IMAGE_COLS x MAX_IMAGE_ROWS = 4096 x 3000) with 64 px tiles: 64 x 47 = 3008 tiles.
+// Every other unit test uses a smaller frame.
+
+// Objects in the top-left and bottom-right corners: the boxes start at pixel 0 and end on the last row and column
+// (2999, 4095), so update() accepts exactly the full camera size. The ghost pairings cover dark tiles and are
+// dropped. Both boxes score 900, so the one closer to the reference point (the bottom-right pixel's center) is R1.
+// With the distance term at its maximum the far box, about 5070 px away, keeps a tiny but finite, non-zero score.
+TEST(RegionsOfInterestPruneTest, FullFrameFindsObjectsInFarCorners) {
+    const Frame f = makeFrame(
+        MAX_IMAGE_ROWS, MAX_IMAGE_COLS, 64U, {{0, 0, 3, 3, 100}, {MAX_IMAGE_ROWS - 3, MAX_IMAGE_COLS - 3, 3, 3, 100}});
+    ASSERT_EQ(f.litCounts.size(), 3008U);
+    const Eigen::Vector2f reference{static_cast<float>(MAX_IMAGE_COLS) - 0.5F,
+                                    static_cast<float>(MAX_IMAGE_ROWS) - 0.5F};
+
+    const RoiCandidates out = testRegionsOfInterestPrune(f, reference, kIntensityOnly);
+    ASSERT_EQ(out.numCandidates, 2U);
+    EXPECT_EQ(std::make_pair(out.candidates[0].row, out.candidates[0].col),
+              std::make_pair(MAX_IMAGE_ROWS - 3U, MAX_IMAGE_COLS - 3U));
+    EXPECT_EQ(std::make_pair(out.candidates[1].row, out.candidates[1].col), std::make_pair(0U, 0U));
+    for (uint32_t i = 0; i < out.numCandidates; ++i) {
+        EXPECT_EQ(out.candidates[i].height, 3U) << "candidate " << i;
+        EXPECT_EQ(out.candidates[i].width, 3U) << "candidate " << i;
+        EXPECT_EQ(out.candidates[i].litPixelCount, 9U) << "candidate " << i;
+        EXPECT_EQ(out.candidates[i].score, 900.0F) << "candidate " << i;
+    }
+
+    const RoiCandidates far = testRegionsOfInterestPrune(f, reference, kIntensityOnly, 50.0F, MAX_DISTANCE_EXPONENT);
+    ASSERT_EQ(far.numCandidates, 2U);
+    EXPECT_EQ(far.candidates[1].row, 0U);
+    EXPECT_GT(far.candidates[1].score, 0.0F);
+    EXPECT_TRUE(std::isfinite(far.candidates[1].score));
+}
+
+// ---------------------------------------------------------------------------
 // Config
 // ---------------------------------------------------------------------------
 
