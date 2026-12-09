@@ -19,7 +19,7 @@ void RegionsOfInterestSelect::reset(uint64_t /*currentSimNanos*/) {
         throw std::invalid_argument("RegionsOfInterestSelect.roisInMsg wasn't connected.");
     }
     const RegionsOfInterestSelectConfig config = RegionsOfInterestSelectConfig::create(
-        this->maxRoiSeparation, this->minimumDetectionSize, this->imageSize, this->windowCenter, this->windowSize);
+        this->maxRoiSeparation, this->minimumDetectionSize, this->imageSize, this->windowCorner, this->windowSize);
     this->algorithm = std::make_unique<RegionsOfInterestSelectAlgorithm>(config);
 }
 
@@ -28,8 +28,9 @@ void RegionsOfInterestSelect::reset(uint64_t /*currentSimNanos*/) {
  *
  * This method performs the complete processing workflow:
  * 1. Reads the input message containing an array of detected regions
- * 2. Converts the message payload format to RegionOfInterest structures (the center of
- *    brightness is set to the region center, as the input payload carries no brightness centroid)
+ * 2. Converts the message payload format to RegionOfInterest structures. The input regions are top-left
+ *    corner + size, so the region center is computed as corner + size / 2. The center of brightness is set
+ *    to the region center, as the input payload carries no brightness centroid
  * 3. Calls the algorithm's update method to identify the key ROI
  * 4. Converts the result back to message payload format
  * 5. Writes the output message with timing information
@@ -50,17 +51,19 @@ void RegionsOfInterestSelect::updateState(const uint64_t currentSimNanos) {
     for (size_t index = 0; index < MAX_NUMBER_REGIONS; ++index) {
         RegionOfInterest regionInput{};
         regionInput.timeTag = regionsMsgPayload.timeTag[index];
-        regionInput.regionCenter << regionsMsgPayload.centerX[index], regionsMsgPayload.centerY[index];
         regionInput.regionSize << regionsMsgPayload.width[index], regionsMsgPayload.height[index];
-        regionInput.centerOfBrightness << regionsMsgPayload.centerX[index], regionsMsgPayload.centerY[index];
+        regionInput.regionCorner << regionsMsgPayload.cornerX[index], regionsMsgPayload.cornerY[index];
+        // The input payload has no center of brightness; use the region center, corner + size / 2
+        regionInput.centerOfBrightness = regionInput.regionCorner + (regionInput.regionSize / 2);
         regionInput.numberOfPixels = regionsMsgPayload.numberOfPixels[index];
         regionsInput.at(index) = regionInput;
     }
 
     // Process regions through algorithm
-    const auto [timeTag, regionCenter, regionSize, centerOfBrightness, numberOfPixels] =
+    const auto [timeTag, regionCorner, regionSize, centerOfBrightness, numberOfPixels] =
         this->algorithm->update(regionsInput);
-    // Convert result back to message payload format
+    // Convert result back to message payload format. The output message gives the region center, corner + size / 2
+    const Eigen::Vector2i regionCenter = regionCorner + (regionSize / 2);
     const RegionOfInterestMsgF32Payload regionOutMsgPayload{.timeTag = timeTag,
                                                             .centerX = regionCenter.x(),
                                                             .centerY = regionCenter.y(),

@@ -10,14 +10,14 @@
 // ---------------------------------------------------------------------------
 //
 // The window is derived from fractions of the image in 1/FUZZ_FRACTION_SCALE steps, so every fuzzed
-// config is valid by construction: width = image * widthFraction / FUZZ_FRACTION_SCALE, and the center
+// config is valid by construction: width = image * widthFraction / FUZZ_FRACTION_SCALE, and the corner
 // is placed so the window stays inside the image. The scale equals the largest image size, so every
 // window size and position is reachable at 1 px resolution. A zero width or height selects the
 // full-image window.
 
 constexpr int32_t FUZZ_MIN_IMAGE_SIZE = 64;
 constexpr int32_t FUZZ_MAX_IMAGE_SIZE = 4'096;
-constexpr int32_t FUZZ_MAX_SEPARATION = 4'755;  // Float region size matches double below 4756
+constexpr int32_t FUZZ_MAX_SEPARATION = 4'755;  // Covers merging and non-merging scenes on the fuzzed images
 constexpr int32_t FUZZ_MAX_MIN_DETECTION = 100;
 constexpr int32_t FUZZ_FRACTION_SCALE = FUZZ_MAX_IMAGE_SIZE;  // Window fractions are in 1/4096 steps
 
@@ -26,10 +26,8 @@ struct FuzzScenario {
     RefRegionsOfInterestSelectParams params{};
 };
 
-inline int32_t windowCenterFor(int32_t imageSize, int32_t windowSize, int32_t centerFraction) {
-    const int32_t half = windowSize / 2;
-    return half +
-           static_cast<int32_t>(static_cast<int64_t>(imageSize - 2 * half) * centerFraction / FUZZ_FRACTION_SCALE);
+inline int32_t windowCornerFor(int32_t imageSize, int32_t windowSize, int32_t cornerFraction) {
+    return static_cast<int32_t>(static_cast<int64_t>(imageSize - windowSize) * cornerFraction / FUZZ_FRACTION_SCALE);
 }
 
 inline FuzzScenario makeScenario(int32_t maxSeparation,
@@ -38,8 +36,8 @@ inline FuzzScenario makeScenario(int32_t maxSeparation,
                                  int32_t imageHeight,
                                  int32_t widthFraction,
                                  int32_t heightFraction,
-                                 int32_t centerXFraction,
-                                 int32_t centerYFraction,
+                                 int32_t cornerXFraction,
+                                 int32_t cornerYFraction,
                                  const std::array<int32_t, MAX_NUMBER_REGIONS>& pixels,
                                  const std::array<int32_t, MAX_NUMBER_REGIONS>& xs,
                                  const std::array<int32_t, MAX_NUMBER_REGIONS>& ys) {
@@ -51,8 +49,8 @@ inline FuzzScenario makeScenario(int32_t maxSeparation,
     scenario.params = {maxSeparation,
                        minDetection,
                        Eigen::Vector2i(imageWidth, imageHeight),
-                       Eigen::Vector2i(windowCenterFor(imageWidth, windowWidth, centerXFraction),
-                                       windowCenterFor(imageHeight, windowHeight, centerYFraction)),
+                       Eigen::Vector2i(windowCornerFor(imageWidth, windowWidth, cornerXFraction),
+                                       windowCornerFor(imageHeight, windowHeight, cornerYFraction)),
                        Eigen::Vector2i(windowWidth, windowHeight)};
     for (size_t i = 0; i < MAX_NUMBER_REGIONS; ++i) {
         // Distinct time tags make a passed-through region identifiable in the output
@@ -63,7 +61,7 @@ inline FuzzScenario makeScenario(int32_t maxSeparation,
 
 inline RegionsOfInterestSelectAlgorithm makeAlgorithm(const RefRegionsOfInterestSelectParams& p) {
     return RegionsOfInterestSelectAlgorithm{RegionsOfInterestSelectConfig::create(
-        p.maxSeparation, p.minDetection, p.imageSize, p.windowCenter, p.windowSize)};
+        p.maxSeparation, p.minDetection, p.imageSize, p.windowCorner, p.windowSize)};
 }
 
 // ---------------------------------------------------------------------------
@@ -76,8 +74,8 @@ void fuzzMatchesReference(int32_t maxSeparation,
                           int32_t imageHeight,
                           int32_t widthFraction,
                           int32_t heightFraction,
-                          int32_t centerXFraction,
-                          int32_t centerYFraction,
+                          int32_t cornerXFraction,
+                          int32_t cornerYFraction,
                           const std::array<int32_t, MAX_NUMBER_REGIONS>& pixels,
                           const std::array<int32_t, MAX_NUMBER_REGIONS>& xs,
                           const std::array<int32_t, MAX_NUMBER_REGIONS>& ys) {
@@ -87,8 +85,8 @@ void fuzzMatchesReference(int32_t maxSeparation,
                                         imageHeight,
                                         widthFraction,
                                         heightFraction,
-                                        centerXFraction,
-                                        centerYFraction,
+                                        cornerXFraction,
+                                        cornerYFraction,
                                         pixels,
                                         xs,
                                         ys);
@@ -105,8 +103,8 @@ void fuzzOutputInvariants(int32_t maxSeparation,
                           int32_t imageHeight,
                           int32_t widthFraction,
                           int32_t heightFraction,
-                          int32_t centerXFraction,
-                          int32_t centerYFraction,
+                          int32_t cornerXFraction,
+                          int32_t cornerYFraction,
                           const std::array<int32_t, MAX_NUMBER_REGIONS>& pixels,
                           const std::array<int32_t, MAX_NUMBER_REGIONS>& xs,
                           const std::array<int32_t, MAX_NUMBER_REGIONS>& ys) {
@@ -116,8 +114,8 @@ void fuzzOutputInvariants(int32_t maxSeparation,
                                         imageHeight,
                                         widthFraction,
                                         heightFraction,
-                                        centerXFraction,
-                                        centerYFraction,
+                                        cornerXFraction,
+                                        cornerYFraction,
                                         pixels,
                                         xs,
                                         ys);
@@ -127,18 +125,17 @@ void fuzzOutputInvariants(int32_t maxSeparation,
     if (out.numberOfPixels == 0) {
         EXPECT_EQ(out.timeTag, 0.0);
         EXPECT_TRUE(out.centerOfBrightness.isZero());
-        EXPECT_TRUE(out.regionCenter.isZero());
+        EXPECT_TRUE(out.regionCorner.isZero());
         EXPECT_TRUE(out.regionSize.isZero());
         return;
     }
 
-    // Window corners (exclusive); a zero center or size component selects the full image
+    // Window corners (exclusive); a zero size component selects the full image
     const RefRegionsOfInterestSelectParams& p = s.params;
-    const bool fullImage = p.windowCenter.isZero() || p.windowSize.x() == 0 || p.windowSize.y() == 0;
+    const bool fullImage = p.windowSize.x() == 0 || p.windowSize.y() == 0;
     const Eigen::Vector2i size = fullImage ? p.imageSize : p.windowSize;
-    const Eigen::Vector2i center = fullImage ? Eigen::Vector2i(p.imageSize / 2) : p.windowCenter;
-    const Eigen::Vector2i topLeft = center - size / 2;
-    const Eigen::Vector2i bottomRight = center + size / 2;
+    const Eigen::Vector2i topLeft = fullImage ? Eigen::Vector2i::Zero() : p.windowCorner;
+    const Eigen::Vector2i bottomRight = topLeft + size;
 
     // Non-empty output lies strictly inside the window
     EXPECT_GT(out.centerOfBrightness.x(), topLeft.x());
@@ -156,20 +153,20 @@ void fuzzOutputInvariants(int32_t maxSeparation,
     EXPECT_GT(out.numberOfPixels, minDetection);
     EXPECT_LE(out.numberOfPixels, validPixels);
 
-    // Region size is floor(maxSeparation / sqrt(2)): the largest n with 2 n^2 <= maxSeparation^2
-    const int64_t n = out.regionSize.x();
-    const int64_t sepSquared = static_cast<int64_t>(maxSeparation) * maxSeparation;
+    // Region size is the square containing the maxSeparation circle: 2 * maxSeparation
+    EXPECT_EQ(out.regionSize.x(), 2 * maxSeparation);
     EXPECT_EQ(out.regionSize.x(), out.regionSize.y());
-    EXPECT_LE(2 * n * n, sepSquared);
-    EXPECT_GT(2 * (n + 1) * (n + 1), sepSquared);
 
-    // Output is either one input region passed through, or a merge at the barycenter
-    const bool merged = out.timeTag == 0.0 && out.regionCenter == out.centerOfBrightness;
+    // Output region is centered on its center of brightness
+    EXPECT_EQ(out.regionCorner, out.centerOfBrightness - (out.regionSize / 2));
+
+    // Output is either one input region passed through, or a merge at the barycenter (zero time tag)
+    const bool merged = out.timeTag == 0.0;
     bool passedThrough = false;
     for (const auto& region : s.regions) {
-        passedThrough = passedThrough || (out.timeTag == region.timeTag && out.regionCenter == region.regionCenter &&
-                                          out.centerOfBrightness == region.centerOfBrightness &&
-                                          out.numberOfPixels == region.numberOfPixels);
+        passedThrough =
+            passedThrough || (out.timeTag == region.timeTag && out.centerOfBrightness == region.centerOfBrightness &&
+                              out.numberOfPixels == region.numberOfPixels);
     }
     EXPECT_TRUE(merged || passedThrough);
 }
@@ -188,8 +185,8 @@ FUZZ_TEST(RegionsOfInterestSelectFuzz, fuzzMatchesReference)
                  fuzztest::InRange(FUZZ_MIN_IMAGE_SIZE, FUZZ_MAX_IMAGE_SIZE),             // imageHeight
                  fuzztest::InRange(0, FUZZ_FRACTION_SCALE),                               // widthFraction
                  fuzztest::InRange(0, FUZZ_FRACTION_SCALE),                               // heightFraction
-                 fuzztest::InRange(0, FUZZ_FRACTION_SCALE),                               // centerXFraction
-                 fuzztest::InRange(0, FUZZ_FRACTION_SCALE),                               // centerYFraction
+                 fuzztest::InRange(0, FUZZ_FRACTION_SCALE),                               // cornerXFraction
+                 fuzztest::InRange(0, FUZZ_FRACTION_SCALE),                               // cornerYFraction
                  fuzztest::ArrayOf<MAX_NUMBER_REGIONS>(fuzztest::InRange(0, INT32_MAX)),  // pixels
                  fuzztest::ArrayOf<MAX_NUMBER_REGIONS>(fuzztest::InRange(-100, FUZZ_MAX_IMAGE_SIZE + 100)),   // xs
                  fuzztest::ArrayOf<MAX_NUMBER_REGIONS>(fuzztest::InRange(-100, FUZZ_MAX_IMAGE_SIZE + 100)));  // ys
@@ -201,8 +198,8 @@ FUZZ_TEST(RegionsOfInterestSelectFuzz, fuzzOutputInvariants)
                  fuzztest::InRange(FUZZ_MIN_IMAGE_SIZE, FUZZ_MAX_IMAGE_SIZE),             // imageHeight
                  fuzztest::InRange(0, FUZZ_FRACTION_SCALE),                               // widthFraction
                  fuzztest::InRange(0, FUZZ_FRACTION_SCALE),                               // heightFraction
-                 fuzztest::InRange(0, FUZZ_FRACTION_SCALE),                               // centerXFraction
-                 fuzztest::InRange(0, FUZZ_FRACTION_SCALE),                               // centerYFraction
+                 fuzztest::InRange(0, FUZZ_FRACTION_SCALE),                               // cornerXFraction
+                 fuzztest::InRange(0, FUZZ_FRACTION_SCALE),                               // cornerYFraction
                  fuzztest::ArrayOf<MAX_NUMBER_REGIONS>(fuzztest::InRange(0, INT32_MAX)),  // pixels
                  fuzztest::ArrayOf<MAX_NUMBER_REGIONS>(fuzztest::InRange(-100, FUZZ_MAX_IMAGE_SIZE + 100)),   // xs
                  fuzztest::ArrayOf<MAX_NUMBER_REGIONS>(fuzztest::InRange(-100, FUZZ_MAX_IMAGE_SIZE + 100)));  // ys

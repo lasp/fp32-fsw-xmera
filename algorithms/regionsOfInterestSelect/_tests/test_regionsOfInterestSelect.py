@@ -12,7 +12,8 @@ pytestmark = pytest.mark.skipif(
 )
 
 # Outputs are integer pixel values computed exactly, so all checks are exact.
-# The input payload has no center-of-brightness fields; the adapter uses centerX/centerY.
+# The input regions are top-left corner + size. The payload has no center-of-brightness fields; the adapter uses
+# each region's center, cornerX/cornerY + width/height // 2.
 
 @pytest.mark.parametrize('num_regions, use_windowing', [
     (1, False),
@@ -34,11 +35,11 @@ def test_config_properties():
     np.testing.assert_equal(roi_module.maxRoiSeparation, 123,
                             err_msg="Max ROI separation attribute did not return the value set")
 
-    # Window center (Eigen::Vector2i)
-    roi_module.windowCenter = [256, 128]
-    np.testing.assert_array_equal(np.array(roi_module.windowCenter).reshape([2]),
+    # Window top-left corner (Eigen::Vector2i)
+    roi_module.windowCorner = [256, 128]
+    np.testing.assert_array_equal(np.array(roi_module.windowCorner).reshape([2]),
                                   [256, 128],
-                                  err_msg="Window center attribute did not return the value set")
+                                  err_msg="Window corner attribute did not return the value set")
 
     # Window size (width, height)
     roi_module.windowSize = [640, 480]
@@ -85,9 +86,9 @@ def test_reset_requires_input_message():
     ({"maxRoiSeparation": 0}, "maxRoiSeparation"),
     ({"minimumDetectionSize": -1}, "minimumDetectionSize"),
     ({"imageSize": [0, 1024]}, "imageSize"),
-    ({"windowCenter": [-1, 384]}, "windowCenter"),
+    ({"windowCorner": [-1, 384]}, "windowCorner"),
     ({"windowSize": [-10, 10]}, "windowSize"),
-    ({"windowCenter": [512, 384], "windowSize": [1200, 300]}, "window must lie inside the image"),
+    ({"windowCorner": [0, 0], "windowSize": [1200, 300]}, "window must lie inside the image"),
 ])
 def test_reset_rejects_invalid_config(settings, message):
     """reset() rejects configuration properties the Config validation does not accept."""
@@ -119,8 +120,8 @@ def test_single_region_basic(show_plots):
     # Create input message with single region (slot 1; slots 0 and 2 are empty)
     regions_msg_payload = messaging.RegionsIdentifiedMsgF32Payload()
     regions_msg_payload.numberOfPixels      = [0,   250, 0]
-    regions_msg_payload.centerX             = [0,   512, 0]
-    regions_msg_payload.centerY             = [0,   384, 0]
+    regions_msg_payload.cornerX             = [0,   502, 0]  # center 512
+    regions_msg_payload.cornerY             = [0,   374, 0]  # center 384
     regions_msg_payload.width               = [0,    20, 0]
     regions_msg_payload.height              = [0,    20, 0]
     regions_msg_payload.timeTag             = [0.0, 0.0, 0.0]
@@ -198,8 +199,9 @@ def test_region_merging(show_plots):
     # Create two close regions
     regions_msg_payload = messaging.RegionsIdentifiedMsgF32Payload()
     regions_msg_payload.numberOfPixels      = [100, 80, 0]
-    regions_msg_payload.centerX             = [500, 510, 0]
-    regions_msg_payload.centerY             = [400, 405, 0]
+    # Zero width and height, so each corner is also the region center
+    regions_msg_payload.cornerX             = [500, 510, 0]
+    regions_msg_payload.cornerY             = [400, 405, 0]
 
     regions_input_msg = messaging.RegionsIdentifiedMsgF32().write(regions_msg_payload)
     roi_module.roisInMsg.subscribeTo(regions_input_msg)
@@ -239,15 +241,16 @@ def test_windowing(show_plots):
     roi_module.modelTag = "roi_module"
     sim.AddModelToTask(task_name, roi_module)
 
-    # Set up window centered at (512, 384) with size 400x300
-    roi_module.windowCenter = [512, 384]
+    # Set up window with corner (312, 234) and size 400x300, centered at (512, 384)
+    roi_module.windowCorner = [312, 234]
     roi_module.windowSize = [400, 300]
 
     # Create regions: one inside window, one outside
     regions_msg_payload = messaging.RegionsIdentifiedMsgF32Payload()
     regions_msg_payload.numberOfPixels      = [100, 200, 0]
-    regions_msg_payload.centerX             = [500, 100, 0]
-    regions_msg_payload.centerY             = [380, 100, 0]
+    # Zero width and height, so each corner is also the region center
+    regions_msg_payload.cornerX             = [500, 100, 0]
+    regions_msg_payload.cornerY             = [380, 100, 0]
 
     regions_input_msg = messaging.RegionsIdentifiedMsgF32().write(regions_msg_payload)
     roi_module.roisInMsg.subscribeTo(regions_input_msg)
@@ -288,17 +291,17 @@ def region_identification(show_plots, num_regions, use_windowing):
     roi_module.maxRoiSeparation = 100
 
     if use_windowing:
-        window_center = [512, 384]
-        roi_module.windowCenter = window_center
+        roi_module.windowCorner = [212, 184]  # centered at (512, 384)
         roi_module.windowSize = [600, 400]
 
     # Create input regions
     regions_msg_payload = messaging.RegionsIdentifiedMsgF32Payload()
 
     # Define test regions with varying properties
+    # Ranked brightest first, as regionsOfInterestPrune publishes them
     test_regions = [
-        {'pixels': 150, 'x': 300, 'y': 300},
         {'pixels': 250, 'x': 512, 'y': 384},  # Center, brightest
+        {'pixels': 150, 'x': 300, 'y': 300},
         {'pixels': 120, 'x': 700, 'y': 500},
         {'pixels': 80, 'x': 200, 'y': 600},
         {'pixels': 180, 'x': 600, 'y': 300},
@@ -306,10 +309,12 @@ def region_identification(show_plots, num_regions, use_windowing):
 
     n = min(num_regions, len(test_regions))
     regions_msg_payload.numberOfPixels      = [test_regions[i]['pixels'] if i < n else 0   for i in range(3)]
-    regions_msg_payload.centerX             = [test_regions[i]['x']      if i < n else 0   for i in range(3)]
-    regions_msg_payload.centerY             = [test_regions[i]['y']      if i < n else 0   for i in range(3)]
-    regions_msg_payload.width               = [15                         if i < n else 0   for i in range(3)]
-    regions_msg_payload.height              = [15                         if i < n else 0   for i in range(3)]
+    # The test regions give centers; the payload takes the top-left corner, center - size // 2
+    size = 15
+    regions_msg_payload.cornerX             = [test_regions[i]['x'] - size // 2 if i < n else 0 for i in range(3)]
+    regions_msg_payload.cornerY             = [test_regions[i]['y'] - size // 2 if i < n else 0 for i in range(3)]
+    regions_msg_payload.width               = [size                         if i < n else 0   for i in range(3)]
+    regions_msg_payload.height              = [size                         if i < n else 0   for i in range(3)]
     regions_msg_payload.timeTag             = [i * 0.1                   if i < n else 0.0 for i in range(3)]
     regions_input_msg = messaging.RegionsIdentifiedMsgF32().write(regions_msg_payload)
     roi_module.roisInMsg.subscribeTo(regions_input_msg)
@@ -389,11 +394,9 @@ def region_identification(show_plots, num_regions, use_windowing):
                    label='Identified ROI', zorder=10)
 
         if use_windowing:
-            window_center = np.array([512, 384])
+            rect_x, rect_y = 212, 184
             window_width = 600
             window_height = 400
-            rect_x = window_center[0] - window_width/2
-            rect_y = window_center[1] - window_height/2
             from matplotlib.patches import Rectangle
             rect = Rectangle((rect_x, rect_y), window_width, window_height,
                            linewidth=2, edgecolor='blue', facecolor='none',

@@ -25,7 +25,7 @@ class RegionsOfInterestSelect final : public SysModel {
         RegionsOfInterestSelectConfig::kDefaultMinDetectionPixels;  //!< [-] Regions at or below this size are ignored
     Eigen::Vector2i imageSize =
         Eigen::Vector2i::Constant(RegionsOfInterestSelectConfig::kDefaultImageSizePx);  //!< [px] Image (width, height)
-    Eigen::Vector2i windowCenter = Eigen::Vector2i::Zero();  //!< [px] Window center (x, y); zero selects full image
+    Eigen::Vector2i windowCorner = Eigen::Vector2i::Zero();  //!< [px] Window top-left corner (x, y)
     Eigen::Vector2i windowSize = Eigen::Vector2i::Zero();    //!< [px] Window (width, height); zero selects full image
 
     ReadFunctor<RegionsIdentifiedMsgF32Payload> roisInMsg;  //!< Input message containing detected regions

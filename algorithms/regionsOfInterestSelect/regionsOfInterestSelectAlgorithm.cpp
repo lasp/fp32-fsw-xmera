@@ -1,9 +1,5 @@
 #include "regionsOfInterestSelectAlgorithm.h"
 
-#include <math.h>
-
-#include <numbers>
-
 // Minimum number of regions near the barycenter for them to be merged
 static constexpr int32_t kMinRegionsToMerge = 2;
 
@@ -32,8 +28,7 @@ void RegionsOfInterestSelectAlgorithm::setConfig(const RegionsOfInterestSelectCo
  *
  * This method performs the complete processing pipeline:
  * 1. Applies windowing to filter out regions outside the detection area
- * 2. Orders the windowed regions by size (pixel count)
- * 3. Identifies the most relevant region of interest
+ * 2. Identifies the most relevant region of interest
  *
  * @param regions Input array of detected regions from image processing
  * @return RegionOfInterest The identified key region of interest
@@ -43,11 +38,8 @@ RegionOfInterest RegionsOfInterestSelectAlgorithm::update(
     // Apply spatial windowing to filter regions
     auto const regionsWindowed = this->applyWindow(regions);
 
-    // Order regions by pixel count (largest first)
-    auto const windowedAndOrderedRegions = RegionsOfInterestSelectAlgorithm::orderRegions(regionsWindowed);
-
     // Identify the key region of interest
-    const RegionOfInterest outputRegion = this->identifyRoi(windowedAndOrderedRegions);
+    const RegionOfInterest outputRegion = this->identifyRoi(regionsWindowed);
 
     return outputRegion;
 }
@@ -78,37 +70,6 @@ std::array<RegionOfInterest, MAX_NUMBER_REGIONS> RegionsOfInterestSelectAlgorith
 }
 
 /**
- * @brief Orders regions by pixel count in descending order
- *
- * Arranges regions from largest to smallest based on numberOfPixels. Regions with equal
- * pixel counts keep their input order, so the result is deterministic. Sorting slot
- * indices with a strict total order gives a stable result without the buffer
- * allocation std::stable_sort may make.
- *
- * @param regions Input array of regions
- * @return std::array<RegionOfInterest, MAX_NUMBER_REGIONS> Sorted array with largest regions first
- */
-std::array<RegionOfInterest, MAX_NUMBER_REGIONS> RegionsOfInterestSelectAlgorithm::orderRegions(
-    const std::array<RegionOfInterest, MAX_NUMBER_REGIONS>& regions) {
-    std::array<size_t, MAX_NUMBER_REGIONS> order{};
-    for (size_t index = 0; index < order.size(); ++index) {
-        order.at(index) = index;
-    }
-    // Larger pixel count first; on a tie, the earlier slot first
-    std::ranges::sort(order, [&regions](const size_t a, const size_t b) {
-        const int pixelsA = regions.at(a).numberOfPixels;
-        const int pixelsB = regions.at(b).numberOfPixels;
-        return pixelsA != pixelsB ? pixelsA > pixelsB : a < b;
-    });
-
-    std::array<RegionOfInterest, MAX_NUMBER_REGIONS> sorted{};
-    for (size_t index = 0; index < order.size(); ++index) {
-        sorted.at(index) = regions.at(order.at(index));
-    }
-    return sorted;
-}
-
-/**
  * @brief Checks if a region's center of brightness is within the window bounds
  *
  * A region is considered within the window if its center of brightness is strictly
@@ -127,44 +88,43 @@ bool RegionsOfInterestSelectAlgorithm::regionInWindow(const RegionOfInterest& re
  * @brief Computes the corner points of the windowing rectangle
  *
  * This method calculates the top-left and bottom-right corners from the configured
- * window center and size. If no window is defined (center is zero or either
- * dimension is zero), the window covers the entire image. The Config guarantees
- * the window lies inside the image.
+ * window top-left corner and size. If no window is defined (either dimension is zero),
+ * the window covers the entire image. The Config guarantees the window lies inside
+ * the image.
  */
 void RegionsOfInterestSelectAlgorithm::computeWindow() {
-    Eigen::Vector2i center = this->cfg.getWindowCenter();
+    Eigen::Vector2i corner = this->cfg.getWindowCorner();
     Eigen::Vector2i size = this->cfg.getWindowSize();
 
     // If no window is defined, use entire image
-    if (center.isZero() || size.x() == 0 || size.y() == 0) {
+    if (size.x() == 0 || size.y() == 0) {
+        corner = Eigen::Vector2i::Zero();
         size = this->cfg.getImageSize();
-        center = size / 2;
     }
 
-    // Compute window corners from center and size
-    const Eigen::Vector2i halfSize = size / 2;
-    this->windowPointTopLeft = center - halfSize;
-    this->windowPointBottomRight = center + halfSize;
+    this->windowPointTopLeft = corner;
+    this->windowPointBottomRight = corner + size;
 }
 
 /**
- * @brief Identifies the key region of interest from an ordered array of regions
+ * @brief Identifies the key region of interest from an array of regions
  *
  * This method implements the core region selection/merging logic:
  *
  * 1. If all regions are at or below the minimum detection threshold, returns empty region
  * 2. Calculates the pixel-weighted barycenter of the centers of brightness of all valid regions
  * 3. Counts how many regions are close to this barycenter (within maxSeparation)
- * 4. If fewer than two regions are close to the barycenter: returns the largest region
+ * 4. If fewer than two regions are close to the barycenter: returns the first valid region
  * 5. If multiple regions are close: merges them into a composite region
- *    - Center of brightness and region center become the barycenter
+ *    - Center of brightness becomes the barycenter
  *    - Total pixel count is sum of all valid regions
- * 6. In both cases, the region size is set to the square inscribed in the maxSeparation circle
+ * 6. In both cases, the region size is set to the square containing the maxSeparation circle, and the
+ *    region's top-left corner is set so that the region is centered on the center of brightness
  *
  * The barycentric approach handles cases where a single object has been split
  * into multiple detected regions due to image processing artifacts.
  *
- * @param regions Input array of regions, ordered by size (largest first)
+ * @param regions Input array of regions, in input order (ranked upstream)
  * @return RegionOfInterest The identified key region, or empty region if none found
  */
 RegionOfInterest RegionsOfInterestSelectAlgorithm::identifyRoi(
@@ -209,19 +169,21 @@ RegionOfInterest RegionsOfInterestSelectAlgorithm::identifyRoi(
 
         // Decide whether to use single region or merged composite
         if (numberOfRegionsCloseToBarycenter < kMinRegionsToMerge) {
-            // Only one significant region - use it directly
-            keyRegion = regions.at(0);
+            // No merge: the first valid region, in input (prune) order
+            keyRegion = *std::ranges::find_if(
+                regions, [threshold](const RegionOfInterest& item) { return item.numberOfPixels > threshold; });
         } else {
             // Multiple close regions - create merged region at barycenter
             keyRegion.centerOfBrightness = cobBarycenter;
-            keyRegion.regionCenter = cobBarycenter;
             keyRegion.numberOfPixels = totalPixels > INT32_MAX ? INT32_MAX : static_cast<int32_t>(totalPixels);
         }
 
-        // Set region size based on maxSeparation (square inscribed in separation circle)
-        const auto sizePx =
-            static_cast<int32_t>(floorf(static_cast<float>(maxSeparation) / std::numbers::sqrt2_v<float>));
+        // Square containing the maxSeparation circle; int64 avoids overflow
+        const int64_t size = 2 * static_cast<int64_t>(maxSeparation);
+        const auto sizePx = size > INT32_MAX ? INT32_MAX : static_cast<int32_t>(size);
         keyRegion.regionSize = Eigen::Vector2i(sizePx, sizePx);
+        // Top-left corner of the region centered on the center of brightness
+        keyRegion.regionCorner = keyRegion.centerOfBrightness - (keyRegion.regionSize / 2);
     }
 
     return keyRegion;

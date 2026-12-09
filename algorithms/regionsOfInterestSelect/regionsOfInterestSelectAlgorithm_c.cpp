@@ -11,14 +11,14 @@ RegionsOfInterestSelectConfig configFromC(const RegionsOfInterestSelectConfig_c&
     return RegionsOfInterestSelectConfig::create(c.maxRoiSeparation,
                                                  c.minimumDetectionSize,
                                                  vector2iFromC(c.imageSize),
-                                                 vector2iFromC(c.windowCenter),
+                                                 vector2iFromC(c.windowCorner),
                                                  vector2iFromC(c.windowSize));
 }
 
 RegionOfInterest regionFromC(const RegionOfInterest_c& c) {
     RegionOfInterest region{};
     region.timeTag = c.timeTag;
-    region.regionCenter = vector2iFromC(c.regionCenter);
+    region.regionCorner = vector2iFromC(c.regionCorner);
     region.regionSize = vector2iFromC(c.regionSize);
     region.centerOfBrightness = vector2iFromC(c.centerOfBrightness);
     region.numberOfPixels = c.numberOfPixels;
@@ -28,7 +28,7 @@ RegionOfInterest regionFromC(const RegionOfInterest_c& c) {
 RegionOfInterest_c regionToC(const RegionOfInterest& region) {
     RegionOfInterest_c result{};
     result.timeTag = region.timeTag;
-    result.regionCenter = vector2iToC(region.regionCenter);
+    result.regionCorner = vector2iToC(region.regionCorner);
     result.regionSize = vector2iToC(region.regionSize);
     result.centerOfBrightness = vector2iToC(region.centerOfBrightness);
     result.numberOfPixels = region.numberOfPixels;
