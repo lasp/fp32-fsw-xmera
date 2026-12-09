@@ -435,10 +435,11 @@ inline uint64_t rangeSum(const std::vector<T>& v, uint32_t start, uint32_t lengt
 inline void propertyRegionsOfInterestPruneOutputIsWellFormed(const Frame& f,
                                                              const Eigen::Vector2f& centralPoint,
                                                              float alpha,
+                                                             float distanceScale,
+                                                             float distanceExponent,
                                                              bool bypassCostFunction = false) {
     RoiCandidates out{};
-    EXPECT_NO_THROW(out = runAlgorithm(
-                        f, centralPoint, alpha, DEFAULT_DISTANCE_SCALE, DEFAULT_DISTANCE_EXPONENT, bypassCostFunction));
+    EXPECT_NO_THROW(out = runAlgorithm(f, centralPoint, alpha, distanceScale, distanceExponent, bypassCostFunction));
     ASSERT_LE(out.numCandidates, ROI_CANDIDATES_OUT_MAX);
     if (out.numCandidates > 0U) {
         ASSERT_TRUE(referenceGridUsable(f)) << "candidates returned for an unusable grid";

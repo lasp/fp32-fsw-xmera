@@ -10,7 +10,8 @@
 // arrays into many spans, arbitrary uint32 intensities, tile sizes 1..16 and small lit counts so the
 // tile filter both keeps and drops boxes. Arrays are capped at 64 entries to keep iterations fast.
 // The reference point (fractional, strictly above the 0 edge) covers the frame and a margin beyond it; alpha covers the
-// cost range [-1, 1] and the cost function is fuzzed both on and bypassed.
+// cost range [-1, 1], distanceScale every positive finite value, distanceExponent [0, MAX_DISTANCE_EXPONENT] (0 turns
+// the distance term off), and the cost function is fuzzed both on and bypassed.
 
 namespace {
 //! Smallest valid reference coordinate: the first float above the image edge 0.
@@ -25,6 +26,8 @@ void fuzzOutputIsWellFormed(std::vector<uint16_t> rowSums,
                             float centralPointX,
                             float centralPointY,
                             float alpha,
+                            float distanceScale,
+                            float distanceExponent,
                             bool bypassCostFunction) {
     const Frame f = frameFromRaw(std::move(rowSums),
                                  std::move(colSums),
@@ -33,7 +36,7 @@ void fuzzOutputIsWellFormed(std::vector<uint16_t> rowSums,
                                  regionSize,
                                  std::move(litCounts));
     propertyRegionsOfInterestPruneOutputIsWellFormed(
-        f, Eigen::Vector2f(centralPointX, centralPointY), alpha, bypassCostFunction);
+        f, Eigen::Vector2f(centralPointX, centralPointY), alpha, distanceScale, distanceExponent, bypassCostFunction);
 }
 
 void fuzzMatchesReference(std::vector<uint16_t> rowSums,
@@ -45,6 +48,8 @@ void fuzzMatchesReference(std::vector<uint16_t> rowSums,
                           float centralPointX,
                           float centralPointY,
                           float alpha,
+                          float distanceScale,
+                          float distanceExponent,
                           bool bypassCostFunction) {
     const Frame f = frameFromRaw(std::move(rowSums),
                                  std::move(colSums),
@@ -52,17 +57,18 @@ void fuzzMatchesReference(std::vector<uint16_t> rowSums,
                                  std::move(colIntensities),
                                  regionSize,
                                  std::move(litCounts));
-    (void)testRegionsOfInterestPrune(f,
-                                     Eigen::Vector2f(centralPointX, centralPointY),
-                                     alpha,
-                                     DEFAULT_DISTANCE_SCALE,
-                                     DEFAULT_DISTANCE_EXPONENT,
-                                     bypassCostFunction);
+    (void)testRegionsOfInterestPrune(
+        f, Eigen::Vector2f(centralPointX, centralPointY), alpha, distanceScale, distanceExponent, bypassCostFunction);
 }
 
 auto countsDomain() { return fuzztest::VectorOf(fuzztest::InRange<uint16_t>(0U, 2U)).WithMaxSize(64U); }
 auto intensitiesDomain() { return fuzztest::VectorOf(fuzztest::Arbitrary<uint32_t>()).WithMaxSize(64U); }
 auto litCountsDomain() { return fuzztest::VectorOf(fuzztest::InRange<uint32_t>(0U, 3U)).WithMaxSize(4096U); }
+//! Every value the config accepts: distanceScale above 0 and finite, distanceExponent in [0, MAX_DISTANCE_EXPONENT].
+auto distanceScaleDomain() {
+    return fuzztest::InRange<float>(std::numeric_limits<float>::min(), std::numeric_limits<float>::max());
+}
+auto distanceExponentDomain() { return fuzztest::InRange<float>(0.0F, MAX_DISTANCE_EXPONENT); }
 }  // namespace
 
 FUZZ_TEST(RegionsOfInterestPruneFuzz, fuzzOutputIsWellFormed)
@@ -75,6 +81,8 @@ FUZZ_TEST(RegionsOfInterestPruneFuzz, fuzzOutputIsWellFormed)
                  fuzztest::InRange<float>(kMinCentralPoint, 80.0F),
                  fuzztest::InRange<float>(kMinCentralPoint, 80.0F),
                  fuzztest::InRange<float>(MIN_ALPHA_AREA_PRUNE_SCALING, MAX_ALPHA_AREA_PRUNE_SCALING),
+                 distanceScaleDomain(),
+                 distanceExponentDomain(),
                  fuzztest::Arbitrary<bool>());
 
 FUZZ_TEST(RegionsOfInterestPruneFuzz, fuzzMatchesReference)
@@ -87,4 +95,6 @@ FUZZ_TEST(RegionsOfInterestPruneFuzz, fuzzMatchesReference)
                  fuzztest::InRange<float>(kMinCentralPoint, 80.0F),
                  fuzztest::InRange<float>(kMinCentralPoint, 80.0F),
                  fuzztest::InRange<float>(MIN_ALPHA_AREA_PRUNE_SCALING, MAX_ALPHA_AREA_PRUNE_SCALING),
+                 distanceScaleDomain(),
+                 distanceExponentDomain(),
                  fuzztest::Arbitrary<bool>());

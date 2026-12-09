@@ -744,12 +744,22 @@ TEST(RegionsOfInterestPruneTest, OutputIsWellFormedOnSampleFrames) {
         makeFrame(kRows, kCols, 7U, grid),
         makeFrame(kRows, kCols, 1U, grid),
     };
+    // (distanceScale, distanceExponent): the default (distance term off) and the distance term on.
+    const std::vector<std::pair<float, float>> distanceSettings{{DEFAULT_DISTANCE_SCALE, DEFAULT_DISTANCE_EXPONENT},
+                                                                {50.0F, 2.0F}};
     for (const Frame& f : frames) {
         for (const float alpha : {-1.0F, -0.5F, 0.0F, 0.5F, 1.0F}) {
-            for (const bool bypass : {false, true}) {
-                propertyRegionsOfInterestPruneOutputIsWellFormed(f, kCentralPoint, alpha, bypass);
-                propertyRegionsOfInterestPruneOutputIsWellFormed(
-                    f, Eigen::Vector2f(0.5F, static_cast<float>(kRows)), alpha, bypass);
+            for (const auto& [distanceScale, distanceExponent] : distanceSettings) {
+                for (const bool bypass : {false, true}) {
+                    propertyRegionsOfInterestPruneOutputIsWellFormed(
+                        f, kCentralPoint, alpha, distanceScale, distanceExponent, bypass);
+                    propertyRegionsOfInterestPruneOutputIsWellFormed(f,
+                                                                     Eigen::Vector2f(0.5F, static_cast<float>(kRows)),
+                                                                     alpha,
+                                                                     distanceScale,
+                                                                     distanceExponent,
+                                                                     bypass);
+                }
             }
         }
     }
