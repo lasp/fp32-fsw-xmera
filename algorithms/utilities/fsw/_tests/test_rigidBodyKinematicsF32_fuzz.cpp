@@ -439,6 +439,9 @@ void mrpToDcmProperties(const Eigen::Vector3<T>& mrp) {
 
     // Compare the C++ implementation against the analytical reference.
     EXPECT_TRUE(result.isApprox(analyticalReference, tolerance));
+
+    // Verify that the DCM represents a proper rotation, not a reflection.
+    EXPECT_GT(result.determinant(), T(0));
 }
 
 void mrpToDcmPropertiesFloat(const Eigen::Vector3f& mrp) { mrpToDcmProperties(mrp); }

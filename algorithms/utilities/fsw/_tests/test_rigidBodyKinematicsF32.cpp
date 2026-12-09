@@ -193,6 +193,9 @@ void runAdditiveTest(AdditiveTestCase<T> const& param,
     auto const identity = Eigen::Matrix<T, 3, 3>::Identity();
     T const orthoTolerance = referenceTolerance<T>();
     EXPECT_LT(relativeErrorNorm(dcm * dcm.transpose(), identity), orthoTolerance);
+    // An orthogonal matrix has a determinant of +1 or -1, and the check above confirms orthogonality.
+    // Verify that the determinant is positive to preserve right-handedness (a proper rotation, not a reflection).
+    EXPECT_GT(dcm.determinant(), T(0));
 
     T const valueTolerance = referenceTolerance<T>();
     EXPECT_LT(relativeErrorNorm(result, expected), valueTolerance);
@@ -715,6 +718,9 @@ TYPED_TEST(DcmToRepresentationTest, dcmToMrpMatchesCReference) {
 
     EXPECT_LT(orthoError, orthoTolerance);
 
+    // Verify that the DCM represents a proper rotation, not a reflection.
+    EXPECT_GT(dcm.determinant(), T(0));
+
     // Compare the C++ implementation against the legacy C reference.
     Vec3 const result = dcmToMrp(dcm);
     T const valueTolerance = referenceTolerance<T>();
@@ -865,6 +871,9 @@ TYPED_TEST(DcmToRepresentationTest, mrpToDcmMatchesCReference) {
     auto const identity = Mat3::Identity();
     T const orthoTolerance = referenceTolerance<T>();
     EXPECT_LT(relativeErrorNorm(result * result.transpose(), identity), orthoTolerance);
+    // An orthogonal matrix has a determinant of +1 or -1, and the check above confirms orthogonality.
+    // Verify that the determinant is positive to preserve right-handedness (a proper rotation, not a reflection).
+    EXPECT_GT(result.determinant(), T(0));
 
     T const valueTolerance = referenceTolerance<T>();
     EXPECT_LT(relativeErrorNorm(result, expected), valueTolerance);
@@ -1081,6 +1090,9 @@ TYPED_TEST(DcmToRepresentationTest, dcmToPrvMatchesCReference) {
 
     EXPECT_LT(orthoError, orthoTolerance);
 
+    // Verify that the DCM represents a proper rotation, not a reflection.
+    EXPECT_GT(dcm.determinant(), T(0));
+
     // Compare the C++ implementation against the legacy C reference.
     Vec3 const result = dcmToPrv(dcm);
     T const valueTolerance = referenceTolerance<T>();
@@ -1249,6 +1261,9 @@ TYPED_TEST(DcmToRepresentationTest, prvToDcmMatchesCReference) {
     T const orthoError = relativeErrorNorm(result * result.transpose(), identity);
 
     EXPECT_LT(orthoError, orthoTolerance);
+
+    // Verify that the DCM represents a proper rotation, not a reflection.
+    EXPECT_GT(result.determinant(), T(0));
 
     // Compare the C++ implementation against the legacy C reference.
     T const valueTolerance = referenceTolerance<T>();
