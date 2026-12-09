@@ -6,8 +6,8 @@ adapter adds and what downstream modules rely on:
 
     test_message_connection        both inputs link and regionsIdentifiedOutMsg is written
     test_unlinked_input_raises     reset() rejects a missing rowColSumInMsg or binGridInMsg
-    test_invalid_config_raises     reset() rejects centralPoint, alphaAreaPruneScaling, distanceScale or distanceExponent
-                                   out of range
+    test_invalid_config_raises     reset() rejects centralPoint, alphaAreaPruneScaling, distanceScale or
+                                   distanceExponent out of range
     test_single_object_published   corner, size, numberOfPixels, intensity and timeTag of one published region
     test_at_most_two_published     no more than the algorithm's 2 candidates are published
     test_highest_cost_region_first regions are published highest cost first, not closest first
@@ -31,7 +31,7 @@ MAX_ROWS = 3000  # FPGA_ROW_COL_MAX_ROWS
 MAX_COLS = 4096  # FPGA_ROW_COL_MAX_COLS
 MAX_TILES = 3008  # FPGA_BIN_GRID_MAX_REGIONS
 MAX_NUMBER_REGIONS = messaging.MAX_NUMBER_REGIONS
-CANDIDATES_OUT_MAX = 2  # ROI_CANDIDATES_OUT_MAX in regionsOfInterestPruneAlgorithm.h
+CANDIDATES_OUT_MAX = regionsOfInterestPrune.ROI_CANDIDATES_OUT_MAX
 
 # Small test image: 200 x 300 px, 50 px tiles, reference point at its center.
 NUM_ROWS = 200
@@ -202,9 +202,9 @@ def test_unlinked_input_raises(missing):
     ("distanceExponent", float("nan"), "distanceExponent"),
 ])
 def test_invalid_config_raises(field, value, message):
-    """reset() rejects a reference point on or outside the full image edges (NaN included), an alpha outside [-1, 1] or NaN
-    (a negative alpha no longer bypasses the cost function: bypassCostFunction does), a distanceScale that is not above 0 and finite, or a distanceExponent
-    outside [0, 5] or NaN."""
+    """reset() rejects a reference point on or outside the full image edges (NaN included), an alpha outside
+    [-1, 1] or NaN, a distanceScale that is not above 0 and finite, or a distanceExponent outside [0, 5] or NaN.
+    A negative alpha no longer bypasses the cost function: bypassCostFunction does."""
     pruner = make_pruner()
     setattr(pruner, field, value)
     sim, _recorder, _msgs = make_sim(pruner, make_frame([]))

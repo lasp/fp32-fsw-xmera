@@ -93,6 +93,16 @@ inline Frame makeFrame(uint32_t numRows,
     return f;
 }
 
+//! Runs one update() of an existing algorithm on a test frame.
+inline RoiCandidates runOnFrame(const RegionsOfInterestPruneAlgorithm& algorithm, const Frame& frame) {
+    return algorithm.update(Eigen::Vector2<uint32_t>(frame.numCols, frame.numRows),
+                            frame.rowSums.data(),
+                            frame.rowIntensities.data(),
+                            frame.colSums.data(),
+                            frame.colIntensities.data(),
+                            frame.binGrid());
+}
+
 inline RoiCandidates runAlgorithm(const Frame& f,
                                   const Eigen::Vector2f& centralPoint,
                                   float alpha,
@@ -101,12 +111,7 @@ inline RoiCandidates runAlgorithm(const Frame& f,
                                   bool bypassCostFunction = false) {
     const RegionsOfInterestPruneAlgorithm alg{
         RegionsOfInterestPruneConfig::create(centralPoint, alpha, distanceScale, distanceExponent, bypassCostFunction)};
-    return alg.update(Eigen::Vector2<uint32_t>(f.numCols, f.numRows),
-                      f.rowSums.data(),
-                      f.rowIntensities.data(),
-                      f.colSums.data(),
-                      f.colIntensities.data(),
-                      f.binGrid());
+    return runOnFrame(alg, f);
 }
 
 // ---------------------------------------------------------------------------
@@ -235,8 +240,6 @@ inline std::vector<RoiCandidateEntry> referenceRegionsOfInterestPrune(
         return {};
     }
 
-    const bool bypassCost = bypassCostFunction;
-
     const bool canFormGhosts = rowSpans.size() == 2U && colSpans.size() == 2U;
 
     std::vector<RoiCandidateEntry> out;
@@ -251,7 +254,7 @@ inline std::vector<RoiCandidateEntry> referenceRegionsOfInterestPrune(
             e.litPixelCount = static_cast<uint32_t>(std::min(r.pixels, c.pixels));
             e.intensity = std::min(r.intensity, c.intensity);
             e.mismatchFactor = 1.0F + (canFormGhosts ? referencePairMismatch(r, c) : 0.0F);
-            if (!bypassCost) {
+            if (!bypassCostFunction) {
                 const auto area = static_cast<float>(e.width) * static_cast<float>(e.height);
                 const float distance = referenceDistance(e, referenceRow, referenceCol);
                 const float distancePenalty = powf(1.0F + (distance / distanceScale), distanceExponent);
@@ -261,7 +264,7 @@ inline std::vector<RoiCandidateEntry> referenceRegionsOfInterestPrune(
         }
     }
     std::stable_sort(out.begin(), out.end(), [&](const RoiCandidateEntry& a, const RoiCandidateEntry& b) {
-        if (!bypassCost && a.score != b.score) {
+        if (!bypassCostFunction && a.score != b.score) {
             return a.score > b.score;
         }
         return referenceDistance(a, referenceRow, referenceCol) < referenceDistance(b, referenceRow, referenceCol);
