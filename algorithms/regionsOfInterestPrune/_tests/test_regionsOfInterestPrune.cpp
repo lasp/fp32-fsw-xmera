@@ -8,9 +8,9 @@ namespace {
 constexpr uint32_t kRows = 100;
 constexpr uint32_t kCols = 100;
 constexpr uint32_t kTile = 10;
-const Eigen::Vector2i kCentralPoint{50, 50};
-//! alphaAreaPruneScaling whose area exponent (alpha - 1) is 0: scaledIntensity is the plain intensity.
-constexpr float kIntensityOnly = 1.0F;
+const Eigen::Vector2f kCentralPoint{50.0F, 50.0F};
+//! alphaAreaPruneScaling whose area exponent alpha is 0: score is the plain intensity.
+constexpr float kIntensityOnly = 0.0F;
 
 //! Published box corners as (row, col) pairs.
 std::set<std::pair<uint32_t, uint32_t>> corners(const RoiCandidates& out) {
@@ -30,9 +30,14 @@ Frame fiveObjectDiagonal() {
         {{10, 10, 2, 2, 100}, {30, 30, 2, 2, 100}, {50, 50, 2, 2, 100}, {70, 70, 2, 2, 100}, {90, 90, 2, 2, 100}});
 }
 
+//! Three 4 x 4 objects on the diagonal at rows/cols 10, 40, 70, with intensities 4800, 3200 and 1600.
+Frame threeObjectDiagonal() {
+    return makeFrame(kRows, kCols, kTile, {{10, 10, 4, 4, 300}, {40, 40, 4, 4, 200}, {70, 70, 4, 4, 100}});
+}
+
 //! A small 2 x 2 box (intensity 400, rows 10-11, cols 70-71) and a large 8 x 8 box (intensity 3200,
 //! rows 85-92, cols 25-32) whose centers are exactly the same distance from kCentralPoint: offsets (-39, +21)
-//! and (+39, -21). Distance cannot order them, so the scaledIntensity tie-break decides.
+//! and (+39, -21). Distance cannot order them, so the score tie-break decides.
 Frame equalDistanceSmallAndLarge() { return makeFrame(kRows, kCols, kTile, {{10, 70, 2, 2, 100}, {85, 25, 8, 8, 50}}); }
 constexpr uint32_t kSmallRow = 10;
 constexpr uint32_t kLargeRow = 85;
@@ -42,8 +47,8 @@ constexpr uint32_t kLargeRow = 85;
 // Regression: one object end to end
 // ---------------------------------------------------------------------------
 
-// A 5 x 6 object of value 100 crossing a tile border: one candidate with intensity 5*6*100 and
-// litPixelCount equal to its 30 lit pixels.
+// A 5 x 6 object of value 100 crossing a tile border: one candidate with intensity 5*6*100, a score equal to
+// the intensity (alpha 0: the area has no effect) and litPixelCount equal to its 30 lit pixels.
 TEST(RegionsOfInterestPruneTest, SingleObjectIsFound) {
     const Frame f = makeFrame(kRows, kCols, kTile, {{40, 45, 5, 6, 100}});
     const RoiCandidates out = testRegionsOfInterestPrune(f, kCentralPoint, kIntensityOnly);
@@ -54,7 +59,7 @@ TEST(RegionsOfInterestPruneTest, SingleObjectIsFound) {
     EXPECT_EQ(c.height, 5U);
     EXPECT_EQ(c.width, 6U);
     EXPECT_EQ(c.intensity, 3000U);
-    EXPECT_EQ(c.scaledIntensity, 3000.0F);
+    EXPECT_EQ(c.score, 3000.0F);
     EXPECT_EQ(c.litPixelCount, 30U);  // min(row-span pixels, col-span pixels) = min(30, 30)
 }
 
@@ -70,18 +75,40 @@ TEST(RegionsOfInterestPruneTest, ClosestSpansAreKept) {
     EXPECT_EQ(corners(out), expected);
 }
 
-// Moving the reference point to a corner changes which spans are closest.
+// Moving the reference point to a corner (the corner pixels' centers) changes which spans are closest.
 TEST(RegionsOfInterestPruneTest, ReferencePointSelectsSpans) {
     const Frame f = fiveObjectDiagonal();
     const std::set<std::pair<uint32_t, uint32_t>> topLeft{{10, 10}, {30, 30}};
     const std::set<std::pair<uint32_t, uint32_t>> bottomRight{{70, 70}, {90, 90}};
-    EXPECT_EQ(corners(testRegionsOfInterestPrune(f, Eigen::Vector2i(0, 0), kIntensityOnly)), topLeft);
-    EXPECT_EQ(corners(testRegionsOfInterestPrune(f, Eigen::Vector2i(99, 99), kIntensityOnly)), bottomRight);
+    EXPECT_EQ(corners(testRegionsOfInterestPrune(f, Eigen::Vector2f(0.5F, 0.5F), kIntensityOnly)), topLeft);
+    EXPECT_EQ(corners(testRegionsOfInterestPrune(f, Eigen::Vector2f(99.0F, 99.0F), kIntensityOnly)), bottomRight);
 }
 
-// Row spans at distances 0, 10, 10, 20, 20 from centralPoint.y() = 50: the second slot is a tie between the span
-// at row 39 (earlier) and row 59 (later); the earlier one is kept.
-TEST(RegionsOfInterestPruneTest, EarlierSpanWinsDistanceTieAtCutoff) {
+// Distance ties at the cutoff. All objects sit on one col span, so only the row spans compete: with
+// centralPoint.y() = 50 the span at row 49 is at distance 0, and the spans at rows 39 and 59 tie at distance 10
+// for the second slot. Each test below breaks that tie one rule further down: intensity, then lit pixels, then
+// scan order.
+
+// Equally close: the brighter span wins, even with fewer lit pixels. Row 39: 2x4 at 50 (8 px, intensity 400);
+// row 59: 2x2 at 200 (4 px, intensity 800).
+TEST(RegionsOfInterestPruneTest, BrighterSpanWinsDistanceTie) {
+    const Frame f = makeFrame(kRows, kCols, kTile, {{49, 10, 2, 2, 100}, {39, 10, 2, 4, 50}, {59, 10, 2, 2, 200}});
+    const RoiCandidates out = testRegionsOfInterestPrune(f, kCentralPoint, kIntensityOnly);
+    const std::set<std::pair<uint32_t, uint32_t>> expected{{49, 10}, {59, 10}};
+    EXPECT_EQ(corners(out), expected);
+}
+
+// Equally close and equally bright: the span with more lit pixels wins. Row 39: 2x2 at 100 (4 px, intensity 400);
+// row 59: 2x4 at 50 (8 px, intensity 400).
+TEST(RegionsOfInterestPruneTest, LargerSpanWinsDistanceAndIntensityTie) {
+    const Frame f = makeFrame(kRows, kCols, kTile, {{49, 10, 2, 2, 100}, {39, 10, 2, 2, 100}, {59, 10, 2, 4, 50}});
+    const RoiCandidates out = testRegionsOfInterestPrune(f, kCentralPoint, kIntensityOnly);
+    const std::set<std::pair<uint32_t, uint32_t>> expected{{49, 10}, {59, 10}};
+    EXPECT_EQ(corners(out), expected);
+}
+
+// Equal distance, intensity and pixel count (identical 2x2 objects): the earlier span (row 39) is kept.
+TEST(RegionsOfInterestPruneTest, EarlierSpanWinsFullTieAtCutoff) {
     const Frame f = makeFrame(
         kRows,
         kCols,
@@ -90,6 +117,17 @@ TEST(RegionsOfInterestPruneTest, EarlierSpanWinsDistanceTieAtCutoff) {
     const RoiCandidates out = testRegionsOfInterestPrune(f, kCentralPoint, kIntensityOnly);
     const std::set<std::pair<uint32_t, uint32_t>> expected{{39, 10}, {49, 10}};
     EXPECT_EQ(corners(out), expected);
+}
+
+// A fractional reference point breaks the tie above: identical 2x2 objects with row-span midpoints 40, 50, 60.
+// At centralPoint.y() = 50 the spans at 40 and 60 tie (the earlier is kept); half a pixel up or down makes one of
+// them strictly closer (9.5 vs 10.5).
+TEST(RegionsOfInterestPruneTest, FractionalReferencePointSelectsSpans) {
+    const Frame f = makeFrame(kRows, kCols, kTile, {{49, 10, 2, 2, 100}, {39, 10, 2, 2, 100}, {59, 10, 2, 2, 100}});
+    const std::set<std::pair<uint32_t, uint32_t>> upper{{39, 10}, {49, 10}};
+    const std::set<std::pair<uint32_t, uint32_t>> lower{{49, 10}, {59, 10}};
+    EXPECT_EQ(corners(testRegionsOfInterestPrune(f, Eigen::Vector2f(50.0F, 49.5F), kIntensityOnly)), upper);
+    EXPECT_EQ(corners(testRegionsOfInterestPrune(f, Eigen::Vector2f(50.0F, 50.5F), kIntensityOnly)), lower);
 }
 
 // ---------------------------------------------------------------------------
@@ -193,8 +231,9 @@ TEST(RegionsOfInterestPruneTest, GhostBoxesOnUnlitTilesAreDropped) {
     EXPECT_EQ(corners(out), expected);
 }
 
-// A box crossing a tile border is kept when any covered tile is lit, and dropped when only an
-// unrelated tile is lit. The tile counts only decide this: litPixelCount still comes from the spans (16).
+// A box crossing a tile border is kept when any covered tile is lit, and dropped when only an unrelated tile is
+// lit (so also when no tile is lit). The tile counts only decide this: litPixelCount still comes from the spans
+// (16).
 TEST(RegionsOfInterestPruneTest, FilterChecksOnlyTheCoveredTiles) {
     Frame f = makeFrame(kRows, kCols, kTile, {{18, 30, 4, 4, 100}});  // tile rows 1 and 2, tile col 3
     std::fill(f.litCounts.begin(), f.litCounts.end(), 0U);
@@ -207,12 +246,6 @@ TEST(RegionsOfInterestPruneTest, FilterChecksOnlyTheCoveredTiles) {
     f.litCounts[(8 * f.numRegionCols) + 8] = 5U;
     out = testRegionsOfInterestPrune(f, kCentralPoint, kIntensityOnly);
     EXPECT_EQ(out.numCandidates, 0U);
-}
-
-TEST(RegionsOfInterestPruneTest, NoLitTilesYieldsNoCandidates) {
-    Frame f = makeFrame(kRows, kCols, kTile, {{20, 20, 4, 4, 100}});
-    std::fill(f.litCounts.begin(), f.litCounts.end(), 0U);
-    EXPECT_EQ(testRegionsOfInterestPrune(f, kCentralPoint, kIntensityOnly).numCandidates, 0U);
 }
 
 // A grid that does not match the image (zero tile size, wrong tile rows/cols, wrong count length, or a
@@ -242,6 +275,23 @@ TEST(RegionsOfInterestPruneTest, UnusableGridYieldsNoCandidates) {
     EXPECT_EQ(testRegionsOfInterestPrune(f, kCentralPoint, kIntensityOnly).numCandidates, 0U) << "tile size vs grid";
 }
 
+// An image larger than the full camera image (MAX_IMAGE_COLS x MAX_IMAGE_ROWS) yields no candidates. update()
+// returns before reading the arrays, so the small test arrays are never read past their end.
+TEST(RegionsOfInterestPruneTest, OversizedImageYieldsNoCandidates) {
+    const Frame f = makeFrame(kRows, kCols, kTile, {{20, 20, 4, 4, 100}});
+    const RegionsOfInterestPruneAlgorithm alg{RegionsOfInterestPruneConfig::create(kCentralPoint, kIntensityOnly)};
+    const auto run = [&f, &alg](uint32_t numCols, uint32_t numRows) {
+        return alg.update(Eigen::Vector2<uint32_t>(numCols, numRows),
+                          f.rowSums.data(),
+                          f.rowIntensities.data(),
+                          f.colSums.data(),
+                          f.colIntensities.data(),
+                          f.binGrid());
+    };
+    EXPECT_EQ(run(MAX_IMAGE_COLS + 1U, kRows).numCandidates, 0U) << "too wide";
+    EXPECT_EQ(run(kCols, MAX_IMAGE_ROWS + 1U).numCandidates, 0U) << "too tall";
+}
+
 // litPixelCount = min(row-span pixels, col-span pixels), not the covered-tile sum: a 1-pixel object in the same
 // tile (4,4) as a 4x4 object does not add to the 4x4 box (the tile sum would give 17).
 TEST(RegionsOfInterestPruneTest, LitPixelCountIgnoresOtherObjectsInTheTile) {
@@ -256,12 +306,6 @@ TEST(RegionsOfInterestPruneTest, LitPixelCountIgnoresOtherObjectsInTheTile) {
         }
     }
     EXPECT_TRUE(foundObject) << "the 4x4 object's box should be published";
-
-    // A box over the corner of four tiles counts only its own 16 pixels.
-    const Frame corner = makeFrame(kRows, kCols, kTile, {{48, 48, 4, 4, 100}});
-    const RoiCandidates c = testRegionsOfInterestPrune(corner, kCentralPoint, kIntensityOnly);
-    ASSERT_EQ(c.numCandidates, 1U);
-    EXPECT_EQ(c.candidates[0].litPixelCount, 16U);
 }
 
 // Two objects on the same rows give one row span holding both (16 + 8 pixels) and two col spans. Each box takes
@@ -276,7 +320,8 @@ TEST(RegionsOfInterestPruneTest, LitPixelCountTakesTheSmallerSpan) {
     }
 }
 
-// Saturated tile counts only decide the lit-tile check; they do not reach litPixelCount.
+// Very large tile counts only decide the lit-tile check; they do not reach litPixelCount. The box sits on the
+// corner of four tiles, so a tile sum would also count all four.
 TEST(RegionsOfInterestPruneTest, LitPixelCountIgnoresTileCounts) {
     Frame f = makeFrame(kRows, kCols, kTile, {{48, 48, 4, 4, 100}});
     std::fill(f.litCounts.begin(), f.litCounts.end(), std::numeric_limits<uint32_t>::max());
@@ -286,93 +331,78 @@ TEST(RegionsOfInterestPruneTest, LitPixelCountIgnoresTileCounts) {
 }
 
 // ---------------------------------------------------------------------------
-// Step 4: scaled intensity
+// Step 4: score
 // ---------------------------------------------------------------------------
 
-// alpha 1: exponent alpha - 1 = 0, so scaledIntensity is the plain intensity.
-TEST(RegionsOfInterestPruneTest, AlphaOneScaledIntensityEqualsIntensity) {
-    const RoiCandidates out = testRegionsOfInterestPrune(fiveObjectDiagonal(), kCentralPoint, kIntensityOnly);
-    ASSERT_GT(out.numCandidates, 0U);
-    for (uint32_t i = 0; i < out.numCandidates; ++i) {
-        EXPECT_EQ(out.candidates[i].scaledIntensity, static_cast<float>(out.candidates[i].intensity));
-    }
-}
-
-// Alpha only matters when two boxes are equally far from the reference. Small 2x2 box (intensity 400) vs
-// large 8x8 box (intensity 3200) at the same distance: alpha 1 (exponent 0) and 0 (exponent -1, multiplies by
-// the area: 1600 vs 204800) rank the large box first; alpha 2 (exponent 1) divides by the area (100 vs 50)
-// and ranks the small box first.
-TEST(RegionsOfInterestPruneTest, AlphaBreaksDistanceTies) {
-    const Frame f = equalDistanceSmallAndLarge();
-    for (const float alpha : {kIntensityOnly, 0.0F}) {
-        const RoiCandidates out = testRegionsOfInterestPrune(f, kCentralPoint, alpha);
-        ASSERT_EQ(out.numCandidates, 2U);
-        EXPECT_EQ(out.candidates[0].row, kLargeRow) << "alpha " << alpha;
-    }
-    const RoiCandidates atZero = testRegionsOfInterestPrune(f, kCentralPoint, 0.0F);
-    EXPECT_EQ(atZero.candidates[0].scaledIntensity, 204800.0F);
-    EXPECT_EQ(atZero.candidates[1].scaledIntensity, 1600.0F);
-
-    const RoiCandidates out = testRegionsOfInterestPrune(f, kCentralPoint, 2.0F);
-    ASSERT_EQ(out.numCandidates, 2U);
-    EXPECT_EQ(out.candidates[0].row, kSmallRow);
-    EXPECT_EQ(out.candidates[0].scaledIntensity, 100.0F);
-    EXPECT_EQ(out.candidates[1].scaledIntensity, 50.0F);
-}
-
-// Alpha sweep over [0, 2] (exponent alpha - 1 over [-1, 1]) on the equal-distance scene. The two boxes score
-// 400 / 4^e and 3200 / 64^e with e = alpha - 1, equal where 16^e = 8, i.e. e = 0.75, alpha = 1.75: below it
-// the large box is R1, above it the small box. At exactly 1.75 the scores tie and the boxes keep the order
-// they were formed in, which is a span-order detail rather than a cost result, so it is not checked here.
+// Alpha sweep: runs alpha across [-1, 1] and checks which box is R1 at each value.
+// Two boxes at the same distance from the reference point, so only alpha decides which one is R1:
+//   small 2x2 box, intensity 400:   score = 400 / 4^alpha
+//   large 8x8 box, intensity 3200:  score = 3200 / 64^alpha
+// The scores are equal at alpha = 0.75. Below 0.75 the large box is R1; above 0.75 the small box is R1.
+// The test runs alpha = -1 ... 0.7 and expects the large box, then 0.8, 0.9, 1 and expects the small box.
+// alpha = 0.75 itself is not tested: the scores tie there, so the score does not decide the order.
+// At the ends the scores are checked exactly: alpha -1 multiplies by the area (204800 vs 1600), alpha 1 divides
+// by it (100 vs 50).
 TEST(RegionsOfInterestPruneTest, AlphaSweepSwitchesToSmallBoxAboveCrossover) {
     const Frame f = equalDistanceSmallAndLarge();
-    for (const float alpha : {0.0F, 0.25F, 0.5F, 0.75F, 1.0F, 1.25F, 1.5F, 1.7F}) {
+    for (const float alpha : {-1.0F, -0.75F, -0.5F, -0.25F, 0.0F, 0.25F, 0.5F, 0.7F}) {
         const RoiCandidates out = testRegionsOfInterestPrune(f, kCentralPoint, alpha);
         ASSERT_EQ(out.numCandidates, 2U) << "alpha " << alpha;
         EXPECT_EQ(out.candidates[0].row, kLargeRow) << "alpha " << alpha;
     }
-    for (const float alpha : {1.8F, 1.9F, 2.0F}) {
+    for (const float alpha : {0.8F, 0.9F, 1.0F}) {
         const RoiCandidates out = testRegionsOfInterestPrune(f, kCentralPoint, alpha);
         ASSERT_EQ(out.numCandidates, 2U) << "alpha " << alpha;
         EXPECT_EQ(out.candidates[0].row, kSmallRow) << "alpha " << alpha;
     }
+
+    const RoiCandidates atMinusOne = testRegionsOfInterestPrune(f, kCentralPoint, -1.0F);
+    EXPECT_EQ(atMinusOne.candidates[0].score, 204800.0F);
+    EXPECT_EQ(atMinusOne.candidates[1].score, 1600.0F);
+    const RoiCandidates atOne = testRegionsOfInterestPrune(f, kCentralPoint, 1.0F);
+    EXPECT_EQ(atOne.candidates[0].score, 100.0F);
+    EXPECT_EQ(atOne.candidates[1].score, 50.0F);
 }
 
-// Bypass: any negative alpha switches the cost function off. On the equal-distance scene, where the cost
-// decides with alpha in [0, 2], the boxes now keep the order they were formed in: the row spans tie on
-// distance, so the earlier one (the small box's, row 10) comes first, and the large box second, although it
-// is 8x brighter. scaledIntensity is not computed (0).
-TEST(RegionsOfInterestPruneTest, NegativeAlphaBypassesCostFunction) {
+// Bypass: bypassCostFunction switches the cost function off. On the equal-distance scene, where the cost
+// decides with alpha in [-1, 1], the boxes now keep the order they were formed in. The row spans tie on
+// distance, so Step 1's tie-break puts the brighter one (the large box's, row 85, intensity 3200 vs 400) first,
+// and the large box is formed and ranked first. score is not computed (0).
+TEST(RegionsOfInterestPruneTest, BypassFlagSkipsCostFunction) {
     const Frame f = equalDistanceSmallAndLarge();
-    for (const float alpha : {-0.001F, -1.0F, -5.0F, -1000.0F, -std::numeric_limits<float>::infinity()}) {
-        const RoiCandidates out = testRegionsOfInterestPrune(f, kCentralPoint, alpha);
-        ASSERT_EQ(out.numCandidates, 2U) << "alpha " << alpha;
-        EXPECT_EQ(out.candidates[0].row, kSmallRow) << "alpha " << alpha;
-        EXPECT_EQ(out.candidates[1].row, kLargeRow) << "alpha " << alpha;
-        EXPECT_EQ(out.candidates[0].scaledIntensity, 0.0F) << "alpha " << alpha;
-        EXPECT_EQ(out.candidates[1].scaledIntensity, 0.0F) << "alpha " << alpha;
-    }
+    const RoiCandidates out = testRegionsOfInterestPrune(
+        f, kCentralPoint, kIntensityOnly, DEFAULT_DISTANCE_SCALE, DEFAULT_DISTANCE_EXPONENT, true);
+    ASSERT_EQ(out.numCandidates, 2U);
+    EXPECT_EQ(out.candidates[0].row, kLargeRow);
+    EXPECT_EQ(out.candidates[1].row, kSmallRow);
+    EXPECT_EQ(out.candidates[0].score, 0.0F);
+    EXPECT_EQ(out.candidates[1].score, 0.0F);
 }
 
 // Bypass changes only the tie-break: boxes at different distances are still ranked closest first.
-TEST(RegionsOfInterestPruneTest, NegativeAlphaStillRanksClosestFirst) {
-    const Frame f = makeFrame(kRows, kCols, kTile, {{10, 10, 4, 4, 300}, {40, 40, 4, 4, 200}, {70, 70, 4, 4, 100}});
-    const RoiCandidates out = testRegionsOfInterestPrune(f, Eigen::Vector2i(72, 72), -1.0F);
+TEST(RegionsOfInterestPruneTest, BypassStillRanksClosestFirst) {
+    const Frame f = threeObjectDiagonal();
+    const RoiCandidates out = testRegionsOfInterestPrune(
+        f, Eigen::Vector2f(72.0F, 72.0F), kIntensityOnly, DEFAULT_DISTANCE_SCALE, DEFAULT_DISTANCE_EXPONENT, true);
     ASSERT_EQ(out.numCandidates, 2U);
     EXPECT_EQ(out.candidates[0].row, 70U);
     EXPECT_EQ(out.candidates[1].row, 40U);
 }
 
-// Boxes with lit counts but zero intensity get a scaledIntensity of exactly 0 (never NaN) for any alpha.
-TEST(RegionsOfInterestPruneTest, ZeroIntensityGivesZeroScaledIntensity) {
+// Boxes with lit counts but zero intensity get a score of exactly 0 (never NaN) for any alpha, and in
+// bypass.
+TEST(RegionsOfInterestPruneTest, ZeroIntensityGivesZeroScore) {
     Frame f = makeFrame(kRows, kCols, kTile, {{20, 20, 4, 4, 100}});
     std::fill(f.rowIntensities.begin(), f.rowIntensities.end(), 0U);
     std::fill(f.colIntensities.begin(), f.colIntensities.end(), 0U);
-    for (const float alpha : {-1.0F, 0.0F, 1.0F, 2.0F}) {
-        const RoiCandidates out = testRegionsOfInterestPrune(f, kCentralPoint, alpha);
-        ASSERT_EQ(out.numCandidates, 1U);
-        EXPECT_EQ(out.candidates[0].intensity, 0U);
-        EXPECT_EQ(out.candidates[0].scaledIntensity, 0.0F) << "alpha " << alpha;
+    for (const float alpha : {-1.0F, 0.0F, 1.0F}) {
+        for (const bool bypass : {false, true}) {
+            const RoiCandidates out = testRegionsOfInterestPrune(
+                f, kCentralPoint, alpha, DEFAULT_DISTANCE_SCALE, DEFAULT_DISTANCE_EXPONENT, bypass);
+            ASSERT_EQ(out.numCandidates, 1U);
+            EXPECT_EQ(out.candidates[0].intensity, 0U);
+            EXPECT_EQ(out.candidates[0].score, 0.0F) << "alpha " << alpha << " bypass " << bypass;
+        }
     }
 }
 
@@ -394,13 +424,13 @@ TEST(RegionsOfInterestPruneTest, IntensitySumsDoNotWrap) {
 
 // distanceExponent 0 turns the distance term off: whatever distanceScale is, every cost equals the plain cost.
 TEST(RegionsOfInterestPruneTest, DistanceExponentZeroLeavesCostUnchanged) {
-    const Frame f = makeFrame(kRows, kCols, kTile, {{10, 10, 4, 4, 300}, {40, 40, 4, 4, 200}, {70, 70, 4, 4, 100}});
+    const Frame f = threeObjectDiagonal();
     const RoiCandidates plain = testRegionsOfInterestPrune(f, kCentralPoint, kIntensityOnly);
     for (const float distanceScale : {1.0F, 50.0F, 1000.0F}) {
         const RoiCandidates out = testRegionsOfInterestPrune(f, kCentralPoint, kIntensityOnly, distanceScale, 0.0F);
         ASSERT_EQ(out.numCandidates, plain.numCandidates) << "distanceScale " << distanceScale;
         for (uint32_t i = 0; i < out.numCandidates; ++i) {
-            EXPECT_EQ(out.candidates[i].scaledIntensity, plain.candidates[i].scaledIntensity)
+            EXPECT_EQ(out.candidates[i].score, plain.candidates[i].score)
                 << "distanceScale " << distanceScale << ", candidate " << i;
         }
     }
@@ -412,15 +442,15 @@ TEST(RegionsOfInterestPruneTest, DistanceExponentZeroLeavesCostUnchanged) {
 //   g = 1: 3200 / 1.85 ~ 1731 > 1600 -> the brighter box still ranks first;
 //   g = 2: 3200 / 3.42 ~  936 < 1600 -> the box on the reference point ranks first.
 TEST(RegionsOfInterestPruneTest, DistanceExponentPenalisesFarBoxes) {
-    const Frame f = makeFrame(kRows, kCols, kTile, {{10, 10, 4, 4, 300}, {40, 40, 4, 4, 200}, {70, 70, 4, 4, 100}});
-    const Eigen::Vector2i reference{72, 72};
+    const Frame f = threeObjectDiagonal();
+    const Eigen::Vector2f reference{72.0F, 72.0F};
     constexpr float kDistanceScale = 50.0F;
 
     const RoiCandidates gOne = testRegionsOfInterestPrune(f, reference, kIntensityOnly, kDistanceScale, 1.0F);
     ASSERT_EQ(gOne.numCandidates, 2U);
     EXPECT_EQ(gOne.candidates[0].row, 40U);
     EXPECT_EQ(gOne.candidates[1].row, 70U);
-    EXPECT_EQ(gOne.candidates[1].scaledIntensity, 1600.0F);  // d = 0: penalty exactly 1
+    EXPECT_EQ(gOne.candidates[1].score, 1600.0F);  // d = 0: penalty exactly 1
 
     const RoiCandidates gTwo = testRegionsOfInterestPrune(f, reference, kIntensityOnly, kDistanceScale, 2.0F);
     ASSERT_EQ(gTwo.numCandidates, 2U);
@@ -430,23 +460,25 @@ TEST(RegionsOfInterestPruneTest, DistanceExponentPenalisesFarBoxes) {
 
 // MAX_DISTANCE_EXPONENT itself is accepted and the ranking still matches the reference.
 TEST(RegionsOfInterestPruneTest, DistanceExponentAtMaximumIsUsable) {
-    const Frame f = makeFrame(kRows, kCols, kTile, {{10, 10, 4, 4, 300}, {40, 40, 4, 4, 200}, {70, 70, 4, 4, 100}});
+    const Frame f = threeObjectDiagonal();
     const RoiCandidates out =
-        testRegionsOfInterestPrune(f, Eigen::Vector2i(72, 72), kIntensityOnly, 50.0F, MAX_DISTANCE_EXPONENT);
+        testRegionsOfInterestPrune(f, Eigen::Vector2f(72.0F, 72.0F), kIntensityOnly, 50.0F, MAX_DISTANCE_EXPONENT);
     ASSERT_EQ(out.numCandidates, 2U);
     EXPECT_EQ(out.candidates[0].row, 70U);
 }
 
-// The distance term is not used when the cost function is bypassed: scaledIntensity stays 0 and the order is the
+// The distance term is not used when the cost function is bypassed: score stays 0 and the order is the
 // same as without it.
 TEST(RegionsOfInterestPruneTest, DistanceTermIgnoredInBypass) {
-    const Frame f = makeFrame(kRows, kCols, kTile, {{10, 10, 4, 4, 300}, {40, 40, 4, 4, 200}, {70, 70, 4, 4, 100}});
-    const RoiCandidates plain = testRegionsOfInterestPrune(f, kCentralPoint, -1.0F);
-    const RoiCandidates out = testRegionsOfInterestPrune(f, kCentralPoint, -1.0F, 10.0F, MAX_DISTANCE_EXPONENT);
+    const Frame f = threeObjectDiagonal();
+    const RoiCandidates plain = testRegionsOfInterestPrune(
+        f, kCentralPoint, kIntensityOnly, DEFAULT_DISTANCE_SCALE, DEFAULT_DISTANCE_EXPONENT, true);
+    const RoiCandidates out =
+        testRegionsOfInterestPrune(f, kCentralPoint, kIntensityOnly, 10.0F, MAX_DISTANCE_EXPONENT, true);
     ASSERT_EQ(out.numCandidates, plain.numCandidates);
     for (uint32_t i = 0; i < out.numCandidates; ++i) {
         EXPECT_EQ(out.candidates[i].row, plain.candidates[i].row) << "candidate " << i;
-        EXPECT_EQ(out.candidates[i].scaledIntensity, 0.0F) << "candidate " << i;
+        EXPECT_EQ(out.candidates[i].score, 0.0F) << "candidate " << i;
     }
 }
 
@@ -457,28 +489,20 @@ TEST(RegionsOfInterestPruneTest, DistanceTermIgnoredInBypass) {
 // Ranked by cost, not distance: the reference point sits on the dimmest object, but the brighter object at 40
 // ranks first (the brightest, at 10, is not among the closest spans).
 TEST(RegionsOfInterestPruneTest, RankedByCost) {
-    const Frame f = makeFrame(kRows, kCols, kTile, {{10, 10, 4, 4, 300}, {40, 40, 4, 4, 200}, {70, 70, 4, 4, 100}});
-    const RoiCandidates out = testRegionsOfInterestPrune(f, Eigen::Vector2i(72, 72), kIntensityOnly);
+    const Frame f = threeObjectDiagonal();
+    const RoiCandidates out = testRegionsOfInterestPrune(f, Eigen::Vector2f(72.0F, 72.0F), kIntensityOnly);
     ASSERT_EQ(out.numCandidates, 2U);
     EXPECT_EQ(out.candidates[0].row, 40U);
     EXPECT_EQ(out.candidates[1].row, 70U);
 }
 
-// Equal scaledIntensity: the box closer to the reference point comes first.
-TEST(RegionsOfInterestPruneTest, EqualScaledIntensityCloserIsFirst) {
-    const Frame f = makeFrame(kRows, kCols, kTile, {{10, 10, 2, 2, 100}, {48, 60, 2, 2, 100}});
-    const RoiCandidates out = testRegionsOfInterestPrune(f, kCentralPoint, kIntensityOnly);
-    ASSERT_EQ(out.numCandidates, 2U);
-    EXPECT_EQ(out.candidates[0].scaledIntensity, out.candidates[1].scaledIntensity);
-    EXPECT_EQ(out.candidates[0].row, 48U);
-}
-
-// Box size is not a tie-break: a large close box and a small far box with equal intensity (400) are
-// ordered by distance alone.
+// Equal score: the box closer to the reference point comes first, and box size is not a tie-break. A large close
+// box and a small far box with equal intensity (400, so equal score at alpha 0) are ordered by distance alone.
 TEST(RegionsOfInterestPruneTest, BoxSizeIsNotATieBreak) {
     const Frame f = makeFrame(kRows, kCols, kTile, {{46, 46, 4, 4, 25}, {10, 80, 2, 2, 100}});
     const RoiCandidates out = testRegionsOfInterestPrune(f, kCentralPoint, kIntensityOnly);
     ASSERT_EQ(out.numCandidates, 2U);
+    EXPECT_EQ(out.candidates[0].score, out.candidates[1].score);
     EXPECT_EQ(out.candidates[0].row, 46U);
     EXPECT_EQ(out.candidates[1].row, 10U);
 }
@@ -489,7 +513,7 @@ TEST(RegionsOfInterestPruneTest, BoxSizeIsNotATieBreak) {
 
 TEST(RegionsOfInterestPruneTest, EmptyFrameYieldsNoCandidates) {
     const Frame f = makeFrame(0U, 0U, kTile, {});
-    EXPECT_EQ(testRegionsOfInterestPrune(f, Eigen::Vector2i(0, 0), kIntensityOnly).numCandidates, 0U);
+    EXPECT_EQ(testRegionsOfInterestPrune(f, Eigen::Vector2f(0.5F, 0.5F), kIntensityOnly).numCandidates, 0U);
 }
 
 TEST(RegionsOfInterestPruneTest, DarkFrameYieldsNoCandidates) {
@@ -520,7 +544,7 @@ TEST(RegionsOfInterestPruneTest, ObjectsOnImageBorder) {
 
 TEST(RegionsOfInterestPruneTest, SinglePixelFrame) {
     const Frame f = makeFrame(1U, 1U, 64U, {{0, 0, 1, 1, 9}});
-    const RoiCandidates out = testRegionsOfInterestPrune(f, Eigen::Vector2i(0, 0), kIntensityOnly);
+    const RoiCandidates out = testRegionsOfInterestPrune(f, Eigen::Vector2f(0.5F, 0.5F), kIntensityOnly);
     ASSERT_EQ(out.numCandidates, 1U);
     EXPECT_EQ(out.candidates[0].litPixelCount, 1U);
 }
@@ -552,8 +576,8 @@ namespace {
 constexpr uint32_t kSceneRows = 500;
 constexpr uint32_t kSceneCols = 682;
 constexpr uint32_t kSceneTile = 64;
-const Eigen::Vector2i kSceneCentralPoint{341, 250};
-constexpr float kSceneAlpha = 2.0F;  // exponent 1: intensity / area
+const Eigen::Vector2f kSceneCentralPoint{341.0F, 250.0F};
+constexpr float kSceneAlpha = 1.0F;  // intensity / area
 
 //! The target's center lies inside R1.
 ::testing::AssertionResult targetIsR1(const RoiCandidates& out, const TestObject& target) {
@@ -593,7 +617,7 @@ TEST(RegionsOfInterestPruneTest, SceneOffCenterTargetWithFarStreak) {
 }
 
 // Known limit: a horizontal streak above the target covers its columns, so the col spans merge and the target's
-// box is stretched to the streak's width (11 x 81). With alpha = 2 its cost is 200 * 121 / 891 ~ 27, while the
+// box is stretched to the streak's width (11 x 81). With alpha = 1 its cost is 200 * 121 / 891 ~ 27, while the
 // streak's own box keeps 200 per pixel, so the streak is R1 and the target's box R2 (the target is inside R2).
 TEST(RegionsOfInterestPruneTest, SceneStreakStretchesBoxAndOutranksTarget) {
     const TestObject target{245, 336, 11, 11, 200};
@@ -615,55 +639,65 @@ TEST(RegionsOfInterestPruneTest, SceneStreakDistanceTermRestoresTarget) {
 }
 
 // ---------------------------------------------------------------------------
+// Full camera frame
+// ---------------------------------------------------------------------------
+//
+// The full camera image (MAX_IMAGE_COLS x MAX_IMAGE_ROWS = 4096 x 3000) with 64 px tiles: 64 x 47 = 3008 tiles.
+// Every other unit test uses a smaller frame.
+
+// Objects in the top-left and bottom-right corners: the boxes start at pixel 0 and end on the last row and column
+// (2999, 4095), so update() accepts exactly the full camera size. The ghost pairings cover dark tiles and are
+// dropped. Both boxes score 900, so the one closer to the reference point (the bottom-right pixel's center) is R1.
+// With the distance term at its maximum the far box, about 5070 px away, keeps a tiny but finite, non-zero score.
+TEST(RegionsOfInterestPruneTest, FullFrameFindsObjectsInFarCorners) {
+    const Frame f = makeFrame(
+        MAX_IMAGE_ROWS, MAX_IMAGE_COLS, 64U, {{0, 0, 3, 3, 100}, {MAX_IMAGE_ROWS - 3, MAX_IMAGE_COLS - 3, 3, 3, 100}});
+    ASSERT_EQ(f.litCounts.size(), 3008U);
+    const Eigen::Vector2f reference{static_cast<float>(MAX_IMAGE_COLS) - 0.5F,
+                                    static_cast<float>(MAX_IMAGE_ROWS) - 0.5F};
+
+    const RoiCandidates out = testRegionsOfInterestPrune(f, reference, kIntensityOnly);
+    ASSERT_EQ(out.numCandidates, 2U);
+    EXPECT_EQ(std::make_pair(out.candidates[0].row, out.candidates[0].col),
+              std::make_pair(MAX_IMAGE_ROWS - 3U, MAX_IMAGE_COLS - 3U));
+    EXPECT_EQ(std::make_pair(out.candidates[1].row, out.candidates[1].col), std::make_pair(0U, 0U));
+    for (uint32_t i = 0; i < out.numCandidates; ++i) {
+        EXPECT_EQ(out.candidates[i].height, 3U) << "candidate " << i;
+        EXPECT_EQ(out.candidates[i].width, 3U) << "candidate " << i;
+        EXPECT_EQ(out.candidates[i].litPixelCount, 9U) << "candidate " << i;
+        EXPECT_EQ(out.candidates[i].score, 900.0F) << "candidate " << i;
+    }
+
+    const RoiCandidates far = testRegionsOfInterestPrune(f, reference, kIntensityOnly, 50.0F, MAX_DISTANCE_EXPONENT);
+    ASSERT_EQ(far.numCandidates, 2U);
+    EXPECT_EQ(far.candidates[1].row, 0U);
+    EXPECT_GT(far.candidates[1].score, 0.0F);
+    EXPECT_TRUE(std::isfinite(far.candidates[1].score));
+}
+
+// ---------------------------------------------------------------------------
 // Config
 // ---------------------------------------------------------------------------
 
+// Every config setting that create() accepts or rejects: centralPoint, alpha, bypass, distanceScale and
+// distanceExponent, plus the defaults and that each setting is stored.
 TEST(RegionsOfInterestPruneTest, SetupTest) { testRegionsOfInterestPruneSetup(); }
-
-// An alpha above 2 (e.g. 5, exponent 4) or NaN cannot make a config, so the algorithm never runs with it:
-// create() throws, and an algorithm keeps the last valid config it was given. Negative values are valid
-// (bypass) and covered by NegativeAlphaBypassesCostFunction.
-TEST(RegionsOfInterestPruneTest, AlphaAboveTwoIsRejected) {
-    for (const float alpha :
-         {5.0F, 2.01F, std::numeric_limits<float>::infinity(), std::numeric_limits<float>::quiet_NaN()}) {
-        EXPECT_THROW((void)RegionsOfInterestPruneConfig::create(kCentralPoint, alpha), fsw::invalid_argument)
-            << "alpha " << alpha;
-    }
-    RegionsOfInterestPruneAlgorithm alg{RegionsOfInterestPruneConfig::create(kCentralPoint, 2.0F)};
-    EXPECT_THROW(alg.setConfig(RegionsOfInterestPruneConfig::create(kCentralPoint, 5.0F)), fsw::invalid_argument);
-    const Frame f = equalDistanceSmallAndLarge();
-    const RoiCandidates out = alg.update(Eigen::Vector2<uint32_t>(f.numCols, f.numRows),
-                                         f.rowSums.data(),
-                                         f.rowIntensities.data(),
-                                         f.colSums.data(),
-                                         f.colIntensities.data(),
-                                         f.binGrid());
-    ASSERT_EQ(out.numCandidates, 2U);
-    EXPECT_EQ(out.candidates[0].row, kSmallRow) << "alpha 2 should still be in effect";
-}
 
 // setConfig() changes the reference point and alpha used by the next update().
 TEST(RegionsOfInterestPruneTest, SetConfigUpdatesReferencePointAndAlpha) {
     const Frame diagonal = fiveObjectDiagonal();
-    RegionsOfInterestPruneAlgorithm alg{RegionsOfInterestPruneConfig::create(Eigen::Vector2i(0, 0), kIntensityOnly)};
-    const auto run = [&alg](const Frame& f) {
-        return alg.update(Eigen::Vector2<uint32_t>(f.numCols, f.numRows),
-                          f.rowSums.data(),
-                          f.rowIntensities.data(),
-                          f.colSums.data(),
-                          f.colIntensities.data(),
-                          f.binGrid());
-    };
-    EXPECT_EQ(corners(run(diagonal)).count({90U, 90U}), 0U);
-    alg.setConfig(RegionsOfInterestPruneConfig::create(Eigen::Vector2i(99, 99), kIntensityOnly));
-    EXPECT_EQ(corners(run(diagonal)).count({90U, 90U}), 1U);
-    EXPECT_EQ(corners(run(diagonal)).count({10U, 10U}), 0U);
+    RegionsOfInterestPruneAlgorithm alg{
+        RegionsOfInterestPruneConfig::create(Eigen::Vector2f(0.5F, 0.5F), kIntensityOnly)};
+    EXPECT_EQ(corners(runOnFrame(alg, diagonal)).count({90U, 90U}), 0U);
+    alg.setConfig(RegionsOfInterestPruneConfig::create(Eigen::Vector2f(99.0F, 99.0F), kIntensityOnly));
+    EXPECT_EQ(corners(runOnFrame(alg, diagonal)).count({90U, 90U}), 1U);
+    EXPECT_EQ(corners(runOnFrame(alg, diagonal)).count({10U, 10U}), 0U);
 
     const Frame sizes = equalDistanceSmallAndLarge();
     alg.setConfig(RegionsOfInterestPruneConfig::create(kCentralPoint, kIntensityOnly));
-    EXPECT_EQ(run(sizes).candidates[0].row, kLargeRow);
-    alg.setConfig(RegionsOfInterestPruneConfig::create(kCentralPoint, 2.0F));
-    EXPECT_EQ(run(sizes).candidates[0].row, kSmallRow);
+    EXPECT_EQ(runOnFrame(alg, sizes).candidates[0].row, kLargeRow);
+    alg.setConfig(RegionsOfInterestPruneConfig::create(kCentralPoint, 1.0F));
+    EXPECT_EQ(runOnFrame(alg, sizes).candidates[0].row, kSmallRow);
 }
 
 // ---------------------------------------------------------------------------
@@ -684,10 +718,23 @@ TEST(RegionsOfInterestPruneTest, OutputIsWellFormedOnSampleFrames) {
         makeFrame(kRows, kCols, 7U, grid),
         makeFrame(kRows, kCols, 1U, grid),
     };
+    // (distanceScale, distanceExponent): the default (distance term off) and the distance term on.
+    const std::vector<std::pair<float, float>> distanceSettings{{DEFAULT_DISTANCE_SCALE, DEFAULT_DISTANCE_EXPONENT},
+                                                                {50.0F, 2.0F}};
     for (const Frame& f : frames) {
-        for (const float alpha : {-1.0F, -0.3F, 0.0F, 0.5F, 1.0F, 1.5F, 2.0F}) {
-            propertyRegionsOfInterestPruneOutputIsWellFormed(f, kCentralPoint, alpha);
-            propertyRegionsOfInterestPruneOutputIsWellFormed(f, Eigen::Vector2i(0, static_cast<int>(kRows)), alpha);
+        for (const float alpha : {-1.0F, -0.5F, 0.0F, 0.5F, 1.0F}) {
+            for (const auto& [distanceScale, distanceExponent] : distanceSettings) {
+                for (const bool bypass : {false, true}) {
+                    propertyRegionsOfInterestPruneOutputIsWellFormed(
+                        f, kCentralPoint, alpha, distanceScale, distanceExponent, bypass);
+                    propertyRegionsOfInterestPruneOutputIsWellFormed(f,
+                                                                     Eigen::Vector2f(0.5F, static_cast<float>(kRows)),
+                                                                     alpha,
+                                                                     distanceScale,
+                                                                     distanceExponent,
+                                                                     bypass);
+                }
+            }
         }
     }
 }

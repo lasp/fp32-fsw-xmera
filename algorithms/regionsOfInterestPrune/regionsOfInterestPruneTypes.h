@@ -1,6 +1,7 @@
 #ifndef F32XMERA_REGIONS_OF_INTEREST_PRUNE_TYPES_H
 #define F32XMERA_REGIONS_OF_INTEREST_PRUNE_TYPES_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -19,7 +20,7 @@ extern "C" {
  *  - litPixelCount  [-]  lit pixels of the box: min(row-span lit pixels, col-span lit pixels)
  *  - intensity      [-]  estimated intensity, min(row-span intensity sum, col-span intensity sum)
  *  - mismatchFactor [-]  M = 1 + span mismatch, in [1, 3] with 2 row x 2 col spans; 1 otherwise
- *  - scaledIntensity [-] cost, intensity / ((width * height)^(alphaAreaPruneScaling - 1) * M
+ *  - score [-] ranking score (higher wins), intensity / ((width * height)^alphaAreaPruneScaling * M
  *                        * (1 + d / distanceScale)^distanceExponent), d the distance from the box center to the
  *                        reference point; 0 when bypassed
  */
@@ -31,13 +32,13 @@ typedef struct {
     uint32_t litPixelCount;
     uint64_t intensity;
     float mismatchFactor;
-    float scaledIntensity;
+    float score;
 } RoiCandidateEntry_c;
 
 /**
  * @brief Plain-old-data mirror of the C++ RoiCandidates.
  *  - numCandidates carries the number of valid entries in candidates
- *  - candidates[i] for i < numCandidates is sorted by cost (scaledIntensity) descending, ties broken by
+ *  - candidates[i] for i < numCandidates is sorted by score descending, ties broken by
  *    distance to the reference point ascending (when the cost function is bypassed: by distance ascending,
  *    ties kept in formation order); trailing slots are zero
  */
@@ -63,31 +64,35 @@ typedef struct {
 } RoiBinGrid_c;
 
 /**
- * @brief POD representation of a signed integer 2-vector (Eigen::Vector2i): x is the column, y the row [px].
+ * @brief POD representation of a float 2-vector (Eigen::Vector2f): x is the column, y the row [px].
  */
 typedef struct {
-    int32_t x;
-    int32_t y;
-} Vector2i_c;
+    float x;
+    float y;
+} Vector2f_c;
 
 /**
  * @brief Plain-old-data mirror of the C++ RegionsOfInterestPruneConfig.
- *  - centralPoint [px]: absolute reference point (x = column, y = row). Must satisfy
- *    0 <= centralPoint.x <= MAX_IMAGE_COLS (4096) and 0 <= centralPoint.y <= MAX_IMAGE_ROWS (3000)
- *    (regionsOfInterestPruneAlgorithm.h).
- *  - alphaAreaPruneScaling [-]: at most 2, not NaN. Any negative value bypasses the cost function (rank by
- *    distance only); otherwise the area exponent in the cost is alphaAreaPruneScaling - 1.
+ *  - centralPoint [px]: absolute reference point (x = column, y = row) as a fractional position on the pixel
+ *    edges: pixel p covers [p, p + 1], so its center is p + 0.5 (cornerX/cornerY are pixel numbers). Must be
+ *    strictly inside the image, 0 < centralPoint.x < MAX_IMAGE_COLS (4096) and
+ *    0 < centralPoint.y < MAX_IMAGE_ROWS (3000) (regionsOfInterestPruneAlgorithm.h); NaN is rejected.
+ *  - alphaAreaPruneScaling [-]: in [-1, 1]; the area exponent in the cost. Any other
+ *    value is rejected.
  *  - distanceScale [px]: above 0 and finite; d0 in the cost's distance term (1 + d / d0)^g. Default 50
  *    (DEFAULT_DISTANCE_SCALE).
  *  - distanceExponent [-]: in [0, 5] (MAX_DISTANCE_EXPONENT), not NaN; g in the distance term, 0 turns it off.
  *    Default 0 (DEFAULT_DISTANCE_EXPONENT).
- *  distanceScale and distanceExponent are not used when the cost function is bypassed.
+ *  - bypassCostFunction [-]: true ranks the boxes by distance only, without the cost function. Default false.
+ *  alphaAreaPruneScaling, distanceScale and distanceExponent are not used when the cost function is bypassed,
+ *  but are still validated.
  */
 typedef struct {
-    Vector2i_c centralPoint;
+    Vector2f_c centralPoint;
     float alphaAreaPruneScaling;
     float distanceScale;
     float distanceExponent;
+    bool bypassCostFunction;
 } RegionsOfInterestPruneConfig_c;
 
 #ifdef __cplusplus

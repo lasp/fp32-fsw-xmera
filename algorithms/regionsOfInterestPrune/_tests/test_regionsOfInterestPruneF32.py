@@ -6,9 +6,9 @@ adapter adds and what downstream modules rely on:
 
     test_message_connection        both inputs link and regionsIdentifiedOutMsg is written
     test_unlinked_input_raises     reset() rejects a missing rowColSumInMsg or binGridInMsg
-    test_invalid_config_raises     reset() rejects centralPoint, alphaAreaPruneScaling, distanceScale or distanceExponent
-                                   out of range
-    test_single_object_published   corner, size, numberOfPixels and timeTag of one published region
+    test_invalid_config_raises     reset() rejects centralPoint, alphaAreaPruneScaling, distanceScale or
+                                   distanceExponent out of range
+    test_single_object_published   corner, size, numberOfPixels, intensity and timeTag of one published region
     test_at_most_two_published     no more than the algorithm's 2 candidates are published
     test_highest_cost_region_first regions are published highest cost first, not closest first
     test_bypass_closest_region_first with the cost function bypassed, the region closest to centralPoint is first
@@ -31,7 +31,7 @@ MAX_ROWS = 3000  # FPGA_ROW_COL_MAX_ROWS
 MAX_COLS = 4096  # FPGA_ROW_COL_MAX_COLS
 MAX_TILES = 3008  # FPGA_BIN_GRID_MAX_REGIONS
 MAX_NUMBER_REGIONS = messaging.MAX_NUMBER_REGIONS
-CANDIDATES_OUT_MAX = 2  # ROI_CANDIDATES_OUT_MAX in regionsOfInterestPruneAlgorithm.h
+CANDIDATES_OUT_MAX = regionsOfInterestPrune.ROI_CANDIDATES_OUT_MAX
 
 # Small test image: 200 x 300 px, 50 px tiles, reference point at its center.
 NUM_ROWS = 200
@@ -92,11 +92,12 @@ def _padded(values, length):
     return out
 
 
-def make_pruner(central_point_x=CENTRAL_POINT_X, central_point_y=CENTRAL_POINT_Y, alpha=1.0):
+def make_pruner(central_point_x=CENTRAL_POINT_X, central_point_y=CENTRAL_POINT_Y, alpha=0.0, bypass=False):
     pruner = regionsOfInterestPrune.RegionsOfInterestPrune()
     pruner.ModelTag = "regionsOfInterestPrune"
     pruner.centralPoint = [central_point_x, central_point_y]
     pruner.alphaAreaPruneScaling = alpha
+    pruner.bypassCostFunction = bypass
     return pruner
 
 
@@ -137,6 +138,7 @@ def published(recorder, step=-1):
             "width": recorder.width[step][k],
             "height": recorder.height[step][k],
             "numberOfPixels": recorder.numberOfPixels[step][k],
+            "intensity": recorder.intensity[step][k],
             "timeTag": recorder.timeTag[step][k],
         }
         for k in range(recorder.numberOfRegions[step])
@@ -173,13 +175,22 @@ def test_unlinked_input_raises(missing):
 
 
 @pytest.mark.parametrize("field, value, message", [
-    ("centralPoint", [MAX_COLS + 1, CENTRAL_POINT_Y], r"centralPoint\.x"),
-    ("centralPoint", [CENTRAL_POINT_X, MAX_ROWS + 1], r"centralPoint\.y"),
-    ("centralPoint", [-1, CENTRAL_POINT_Y], r"centralPoint\.x"),
-    ("centralPoint", [CENTRAL_POINT_X, -1], r"centralPoint\.y"),
+    ("centralPoint", [0.0, CENTRAL_POINT_Y], r"centralPoint\.x"),
+    ("centralPoint", [CENTRAL_POINT_X, 0.0], r"centralPoint\.y"),
+    ("centralPoint", [MAX_COLS, CENTRAL_POINT_Y], r"centralPoint\.x"),
+    ("centralPoint", [CENTRAL_POINT_X, MAX_ROWS], r"centralPoint\.y"),
+    ("centralPoint", [MAX_COLS + 0.5, CENTRAL_POINT_Y], r"centralPoint\.x"),
+    ("centralPoint", [CENTRAL_POINT_X, MAX_ROWS + 0.5], r"centralPoint\.y"),
+    ("centralPoint", [-0.5, CENTRAL_POINT_Y], r"centralPoint\.x"),
+    ("centralPoint", [CENTRAL_POINT_X, -0.5], r"centralPoint\.y"),
+    ("centralPoint", [float("nan"), CENTRAL_POINT_Y], r"centralPoint\.x"),
+    ("centralPoint", [CENTRAL_POINT_X, float("nan")], r"centralPoint\.y"),
     ("alphaAreaPruneScaling", 5.0, "alphaAreaPruneScaling"),
-    ("alphaAreaPruneScaling", 2.5, "alphaAreaPruneScaling"),
+    ("alphaAreaPruneScaling", 1.5, "alphaAreaPruneScaling"),
+    ("alphaAreaPruneScaling", -1.5, "alphaAreaPruneScaling"),
+    ("alphaAreaPruneScaling", -2.0, "alphaAreaPruneScaling"),
     ("alphaAreaPruneScaling", float("inf"), "alphaAreaPruneScaling"),
+    ("alphaAreaPruneScaling", float("-inf"), "alphaAreaPruneScaling"),
     ("alphaAreaPruneScaling", float("nan"), "alphaAreaPruneScaling"),
     ("distanceScale", 0.0, "distanceScale"),
     ("distanceScale", -1.0, "distanceScale"),
@@ -191,9 +202,9 @@ def test_unlinked_input_raises(missing):
     ("distanceExponent", float("nan"), "distanceExponent"),
 ])
 def test_invalid_config_raises(field, value, message):
-    """reset() rejects a reference point outside the full image (negative included), an alpha above 2 or NaN (any negative alpha
-    is valid: it bypasses the cost function), a distanceScale that is not above 0 and finite, or a distanceExponent
-    outside [0, 5] or NaN."""
+    """reset() rejects a reference point on or outside the full image edges (NaN included), an alpha outside
+    [-1, 1] or NaN, a distanceScale that is not above 0 and finite, or a distanceExponent outside [0, 5] or NaN.
+    A negative alpha no longer bypasses the cost function: bypassCostFunction does."""
     pruner = make_pruner()
     setattr(pruner, field, value)
     sim, _recorder, _msgs = make_sim(pruner, make_frame([]))
@@ -209,6 +220,7 @@ def test_invalid_config_raises(field, value, message):
 def test_single_object_published():
     """One object: the published region carries its top-left corner (cornerX = column,
     cornerY = row), its size, its 120 lit pixels (min of the row-span and col-span pixel counts),
+    its intensity (10 x 12 pixels of value 200 = 24000, the min of the row-span and col-span sums)
     and the step time.
     """
     pruner = make_pruner()
@@ -221,6 +233,7 @@ def test_single_object_published():
     assert (region["cornerX"], region["cornerY"]) == (145, 95)
     assert (region["width"], region["height"]) == (12, 10)
     assert region["numberOfPixels"] == 120
+    assert region["intensity"] == 24000
     assert region["timeTag"] == pytest.approx(STEP_SEC)
 
 
@@ -235,11 +248,12 @@ def test_at_most_two_published():
     assert recorder.numberOfRegions[0] == CANDIDATES_OUT_MAX
     for k in range(CANDIDATES_OUT_MAX, MAX_NUMBER_REGIONS):
         assert recorder.width[0][k] == 0 and recorder.height[0][k] == 0 and recorder.numberOfPixels[0][k] == 0
+        assert recorder.intensity[0][k] == 0
 
 
 def test_highest_cost_region_first():
     """Two objects on a diagonal: the brighter, larger one is published first although the other is closer
-    to centralPoint (alpha = 1, so the cost is the plain intensity)."""
+    to centralPoint (alpha = 0, so the cost is the plain intensity)."""
     near = (90, 160, 10, 10, 100)  # center (95, 165), 18 px from (100, 150), intensity 10 000
     far = (20, 20, 30, 30, 250)  # center (35, 35), intensity 225 000
     pruner = make_pruner()
@@ -253,11 +267,11 @@ def test_highest_cost_region_first():
 
 
 def test_bypass_closest_region_first():
-    """Same scene with the cost function bypassed (alpha < 0): the region closer to centralPoint is
+    """Same scene with the cost function bypassed (bypassCostFunction = True): the region closer to centralPoint is
     published first, even though the other is brighter and larger."""
     near = (90, 160, 10, 10, 100)
     far = (20, 20, 30, 30, 250)
-    pruner = make_pruner(alpha=-1.0)
+    pruner = make_pruner(bypass=True)
     sim, recorder, _msgs = make_sim(pruner, make_frame([near, far]))
     run(sim)
 
@@ -273,7 +287,7 @@ def test_reconfigure():
     depends on the reference point alone."""
     near = (90, 160, 10, 10, 100)
     far = (20, 20, 30, 30, 250)
-    pruner = make_pruner(alpha=-1.0)
+    pruner = make_pruner(bypass=True)
     sim, recorder, _msgs = make_sim(pruner, make_frame([near, far]))
     run(sim)
     assert (recorder.cornerX[0][0], recorder.cornerY[0][0]) == (160, 90)

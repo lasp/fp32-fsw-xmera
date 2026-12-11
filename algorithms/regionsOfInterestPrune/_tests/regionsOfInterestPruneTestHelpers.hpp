@@ -57,15 +57,6 @@ inline Frame makeFrame(uint32_t numRows,
                        uint32_t numCols,
                        uint32_t regionSize,
                        const std::vector<TestObject>& objects) {
-    std::vector<uint32_t> pixels(static_cast<size_t>(numRows) * numCols, 0U);
-    for (const auto& o : objects) {
-        for (uint32_t r = o.row; r < o.row + o.height && r < numRows; ++r) {
-            for (uint32_t c = o.col; c < o.col + o.width && c < numCols; ++c) {
-                pixels[(static_cast<size_t>(r) * numCols) + c] = o.value;
-            }
-        }
-    }
-
     Frame f;
     f.numRows = numRows;
     f.numCols = numCols;
@@ -77,35 +68,54 @@ inline Frame makeFrame(uint32_t numRows,
     f.numRegionRows = (numRows + regionSize - 1U) / regionSize;
     f.numRegionCols = (numCols + regionSize - 1U) / regionSize;
     f.litCounts.assign(static_cast<size_t>(f.numRegionRows) * f.numRegionCols, 0U);
-    for (uint32_t r = 0; r < numRows; ++r) {
-        for (uint32_t c = 0; c < numCols; ++c) {
-            const uint32_t v = pixels[(static_cast<size_t>(r) * numCols) + c];
-            if (v == 0U) {
-                continue;
+    // Only the objects' own pixels are visited, so a few small objects on a full camera frame stay cheap. A pixel
+    // belongs to the last object that covers it; an object with value 0 leaves its pixels unlit.
+    const auto covers = [](const TestObject& o, uint32_t r, uint32_t c) {
+        return r >= o.row && r < o.row + o.height && c >= o.col && c < o.col + o.width;
+    };
+    for (size_t i = 0; i < objects.size(); ++i) {
+        const TestObject& o = objects[i];
+        if (o.value == 0U) {
+            continue;
+        }
+        for (uint32_t r = o.row; r < o.row + o.height && r < numRows; ++r) {
+            for (uint32_t c = o.col; c < o.col + o.width && c < numCols; ++c) {
+                const bool overwritten = std::any_of(objects.begin() + static_cast<std::ptrdiff_t>(i) + 1,
+                                                     objects.end(),
+                                                     [&](const TestObject& later) { return covers(later, r, c); });
+                if (overwritten) {
+                    continue;
+                }
+                ++f.rowSums[r];
+                ++f.colSums[c];
+                f.rowIntensities[r] += o.value;
+                f.colIntensities[c] += o.value;
+                ++f.litCounts[(static_cast<size_t>(r / regionSize) * f.numRegionCols) + (c / regionSize)];
             }
-            ++f.rowSums[r];
-            ++f.colSums[c];
-            f.rowIntensities[r] += v;
-            f.colIntensities[c] += v;
-            ++f.litCounts[(static_cast<size_t>(r / regionSize) * f.numRegionCols) + (c / regionSize)];
         }
     }
     return f;
 }
 
+//! Runs one update() of an existing algorithm on a test frame.
+inline RoiCandidates runOnFrame(const RegionsOfInterestPruneAlgorithm& algorithm, const Frame& frame) {
+    return algorithm.update(Eigen::Vector2<uint32_t>(frame.numCols, frame.numRows),
+                            frame.rowSums.data(),
+                            frame.rowIntensities.data(),
+                            frame.colSums.data(),
+                            frame.colIntensities.data(),
+                            frame.binGrid());
+}
+
 inline RoiCandidates runAlgorithm(const Frame& f,
-                                  const Eigen::Vector2i& centralPoint,
+                                  const Eigen::Vector2f& centralPoint,
                                   float alpha,
                                   float distanceScale = DEFAULT_DISTANCE_SCALE,
-                                  float distanceExponent = DEFAULT_DISTANCE_EXPONENT) {
+                                  float distanceExponent = DEFAULT_DISTANCE_EXPONENT,
+                                  bool bypassCostFunction = false) {
     const RegionsOfInterestPruneAlgorithm alg{
-        RegionsOfInterestPruneConfig::create(centralPoint, alpha, distanceScale, distanceExponent)};
-    return alg.update(Eigen::Vector2<uint32_t>(f.numCols, f.numRows),
-                      f.rowSums.data(),
-                      f.rowIntensities.data(),
-                      f.colSums.data(),
-                      f.colIntensities.data(),
-                      f.binGrid());
+        RegionsOfInterestPruneConfig::create(centralPoint, alpha, distanceScale, distanceExponent, bypassCostFunction)};
+    return runOnFrame(alg, f);
 }
 
 // ---------------------------------------------------------------------------
@@ -116,18 +126,19 @@ inline RoiCandidates runAlgorithm(const Frame& f,
 // code with the algorithm under test:
 //   1. contiguous non-zero count spans, each summing its counts (pixels) and intensities; keep the
 //      ROW_SPANS_MAX / COL_SPANS_MAX whose midpoints are closest to the reference row / col, centralPoint.y() /
-//      centralPoint.x() (stable: an earlier span wins a distance tie),
+//      centralPoint.x(); equally close spans rank by intensity, then pixels, both descending (stable: an earlier
+//      span wins a full tie),
 //   2. row x col cross-product, intensity = min(row-span intensity, col-span intensity), litPixelCount =
-//      min(row-span pixels, col-span pixels) (saturated); with 2 row and
+//      min(row-span pixels, col-span pixels); with 2 row and
 //      2 col spans, mismatchFactor M = 1 + relative mismatch of the box's row/col span pixels + intensities,
 //      otherwise M = 1,
 //   3. drop boxes whose covered tiles sum to 0 lit pixels; an unusable grid yields nothing,
-//   4. scaledIntensity = intensity / (area^(alpha - 1) * M * (1 + d / distanceScale)^distanceExponent), d the
-//      box-center distance to centralPoint; left at 0 when alpha < 0 (cost function bypassed),
-//   5. stable sort by scaledIntensity descending, then box-center distance to centralPoint ascending (bypass:
+//   4. score = intensity / (area^alpha * M * (1 + d / distanceScale)^distanceExponent), d the
+//      box-center distance to centralPoint; left at 0 when bypassCostFunction is set,
+//   5. stable sort by score descending, then box-center distance to centralPoint ascending (bypass:
 //      distance only, so equally close boxes keep the order they were formed in: row span, then col span),
 //   6. keep the first ROI_CANDIDATES_OUT_MAX.
-// The distance, mismatch and scaledIntensity expressions use the same float operations as the
+// The distance, mismatch and score expressions use the same float operations as the
 // algorithm so comparisons can be exact. The reference returns the full ranked list before step 6.
 
 struct RefSpan {
@@ -159,8 +170,16 @@ inline std::vector<RefSpan> referenceClosestSpans(const std::vector<uint16_t>& c
         s.distance = fabsf((static_cast<float>(s.start) + (static_cast<float>(s.length) / 2.0F)) - reference);
         spans.push_back(s);
     }
-    std::stable_sort(
-        spans.begin(), spans.end(), [](const RefSpan& a, const RefSpan& b) { return a.distance < b.distance; });
+    // Closer first; equally close: brighter first, then more pixels first; fully tied spans keep scan order.
+    std::stable_sort(spans.begin(), spans.end(), [](const RefSpan& a, const RefSpan& b) {
+        if (a.distance != b.distance) {
+            return a.distance < b.distance;
+        }
+        if (a.intensity != b.intensity) {
+            return a.intensity > b.intensity;
+        }
+        return a.pixels > b.pixels;
+    });
     if (spans.size() > keep) {
         spans.resize(keep);
     }
@@ -179,10 +198,10 @@ inline float referencePairMismatch(const RefSpan& row, const RefSpan& col) {
     return referenceRelativeMismatch(row.pixels, col.pixels) + referenceRelativeMismatch(row.intensity, col.intensity);
 }
 
-inline float referenceSquaredDistance(const RoiCandidateEntry& e, float referenceRow, float referenceCol) {
+inline float referenceDistance(const RoiCandidateEntry& e, float referenceRow, float referenceCol) {
     const float dRow = (static_cast<float>(e.row) + (static_cast<float>(e.height) / 2.0F)) - referenceRow;
     const float dCol = (static_cast<float>(e.col) + (static_cast<float>(e.width) / 2.0F)) - referenceCol;
-    return (dRow * dRow) + (dCol * dCol);
+    return sqrtf((dRow * dRow) + (dCol * dCol));
 }
 
 inline bool referenceGridUsable(const Frame& f) {
@@ -195,33 +214,35 @@ inline bool referenceGridUsable(const Frame& f) {
            static_cast<uint64_t>(f.numRegionRows) * f.numRegionCols == f.litCounts.size();
 }
 
-//! Sum of litCounts over the tiles a box covers, saturated at UINT32_MAX (grid must be usable).
-inline uint32_t referenceLitTileSum(const Frame& f, const RoiCandidateEntry& e) {
+//! Sum of litCounts over the tiles a box covers (grid must be usable); 64-bit, so it cannot wrap.
+inline uint64_t referenceLitTileSum(const Frame& f, const RoiCandidateEntry& e) {
     uint64_t sum = 0;
     for (uint32_t tr = e.row / f.regionSize; tr <= (e.row + e.height - 1U) / f.regionSize; ++tr) {
         for (uint32_t tc = e.col / f.regionSize; tc <= (e.col + e.width - 1U) / f.regionSize; ++tc) {
             sum += f.litCounts[(static_cast<size_t>(tr) * f.numRegionCols) + tc];
         }
     }
-    return static_cast<uint32_t>(std::min<uint64_t>(sum, std::numeric_limits<uint32_t>::max()));
+    return sum;
 }
 
 //! Steps 1-5: every surviving candidate, ranked (step 6's cut is applied by the caller).
 inline std::vector<RoiCandidateEntry> referenceRegionsOfInterestPrune(
     const Frame& f,
-    const Eigen::Vector2i& centralPoint,
+    const Eigen::Vector2f& centralPoint,
     float alpha,
     float distanceScale = DEFAULT_DISTANCE_SCALE,
-    float distanceExponent = DEFAULT_DISTANCE_EXPONENT) {
-    const auto referenceRow = static_cast<float>(centralPoint.y());
-    const auto referenceCol = static_cast<float>(centralPoint.x());
+    float distanceExponent = DEFAULT_DISTANCE_EXPONENT,
+    bool bypassCostFunction = false) {
+    if (f.numRows > MAX_IMAGE_ROWS || f.numCols > MAX_IMAGE_COLS) {
+        return {};
+    }
+    const float referenceRow = centralPoint.y();
+    const float referenceCol = centralPoint.x();
     const auto rowSpans = referenceClosestSpans(f.rowSums, f.rowIntensities, referenceRow, ROW_SPANS_MAX);
     const auto colSpans = referenceClosestSpans(f.colSums, f.colIntensities, referenceCol, COL_SPANS_MAX);
     if (!referenceGridUsable(f)) {
         return {};
     }
-
-    const bool bypassCost = alpha < 0.0F;
 
     const bool canFormGhosts = rowSpans.size() == 2U && colSpans.size() == 2U;
 
@@ -234,26 +255,23 @@ inline std::vector<RoiCandidateEntry> referenceRegionsOfInterestPrune(
             if (referenceLitTileSum(f, e) == 0U) {
                 continue;
             }
-            e.litPixelCount = static_cast<uint32_t>(
-                std::min<uint64_t>(std::min(r.pixels, c.pixels), std::numeric_limits<uint32_t>::max()));
+            e.litPixelCount = static_cast<uint32_t>(std::min(r.pixels, c.pixels));
             e.intensity = std::min(r.intensity, c.intensity);
             e.mismatchFactor = 1.0F + (canFormGhosts ? referencePairMismatch(r, c) : 0.0F);
-            if (!bypassCost) {
+            if (!bypassCostFunction) {
                 const auto area = static_cast<float>(e.width) * static_cast<float>(e.height);
-                const float distance = sqrtf(referenceSquaredDistance(e, referenceRow, referenceCol));
+                const float distance = referenceDistance(e, referenceRow, referenceCol);
                 const float distancePenalty = powf(1.0F + (distance / distanceScale), distanceExponent);
-                e.scaledIntensity =
-                    static_cast<float>(e.intensity) / (powf(area, alpha - 1.0F) * e.mismatchFactor * distancePenalty);
+                e.score = static_cast<float>(e.intensity) / (powf(area, alpha) * e.mismatchFactor * distancePenalty);
             }
             out.push_back(e);
         }
     }
     std::stable_sort(out.begin(), out.end(), [&](const RoiCandidateEntry& a, const RoiCandidateEntry& b) {
-        if (!bypassCost && a.scaledIntensity != b.scaledIntensity) {
-            return a.scaledIntensity > b.scaledIntensity;
+        if (!bypassCostFunction && a.score != b.score) {
+            return a.score > b.score;
         }
-        return referenceSquaredDistance(a, referenceRow, referenceCol) <
-               referenceSquaredDistance(b, referenceRow, referenceCol);
+        return referenceDistance(a, referenceRow, referenceCol) < referenceDistance(b, referenceRow, referenceCol);
     });
     return out;
 }
@@ -265,7 +283,7 @@ inline std::vector<RoiCandidateEntry> referenceRegionsOfInterestPrune(
 inline bool sameCandidate(const RoiCandidateEntry& a, const RoiCandidateEntry& b) {
     return a.row == b.row && a.col == b.col && a.height == b.height && a.width == b.width &&
            a.litPixelCount == b.litPixelCount && a.intensity == b.intensity && a.mismatchFactor == b.mismatchFactor &&
-           a.scaledIntensity == b.scaledIntensity;
+           a.score == b.score;
 }
 
 //! The output must be exactly the reference's first ROI_CANDIDATES_OUT_MAX candidates, in the same order (both
@@ -288,13 +306,16 @@ inline void expectSameCandidates(const RoiCandidates& out, const std::vector<Roi
 
 //! Run the algorithm on a frame and require it to match the independent reference exactly.
 inline RoiCandidates testRegionsOfInterestPrune(const Frame& f,
-                                                const Eigen::Vector2i& centralPoint,
+                                                const Eigen::Vector2f& centralPoint,
                                                 float alpha,
                                                 float distanceScale = DEFAULT_DISTANCE_SCALE,
-                                                float distanceExponent = DEFAULT_DISTANCE_EXPONENT) {
+                                                float distanceExponent = DEFAULT_DISTANCE_EXPONENT,
+                                                bool bypassCostFunction = false) {
     RoiCandidates out{};
-    EXPECT_NO_THROW(out = runAlgorithm(f, centralPoint, alpha, distanceScale, distanceExponent));
-    expectSameCandidates(out, referenceRegionsOfInterestPrune(f, centralPoint, alpha, distanceScale, distanceExponent));
+    EXPECT_NO_THROW(out = runAlgorithm(f, centralPoint, alpha, distanceScale, distanceExponent, bypassCostFunction));
+    expectSameCandidates(
+        out,
+        referenceRegionsOfInterestPrune(f, centralPoint, alpha, distanceScale, distanceExponent, bypassCostFunction));
     return out;
 }
 
@@ -303,33 +324,65 @@ inline RoiCandidates testRegionsOfInterestPrune(const Frame& f,
 // ---------------------------------------------------------------------------
 
 inline void testRegionsOfInterestPruneSetup() {
-    constexpr auto kMaxCol = static_cast<int32_t>(MAX_IMAGE_COLS);
-    constexpr auto kMaxRow = static_cast<int32_t>(MAX_IMAGE_ROWS);
-    const Eigen::Vector2i kDefaultCentralPoint{DEFAULT_CENTRAL_POINT_X, DEFAULT_CENTRAL_POINT_Y};
-    EXPECT_NO_THROW((void)RegionsOfInterestPruneConfig::create(Eigen::Vector2i(0, 0), 1.0F));
-    EXPECT_NO_THROW((void)RegionsOfInterestPruneConfig::create(Eigen::Vector2i(kMaxCol, kMaxRow), 1.0F));
-    // alpha: [0, 2] uses the cost function; any negative value, -infinity included, bypasses it.
-    for (const float alpha : {0.0F, 2.0F, -0.001F, -1.0F, -1000.0F, -std::numeric_limits<float>::infinity()}) {
-        EXPECT_NO_THROW((void)RegionsOfInterestPruneConfig::create(kDefaultCentralPoint, alpha)) << "alpha " << alpha;
+    constexpr auto kMaxCol = static_cast<float>(MAX_IMAGE_COLS);
+    constexpr auto kMaxRow = static_cast<float>(MAX_IMAGE_ROWS);
+    constexpr float kInf = std::numeric_limits<float>::infinity();
+    constexpr float kNaN = std::numeric_limits<float>::quiet_NaN();
+    const Eigen::Vector2f kDefaultCentralPoint{DEFAULT_CENTRAL_POINT_X, DEFAULT_CENTRAL_POINT_Y};
+    // centralPoint: anywhere strictly inside the image, fractional included: the nearest floats to the edges, a
+    // pixel center and an arbitrary fraction.
+    for (const Eigen::Vector2f& good : {Eigen::Vector2f(std::nextafter(0.0F, 1.0F), std::nextafter(0.0F, 1.0F)),
+                                        Eigen::Vector2f(std::nextafter(kMaxCol, 0.0F), std::nextafter(kMaxRow, 0.0F)),
+                                        Eigen::Vector2f(0.5F, 0.5F),
+                                        Eigen::Vector2f(2047.25F, 1499.75F)}) {
+        EXPECT_NO_THROW((void)RegionsOfInterestPruneConfig::create(good, 1.0F)) << "centralPoint " << good.transpose();
+    }
+    // alpha: [-1, 1], with the cost function on or bypassed.
+    for (const float alpha : {-1.0F, 0.0F, 1.0F}) {
+        for (const bool bypass : {false, true}) {
+            EXPECT_NO_THROW((void)RegionsOfInterestPruneConfig::create(
+                kDefaultCentralPoint, alpha, DEFAULT_DISTANCE_SCALE, DEFAULT_DISTANCE_EXPONENT, bypass))
+                << "alpha " << alpha << " bypass " << bypass;
+        }
     }
 
-    // Each coordinate is rejected above its image limit and, since Eigen::Vector2i is signed, below 0.
-    for (const Eigen::Vector2i& bad : {Eigen::Vector2i(kMaxCol + 1, DEFAULT_CENTRAL_POINT_Y),
-                                       Eigen::Vector2i(DEFAULT_CENTRAL_POINT_X, kMaxRow + 1),
-                                       Eigen::Vector2i(-1, DEFAULT_CENTRAL_POINT_Y),
-                                       Eigen::Vector2i(DEFAULT_CENTRAL_POINT_X, -1)}) {
+    // Each coordinate is rejected on the image edges (0 and the image limit), beyond them, at +/-infinity and NaN.
+    for (const Eigen::Vector2f& bad : {Eigen::Vector2f(0.0F, DEFAULT_CENTRAL_POINT_Y),
+                                       Eigen::Vector2f(DEFAULT_CENTRAL_POINT_X, 0.0F),
+                                       Eigen::Vector2f(kMaxCol, DEFAULT_CENTRAL_POINT_Y),
+                                       Eigen::Vector2f(DEFAULT_CENTRAL_POINT_X, kMaxRow),
+                                       Eigen::Vector2f(kMaxCol + 0.5F, DEFAULT_CENTRAL_POINT_Y),
+                                       Eigen::Vector2f(DEFAULT_CENTRAL_POINT_X, kMaxRow + 0.5F),
+                                       Eigen::Vector2f(-0.5F, DEFAULT_CENTRAL_POINT_Y),
+                                       Eigen::Vector2f(DEFAULT_CENTRAL_POINT_X, -0.5F),
+                                       Eigen::Vector2f(kInf, DEFAULT_CENTRAL_POINT_Y),
+                                       Eigen::Vector2f(DEFAULT_CENTRAL_POINT_X, kInf),
+                                       Eigen::Vector2f(-kInf, DEFAULT_CENTRAL_POINT_Y),
+                                       Eigen::Vector2f(DEFAULT_CENTRAL_POINT_X, -kInf),
+                                       Eigen::Vector2f(kNaN, DEFAULT_CENTRAL_POINT_Y),
+                                       Eigen::Vector2f(DEFAULT_CENTRAL_POINT_X, kNaN)}) {
         EXPECT_THROW((void)RegionsOfInterestPruneConfig::create(bad, 1.0F), fsw::invalid_argument)
             << "centralPoint " << bad.transpose();
     }
-    for (const float alpha :
-         {2.01F, 5.0F, std::numeric_limits<float>::infinity(), std::numeric_limits<float>::quiet_NaN()}) {
-        EXPECT_THROW((void)RegionsOfInterestPruneConfig::create(kDefaultCentralPoint, alpha), fsw::invalid_argument)
-            << "alpha " << alpha;
+    // Any other alpha is rejected, whether the cost function is bypassed or not: below -1, above 1, +/-infinity
+    // and NaN.
+    for (const float alpha : {1.01F,
+                              5.0F,
+                              -1.01F,
+                              -2.0F,
+                              -1000.0F,
+                              std::numeric_limits<float>::infinity(),
+                              -std::numeric_limits<float>::infinity(),
+                              std::numeric_limits<float>::quiet_NaN()}) {
+        for (const bool bypass : {false, true}) {
+            EXPECT_THROW((void)RegionsOfInterestPruneConfig::create(
+                             kDefaultCentralPoint, alpha, DEFAULT_DISTANCE_SCALE, DEFAULT_DISTANCE_EXPONENT, bypass),
+                         fsw::invalid_argument)
+                << "alpha " << alpha << " bypass " << bypass;
+        }
     }
 
     // distanceScale: above 0 and finite. distanceExponent: in [0, MAX_DISTANCE_EXPONENT], not NaN.
-    constexpr float kInf = std::numeric_limits<float>::infinity();
-    constexpr float kNaN = std::numeric_limits<float>::quiet_NaN();
     for (const float distanceScale : {std::numeric_limits<float>::min(), 1.0F, std::numeric_limits<float>::max()}) {
         EXPECT_NO_THROW((void)RegionsOfInterestPruneConfig::create(kDefaultCentralPoint, 1.0F, distanceScale))
             << "distanceScale " << distanceScale;
@@ -354,14 +407,16 @@ inline void testRegionsOfInterestPruneSetup() {
     const RegionsOfInterestPruneConfig defaults = RegionsOfInterestPruneConfig::create(kDefaultCentralPoint, 1.0F);
     EXPECT_EQ(defaults.getDistanceScale(), DEFAULT_DISTANCE_SCALE);
     EXPECT_EQ(defaults.getDistanceExponent(), DEFAULT_DISTANCE_EXPONENT);
+    EXPECT_FALSE(defaults.getBypassCostFunction());
 
     const RegionsOfInterestPruneConfig cfg =
-        RegionsOfInterestPruneConfig::create(Eigen::Vector2i(12, 34), 0.5F, 25.0F, 1.5F);
-    EXPECT_EQ(cfg.getCentralPoint().x(), 12);
-    EXPECT_EQ(cfg.getCentralPoint().y(), 34);
+        RegionsOfInterestPruneConfig::create(Eigen::Vector2f(12.25F, 34.75F), 0.5F, 25.0F, 1.5F, true);
+    EXPECT_EQ(cfg.getCentralPoint().x(), 12.25F);
+    EXPECT_EQ(cfg.getCentralPoint().y(), 34.75F);
     EXPECT_EQ(cfg.getAlphaAreaPruneScaling(), 0.5F);
     EXPECT_EQ(cfg.getDistanceScale(), 25.0F);
     EXPECT_EQ(cfg.getDistanceExponent(), 1.5F);
+    EXPECT_TRUE(cfg.getBypassCostFunction());
 }
 
 // ---------------------------------------------------------------------------
@@ -381,21 +436,24 @@ inline uint64_t rangeSum(const std::vector<T>& v, uint32_t start, uint32_t lengt
 
 //! Output is well-formed: at most ROI_CANDIDATES_OUT_MAX boxes, each non-empty and inside the image, each
 //! touching a lit tile, with litPixelCount equal to min(row-span, col-span) pixels and intensity equal to
-//! min(row-span, col-span) intensity, a mismatchFactor in [1, 3], a finite non-negative scaledIntensity (0 when
-//! alpha < 0 bypasses the cost), sorted by scaledIntensity descending then distance ascending (bypass: distance
+//! min(row-span, col-span) intensity, a mismatchFactor in [1, 3], a finite non-negative score (0 when
+//! bypassCostFunction is set), sorted by score descending then distance ascending (bypass: distance
 //! only), and every slot after numCandidates zero.
 inline void propertyRegionsOfInterestPruneOutputIsWellFormed(const Frame& f,
-                                                             const Eigen::Vector2i& centralPoint,
-                                                             float alpha) {
+                                                             const Eigen::Vector2f& centralPoint,
+                                                             float alpha,
+                                                             float distanceScale,
+                                                             float distanceExponent,
+                                                             bool bypassCostFunction = false) {
     RoiCandidates out{};
-    EXPECT_NO_THROW(out = runAlgorithm(f, centralPoint, alpha));
+    EXPECT_NO_THROW(out = runAlgorithm(f, centralPoint, alpha, distanceScale, distanceExponent, bypassCostFunction));
     ASSERT_LE(out.numCandidates, ROI_CANDIDATES_OUT_MAX);
     if (out.numCandidates > 0U) {
         ASSERT_TRUE(referenceGridUsable(f)) << "candidates returned for an unusable grid";
     }
 
-    const auto refRow = static_cast<float>(centralPoint.y());
-    const auto refCol = static_cast<float>(centralPoint.x());
+    const float refRow = centralPoint.y();
+    const float refCol = centralPoint.x();
     for (uint32_t i = 0; i < out.numCandidates; ++i) {
         const auto& c = out.candidates[i];
         ASSERT_GT(c.height, 0U) << "candidate " << i;
@@ -404,29 +462,26 @@ inline void propertyRegionsOfInterestPruneOutputIsWellFormed(const Frame& f,
         ASSERT_LE(c.col + c.width, f.numCols) << "candidate " << i;
         EXPECT_GT(c.litPixelCount, 0U) << "candidate " << i;
         EXPECT_GT(referenceLitTileSum(f, c), 0U) << "candidate " << i << " touches no lit tile";
-        EXPECT_EQ(
-            c.litPixelCount,
-            std::min<uint64_t>(std::min(rangeSum(f.rowSums, c.row, c.height), rangeSum(f.colSums, c.col, c.width)),
-                               std::numeric_limits<uint32_t>::max()))
+        EXPECT_EQ(c.litPixelCount, std::min(rangeSum(f.rowSums, c.row, c.height), rangeSum(f.colSums, c.col, c.width)))
             << "candidate " << i;
         EXPECT_EQ(c.intensity,
                   std::min(rangeSum(f.rowIntensities, c.row, c.height), rangeSum(f.colIntensities, c.col, c.width)))
             << "candidate " << i;
         EXPECT_GE(c.mismatchFactor, 1.0F) << "candidate " << i;
         EXPECT_LE(c.mismatchFactor, 3.0F) << "candidate " << i;
-        EXPECT_TRUE(std::isfinite(c.scaledIntensity)) << "candidate " << i;
-        EXPECT_GE(c.scaledIntensity, 0.0F) << "candidate " << i;
-        if (alpha < 0.0F) {
-            EXPECT_EQ(c.scaledIntensity, 0.0F) << "candidate " << i << " (cost bypassed)";
+        EXPECT_TRUE(std::isfinite(c.score)) << "candidate " << i;
+        EXPECT_GE(c.score, 0.0F) << "candidate " << i;
+        if (bypassCostFunction) {
+            EXPECT_EQ(c.score, 0.0F) << "candidate " << i << " (cost bypassed)";
         }
         if (i > 0) {
             const auto& p = out.candidates[i - 1];
-            const float distanceP = referenceSquaredDistance(p, refRow, refCol);
-            const float distanceC = referenceSquaredDistance(c, refRow, refCol);
-            if (alpha >= 0.0F) {
-                EXPECT_GE(p.scaledIntensity, c.scaledIntensity) << "candidate " << i;
+            const float distanceP = referenceDistance(p, refRow, refCol);
+            const float distanceC = referenceDistance(c, refRow, refCol);
+            if (!bypassCostFunction) {
+                EXPECT_GE(p.score, c.score) << "candidate " << i;
             }
-            if (alpha < 0.0F || p.scaledIntensity == c.scaledIntensity) {
+            if (bypassCostFunction || p.score == c.score) {
                 EXPECT_LE(distanceP, distanceC) << "candidate " << i;
             }
         }

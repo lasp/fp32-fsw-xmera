@@ -13,9 +13,9 @@ void RegionsOfInterestPruneAlgorithm::setConfig(const RegionsOfInterestPruneConf
 
 /*! Update method for the regions-of-interest pruning algorithm.  Orchestrates
  *  the pipeline steps and returns a fully populated RoiCandidates.
- @return RoiCandidates  At most ROI_CANDIDATES_OUT_MAX candidates, sorted by cost (scaledIntensity, descending),
+ @return RoiCandidates  At most ROI_CANDIDATES_OUT_MAX candidates, sorted by score (descending, higher first),
                         ties broken by distance from the box center to the reference point (ascending). When
-                        alphaAreaPruneScaling < 0 bypasses the cost function: sorted by distance (ascending), ties
+                        bypassCostFunction is set: sorted by distance (ascending), ties
                         kept in formation order.
  @param imageSize       [px] Image the arrays describe: x() = numCols (width), y() = numRows (height).
  @param rowSums         Pointer to the per-row above-threshold pixel sums (length numRows).
@@ -32,11 +32,16 @@ RoiCandidates RegionsOfInterestPruneAlgorithm::update(const Eigen::Vector2<uint3
                                                       const RoiBinGrid& binGrid) const {
     const uint32_t numRows = imageSize.y();
     const uint32_t numCols = imageSize.x();
+    // An image larger than the full camera image is rejected: the arrays hold at most that many entries, and
+    // MAX_SPAN_LIT_PIXELS (litPixelCount fits in 32 bits) relies on it.
+    if (numRows > MAX_IMAGE_ROWS || numCols > MAX_IMAGE_COLS) {
+        return RoiCandidates{};
+    }
 
     // Reference point (centralPoint.x() = col, centralPoint.y() = row).
-    const Eigen::Vector2i centralPoint = this->cfg.getCentralPoint();
-    const auto referenceRow = static_cast<float>(centralPoint.y());
-    const auto referenceCol = static_cast<float>(centralPoint.x());
+    const Eigen::Vector2f centralPoint = this->cfg.getCentralPoint();
+    const float referenceRow = centralPoint.y();
+    const float referenceCol = centralPoint.x();
 
     // Step 1: locate contiguous non-zero spans, keeping only the spans closest to the reference point
     // to bound the cross-product size.
@@ -56,8 +61,8 @@ RoiCandidates RegionsOfInterestPruneAlgorithm::update(const Eigen::Vector2<uint3
     }
     RoiCandidates rankedCandidates = filterByLitTiles(allCandidates, binGrid);
 
-    // Step 4: cost = intensity / (area^(alpha - 1) * M * (1 + d / d0)^g), unless alpha < 0 bypasses the cost function.
-    const bool bypassCost = isCostFunctionBypassed(this->cfg.getAlphaAreaPruneScaling());
+    // Step 4: cost = intensity / (area^alpha * M * (1 + d / d0)^g), unless bypassCostFunction is set.
+    const bool bypassCost = this->cfg.getBypassCostFunction();
     if (!bypassCost) {
         computeCost(rankedCandidates, this->cfg, referenceRow, referenceCol);
     }
@@ -89,30 +94,32 @@ float relativeMismatch(uint64_t a, uint64_t b) {
     return static_cast<float>(difference) / static_cast<float>(larger);
 }
 
-/*! Squared Euclidean distance from a candidate box's center to the reference point;
- *  only the ordering matters here, so the sqrt is skipped.
- @return Squared distance from the candidate's box center to (referenceRow, referenceCol).
+/*! Euclidean distance from a candidate box's center to the reference point. The cost's distance term and the
+ *  tie-break in rankCandidates both use this distance.
+ @return [px] Distance from the candidate's box center to (referenceRow, referenceCol).
  @param candidate    Candidate box.
  @param referenceRow Reference point row coordinate.
  @param referenceCol Reference point column coordinate.
 */
 // NOLINTBEGIN(bugprone-easily-swappable-parameters) -- referenceRow/referenceCol are a legitimately
 // paired 2-D point (the reference point); this shape is intentional.
-float squaredDistanceToReference(const RoiCandidateEntry& candidate, float referenceRow, float referenceCol) {
+float distanceToReference(const RoiCandidateEntry& candidate, float referenceRow, float referenceCol) {
     const float candidateCenterRow = static_cast<float>(candidate.row) + (static_cast<float>(candidate.height) / 2.0F);
     const float candidateCenterCol = static_cast<float>(candidate.col) + (static_cast<float>(candidate.width) / 2.0F);
     const float dRow = candidateCenterRow - referenceRow;
     const float dCol = candidateCenterCol - referenceCol;
-    return (dRow * dRow) + (dCol * dCol);
+    return sqrtf((dRow * dRow) + (dCol * dCol));
 }
 // NOLINTEND(bugprone-easily-swappable-parameters)
 }  // namespace
 
 /*! Scans a 1-D count array for contiguous non-zero spans and keeps the Capacity spans whose midpoints
  *  (start + length/2) are closest to the reference coordinate, in a single forward pass.  Each
- *  finished span is insertion-sorted into a fixed-capacity buffer (O(N * Capacity)); when the buffer
- *  is full, a span replaces the current farthest only if it is strictly closer, so on ties the
- *  earlier span wins.  Spans are found from the counts; each span also sums the matching intensities.
+ *  finished span is insertion-sorted into a fixed-capacity buffer (O(N * Capacity)). Spans are ranked by
+ *  distance ascending; equally close spans by intensity descending, then by lit pixel count descending; spans
+ *  equal on all three keep their scan order (the earlier span wins). When the buffer is full, a span replaces
+ *  the current last one only if it ranks strictly before it.  Spans are found from the counts; each span also
+ *  sums the matching intensities.
  @return ClosestSpans holding at most Capacity spans, sorted by distance ascending.
  @param counts       Span over the 1-D above-threshold pixel count array.
  @param intensities  Span over the 1-D intensity array, same length as counts.
@@ -123,6 +130,17 @@ RegionsOfInterestPruneAlgorithm::ClosestSpans<Capacity> RegionsOfInterestPruneAl
     std::span<const uint16_t> counts,
     std::span<const uint32_t> intensities,
     float reference) {
+    // Closer first; equally close: brighter first, then more lit pixels first.
+    const auto ranksBefore = [](const SpanEntry& a, const SpanEntry& b) {
+        if (a.distance < b.distance || b.distance < a.distance) {
+            return a.distance < b.distance;
+        }
+        if (a.intensity != b.intensity) {
+            return a.intensity > b.intensity;
+        }
+        return a.litPixels > b.litPixels;
+    };
+
     ClosestSpans<Capacity> closest;
     const auto n = static_cast<uint32_t>(counts.size());
     uint32_t pos = 0;
@@ -146,21 +164,22 @@ RegionsOfInterestPruneAlgorithm::ClosestSpans<Capacity> RegionsOfInterestPruneAl
         const SpanEntry span{
             .start = spanStart, .length = length, .litPixels = litPixels, .intensity = intensity, .distance = distance};
 
-        // Append if there is room, otherwise overwrite the farthest kept span if this one is closer.
+        // Append if there is room, otherwise overwrite the last kept span if this one ranks before it.
         uint32_t slot = 0;
         if (closest.count < Capacity) {
             slot = closest.count++;
-        } else if (distance < closest.data[Capacity - 1].distance) {
+        } else if (ranksBefore(span, closest.data[Capacity - 1])) {
             slot = Capacity - 1;
         } else {
             continue;
         }
-        // Bubble the new span up past strictly farther spans to keep data[0..count) sorted.
-        while (slot > 0 && closest.data[slot - 1].distance > distance) {
-            closest.data[slot] = closest.data[slot - 1];
-            --slot;
-        }
-        closest.data[slot] = span;
+        // Insert the new span after every kept span that does not rank after it, so data[0..count) stays sorted and
+        // fully tied spans keep their scan order. upper_bound finds that place; shift_right moves the later spans one
+        // slot right (dropping the last when the list was full).
+        const std::span<SpanEntry> kept{closest.data};
+        const auto insertAt = std::upper_bound(kept.begin(), kept.begin() + slot, span, ranksBefore);
+        std::shift_right(insertAt, kept.begin() + slot + 1, 1);
+        *insertAt = span;
     }
     return closest;
 }
@@ -168,8 +187,8 @@ RegionsOfInterestPruneAlgorithm::ClosestSpans<Capacity> RegionsOfInterestPruneAl
 /*! Forms bounding-box candidates from the cross-product of the closest row and col spans.
  *  The estimated intensity for each box is min(row-span intensity, col-span intensity) — the tightest
  *  upper bound obtainable from 1-D projections alone. The lit pixel count is bounded the same way:
- *  litPixelCount = min(row-span lit pixels, col-span lit pixels), saturated at UINT32_MAX. It is exact for an
- *  object that shares no rows and no columns with another lit pixel. scaledIntensity is set later by computeCost.
+ *  litPixelCount = min(row-span lit pixels, col-span lit pixels), at most MAX_SPAN_LIT_PIXELS. It is exact for an
+ *  object that shares no rows and no columns with another lit pixel. score is set later by computeCost.
  *
  *  Each box also gets a mismatch factor M. Two objects A and B whose rows and columns do not overlap give
  *  2 row spans and 2 col spans, and the cross-product forms 4 boxes: the 2 real ones plus 2 "ghosts" that pair
@@ -200,8 +219,7 @@ RoiCandidates RegionsOfInterestPruneAlgorithm::buildCandidates(const RowClosestS
                 .col = colSpan.start,
                 .height = rowSpan.length,
                 .width = colSpan.length,
-                .litPixelCount = static_cast<uint32_t>(std::min<uint64_t>(
-                    std::min(rowSpan.litPixels, colSpan.litPixels), std::numeric_limits<uint32_t>::max())),
+                .litPixelCount = static_cast<uint32_t>(std::min(rowSpan.litPixels, colSpan.litPixels)),
                 .intensity = std::min(rowSpan.intensity, colSpan.intensity),
                 .mismatchFactor = 1.0F + mismatch};
         }
@@ -229,29 +247,31 @@ bool RegionsOfInterestPruneAlgorithm::isBinGridUsable(const RoiBinGrid& binGrid,
            numTiles == binGrid.litCounts.size();
 }
 
-/*! Sums the lit counts of every tile a candidate box overlaps. Only the tiles the box covers are visited
- *  (rows row/regionSize .. (row+height-1)/regionSize, same for columns). Tiles at the box edge usually
- *  extend past it, so the sum can exceed the lit pixels inside the box itself.
- @return Sum of litCounts over the covered tiles, saturated at UINT32_MAX.
+/*! Checks whether a candidate box overlaps at least one lit tile (a tile with a non-zero lit count). Only the
+ *  tiles the box covers are visited (rows row/regionSize .. (row+height-1)/regionSize, same for columns), and the
+ *  search stops at the first lit one. Tiles at the box edge usually extend past it, so a lit tile can hold lit
+ *  pixels outside the box itself.
+ @return true if any covered tile has a non-zero lit count.
  @param candidate  Candidate box (non-empty, inside the grid; see isBinGridUsable).
  @param binGrid    Usable bin grid.
 */
-uint32_t RegionsOfInterestPruneAlgorithm::sumLitTiles(const RoiCandidateEntry& candidate, const RoiBinGrid& binGrid) {
+bool RegionsOfInterestPruneAlgorithm::touchesLitTile(const RoiCandidateEntry& candidate, const RoiBinGrid& binGrid) {
     const uint32_t firstTileRow = candidate.row / binGrid.regionSize;
     const uint32_t lastTileRow = (candidate.row + candidate.height - 1U) / binGrid.regionSize;
     const uint32_t firstTileCol = candidate.col / binGrid.regionSize;
     const uint32_t lastTileCol = (candidate.col + candidate.width - 1U) / binGrid.regionSize;
-    uint64_t sum = 0;  // 64-bit so many large tile counts cannot wrap before saturating
     for (uint32_t tileRow = firstTileRow; tileRow <= lastTileRow; ++tileRow) {
         for (uint32_t tileCol = firstTileCol; tileCol <= lastTileCol; ++tileCol) {
-            sum += binGrid.litCounts[(tileRow * binGrid.numRegionCols) + tileCol];
+            if (binGrid.litCounts[(tileRow * binGrid.numRegionCols) + tileCol] > 0U) {
+                return true;
+            }
         }
     }
-    return static_cast<uint32_t>(std::min<uint64_t>(sum, std::numeric_limits<uint32_t>::max()));
+    return false;
 }
 
-/*! Drops candidates whose box overlaps no lit tile (see sumLitTiles), keeping the survivors in their original
- *  order and unchanged. The tile sum is used only for this check; litPixelCount comes from the spans (Step 2).
+/*! Drops candidates whose box overlaps no lit tile (see touchesLitTile), keeping the survivors in their original
+ *  order and unchanged. The tile counts are used only for this check; litPixelCount comes from the spans (Step 2).
  @return RoiCandidates holding only the candidates that touch a lit tile.
  @param candidates  Candidates from buildCandidates (Step 2).
  @param binGrid     Usable bin grid (see isBinGridUsable).
@@ -260,7 +280,7 @@ RoiCandidates RegionsOfInterestPruneAlgorithm::filterByLitTiles(const RoiCandida
                                                                 const RoiBinGrid& binGrid) {
     RoiCandidates kept{};
     for (uint32_t i = 0; i < candidates.numCandidates; ++i) {
-        if (sumLitTiles(candidates.candidates[i], binGrid) > 0U) {
+        if (touchesLitTile(candidates.candidates[i], binGrid)) {
             kept.candidates[kept.numCandidates++] = candidates.candidates[i];
         }
     }
@@ -268,14 +288,14 @@ RoiCandidates RegionsOfInterestPruneAlgorithm::filterByLitTiles(const RoiCandida
 }
 
 /*! Sets each candidate's cost
- *      scaledIntensity = intensity / (area^(alpha - 1) * M * (1 + d / d0)^g)
+ *      score = intensity / (area^alpha * M * (1 + d / d0)^g)
  *  with area = width * height (always >= 1, since every span has at least one entry), M the mismatch factor from
  *  buildCandidates (>= 1), d the distance from the box center to the reference point, d0 = distanceScale (> 0) and
- *  g = distanceExponent (in [0, MAX_DISTANCE_EXPONENT]). The exponent alpha - 1 lies in [-1, 1]: alpha = 1 ignores
- *  the area, 2 divides by it, 0 multiplies by it. The distance penalty (1 + d / d0)^g is >= 1 and equals 1 on the
- *  reference point; g = 0 makes it exactly 1, leaving the cost unchanged. Not called when alpha < 0.
+ *  g = distanceExponent (in [0, MAX_DISTANCE_EXPONENT]). The exponent alpha lies in [-1, 1]: alpha = 0 ignores
+ *  the area, 1 divides by it, -1 multiplies by it. The distance penalty (1 + d / d0)^g is >= 1 and equals 1 on the
+ *  reference point; g = 0 makes it exactly 1, leaving the cost unchanged. Not called when bypassCostFunction is set.
  @param candidates    Candidates to update in place.
- @param config        Validated configuration: alphaAreaPruneScaling in [0, 2], distanceScale, distanceExponent.
+ @param config        Validated configuration: alphaAreaPruneScaling in [-1, 1], distanceScale, distanceExponent.
  @param referenceRow  [px] Reference point row coordinate (centralPoint.y()).
  @param referenceCol  [px] Reference point column coordinate (centralPoint.x()).
 */
@@ -285,29 +305,30 @@ void RegionsOfInterestPruneAlgorithm::computeCost(RoiCandidates& candidates,
                                                   const RegionsOfInterestPruneConfig& config,
                                                   float referenceRow,
                                                   float referenceCol) {
-    const float areaExponent = config.getAlphaAreaPruneScaling() - 1.0F;
+    const float areaExponent = config.getAlphaAreaPruneScaling();
     const float distanceScale = config.getDistanceScale();
     const float distanceExponent = config.getDistanceExponent();
     for (uint32_t i = 0; i < candidates.numCandidates; ++i) {
         RoiCandidateEntry& candidate = candidates.candidates[i];
         const auto area = static_cast<float>(candidate.width) * static_cast<float>(candidate.height);
-        const float distance = sqrtf(squaredDistanceToReference(candidate, referenceRow, referenceCol));
+        const float distance = distanceToReference(candidate, referenceRow, referenceCol);
         const float distancePenalty = powf(1.0F + (distance / distanceScale), distanceExponent);
-        candidate.scaledIntensity = static_cast<float>(candidate.intensity) /
-                                    (powf(area, areaExponent) * candidate.mismatchFactor * distancePenalty);
+        candidate.score = static_cast<float>(candidate.intensity) /
+                          (powf(area, areaExponent) * candidate.mismatchFactor * distancePenalty);
     }
 }
 // NOLINTEND(bugprone-easily-swappable-parameters)
 
-/*! Sorts candidates in place by cost scaledIntensity (descending — higher cost wins). Candidates with equal cost
- *  are ordered by squared distance from the box center to the reference point (ascending — closer wins). When the
- *  cost function is bypassed, candidates are sorted by distance alone. The sort is a stable insertion sort, so
- *  candidates equal on every key keep the order buildCandidates formed them in (closer row span first, then
- *  closer col span); the list holds at most ROI_CANDIDATES_MAX entries.
- @param candidates    Candidate list (scaledIntensity set unless bypassed); sorted in place.
+/*! Sorts candidates in place by score (descending — higher score wins). Candidates with equal score
+ *  are ordered by distance from the box center to the reference point (ascending — closer wins). When the
+ *  cost function is bypassed, candidates are sorted by distance alone. The sort is a stable insertion sort
+ *  (std::upper_bound + std::shift_right, no allocation), so candidates equal on every key keep the order
+ *  buildCandidates formed them in (closer row span first, then closer col span); the list holds at most
+ *  ROI_CANDIDATES_MAX entries.
+ @param candidates    Candidate list (score set unless bypassed); sorted in place.
  @param referenceRow  [px] Reference point row coordinate (centralPoint.y()).
  @param referenceCol  [px] Reference point column coordinate (centralPoint.x()).
- @param bypassCost    true when alphaAreaPruneScaling < 0: rank by distance only.
+ @param bypassCost    true when bypassCostFunction is set: rank by distance only.
 */
 // NOLINTBEGIN(bugprone-easily-swappable-parameters) -- referenceRow/referenceCol are a legitimately
 // paired 2-D point; this shape is intentional.
@@ -317,20 +338,19 @@ void RegionsOfInterestPruneAlgorithm::rankCandidates(RoiCandidates& candidates,
                                                      bool bypassCost) {
     const auto rankedBefore = [referenceRow, referenceCol, bypassCost](const RoiCandidateEntry& a,
                                                                        const RoiCandidateEntry& b) {
-        if (!bypassCost && a.scaledIntensity != b.scaledIntensity) {
-            return a.scaledIntensity > b.scaledIntensity;
+        if (!bypassCost && a.score != b.score) {
+            return a.score > b.score;
         }
-        return squaredDistanceToReference(a, referenceRow, referenceCol) <
-               squaredDistanceToReference(b, referenceRow, referenceCol);
+        return distanceToReference(a, referenceRow, referenceCol) < distanceToReference(b, referenceRow, referenceCol);
     };
+    // Insertion sort: upper_bound finds the place after every entry that ranks before or ties with the new one, so
+    // ties keep their order; shift_right moves the entries after it one slot right to make room.
+    const std::span<RoiCandidateEntry> list{candidates.candidates};
     for (uint32_t i = 1; i < candidates.numCandidates; ++i) {
-        const RoiCandidateEntry entry = candidates.candidates[i];
-        uint32_t slot = i;
-        while (slot > 0 && rankedBefore(entry, candidates.candidates[slot - 1])) {
-            candidates.candidates[slot] = candidates.candidates[slot - 1];
-            --slot;
-        }
-        candidates.candidates[slot] = entry;
+        const RoiCandidateEntry entry = list[i];
+        const auto insertAt = std::upper_bound(list.begin(), list.begin() + i, entry, rankedBefore);
+        std::shift_right(insertAt, list.begin() + i + 1, 1);
+        *insertAt = entry;
     }
 }
 // NOLINTEND(bugprone-easily-swappable-parameters)

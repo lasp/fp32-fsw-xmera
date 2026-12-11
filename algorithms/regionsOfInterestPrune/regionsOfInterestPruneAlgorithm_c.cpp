@@ -7,10 +7,11 @@ static_assert(REGIONS_OF_INTEREST_PRUNE_ROI_CANDIDATES_MAX == ROI_CANDIDATES_MAX
 
 namespace {
 RegionsOfInterestPruneConfig configFromC(const RegionsOfInterestPruneConfig_c& c) {
-    return RegionsOfInterestPruneConfig::create(Eigen::Vector2i(c.centralPoint.x, c.centralPoint.y),
+    return RegionsOfInterestPruneConfig::create(Eigen::Vector2f(c.centralPoint.x, c.centralPoint.y),
                                                 c.alphaAreaPruneScaling,
                                                 c.distanceScale,
-                                                c.distanceExponent);
+                                                c.distanceExponent,
+                                                c.bypassCostFunction);
 }
 
 RoiBinGrid binGridFromC(const RoiBinGrid_c& c) {
@@ -31,7 +32,7 @@ RoiCandidates_c outputToC(const RoiCandidates& out) {
         result.candidates[i].litPixelCount = out.candidates[i].litPixelCount;
         result.candidates[i].intensity = out.candidates[i].intensity;
         result.candidates[i].mismatchFactor = out.candidates[i].mismatchFactor;
-        result.candidates[i].scaledIntensity = out.candidates[i].scaledIntensity;
+        result.candidates[i].score = out.candidates[i].score;
     }
     return result;
 }
