@@ -88,16 +88,47 @@ predicted CSS measurements are:
 .. math::
     yMeas = b\,[\boldsymbol{H}]\,\hat{\boldsymbol{s}}
 
+Heading renormalization
++++++++++++++++++++++++
+Inside the SRuKF the heading :math:`\boldsymbol{s}` is a free 3-vector. The CSS model
+:math:`b\,[\boldsymbol{H}]\,\boldsymbol{s}` and the dynamics :math:`\dot{\boldsymbol{s}} = \boldsymbol{s} \times
+\boldsymbol{\omega}` are both linear in :math:`\boldsymbol{s}`, so scaling the heading by :math:`1/\lambda` and the
+bias by :math:`\lambda` changes no prediction: the sensors only see the product :math:`b\,\boldsymbol{s}`. After each
+update the heading is returned to unit length with that symmetry,
+
+.. math::
+    \boldsymbol{s} \leftarrow \frac{\boldsymbol{s}}{|\boldsymbol{s}|}, \qquad b \leftarrow b\,|\boldsymbol{s}|,
+
+so the predicted readings are unchanged, and the covariance is mapped through the same transform,
+:math:`[P] \leftarrow [T][P][T]^T` with, for :math:`\hat{\boldsymbol{s}} = \boldsymbol{s}/|\boldsymbol{s}|`,
+
+.. math::
+    \frac{\partial \hat{\boldsymbol{s}}}{\partial \boldsymbol{s}} = \frac{[I_3] - \hat{\boldsymbol{s}}
+    \hat{\boldsymbol{s}}^T}{|\boldsymbol{s}|}, \qquad
+    \frac{\partial (b|\boldsymbol{s}|)}{\partial \boldsymbol{s}} = b\,\hat{\boldsymbol{s}}^T, \qquad
+    \frac{\partial (b|\boldsymbol{s}|)}{\partial b} = |\boldsymbol{s}|,
+
+and the rate untouched. :math:`[T]` removes the scaling direction :math:`(\boldsymbol{s}, \boldsymbol{0}, -b)` that the
+sensors cannot resolve, so the heading covariance carries no radial variance and the covariance reports only the
+uncertainty the sensors constrain. The renormalization is applied to the working estimate and to the
+last-measurement anchor that the next propagation starts from (``SunlineFilterAlgorithm::normalizeHeading``).
+
+Renormalizing the heading alone, without folding its length into the bias, changes the product
+:math:`b\,\boldsymbol{s}` by :math:`1/|\boldsymbol{s}|`. The next update then sees a false innovation on every lit
+sensor, and the error builds up in the bias until it leaves its bounds: earlier versions reset the bias in
+essentially every run with measurement noise, and could settle on a wrong heading and bias with a small reported
+uncertainty.
+
 Bias reset
 ++++++++++
-After each update the heading is renormalized and the bias is checked against
-``[biasLowerBound, biasUpperBound]``. A bias outside the bounds is reset to its initial value, and its
-variance to the initial variance :math:`P_0(b, b)` with no correlation to the heading and rate; the
-heading and rate estimates and their covariance are kept. The reset is
+After the renormalization the bias is checked against ``[biasLowerBound, biasUpperBound]``. A bias outside the
+bounds is reset to its initial value, and its variance to the initial variance :math:`P_0(b, b)` with no
+correlation to the heading and rate; the heading and rate estimates and their covariance are kept. The reset is
 ``SRuKF::reInitializeComponent<Bias<1>>()``, applied to the working estimate and to the last-measurement
 anchor that the next propagation starts from, so the filter restarts the
 bias estimation from its prior instead of holding it at a bound with a covariance that no longer
-matches it. The initial bias must therefore lie within the bounds.
+matches it. The initial bias must therefore lie within the bounds. With a tuning matched to the sensors (see the
+example below), a reset is a fallback for a start far outside the initial uncertainty, not routine.
 
 
 Module Architecture
@@ -208,15 +239,17 @@ configuration::
                                 [0.0, 0.0, 0.0, 0.001, 0.0, 0.0, 0.0],
                                 [0.0, 0.0, 0.0, 0.0, 0.001, 0.0, 0.0],
                                 [0.0, 0.0, 0.0, 0.0, 0.0, 0.001, 0.0],
-                                [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.5]]
+                                [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.15 ** 2]]  # 3 sigma within the bias bounds
     filter.biasLowerBound = 0.5
     filter.biasUpperBound = 1.5
     filter.sensorThreshold = 0.0
     filter.cssMeasurementNoiseStd = 0.01
     filter.gyroMeasurementNoiseStd = 0.001
     filter.measurementDelay = 0.0  # e.g. 3.0 for a gyro delivered up to 2.5 s after its sample time
-    sigmaSun = (1e-6) ** 2
-    sigmaRate = (1e-8) ** 2
+    # Process noise per 1 s step: a standard deviation of a tenth of the sensor noise for the heading (CSS) and the
+    # rate (gyro), so the filter keeps adapting after a poor start, and a slow bias drift.
+    sigmaSun = (0.1 * 0.01) ** 2
+    sigmaRate = (0.1 * 0.001) ** 2
     sigmaBias = (1e-5) ** 2
     filter.processNoise = [[sigmaSun, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
                            [0.0, sigmaSun, 0.0, 0.0, 0.0, 0.0, 0.0],
