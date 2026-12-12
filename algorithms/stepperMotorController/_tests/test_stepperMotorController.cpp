@@ -143,33 +143,32 @@ TEST(StepperMotorControllerTest, ResetBehavior) {
 
 TEST(StepperMotorControllerTest, OutputCommandTypeIsValid) {
     constexpr float twoPi = 2.0F * std::numbers::pi_v<float>;
-    propertyOutputCommandTypeIsValid(std::numbers::pi_v<float> / 180.0F, 0.0F, twoPi, 0.5F, 0.0F, 10.0F, 10.0F, 2, 1);
+    propertyOutputCommandTypeIsValid(360U, 0.0F, twoPi, 0.5F, 0.0F, 10.0F, 10.0F, 2, 1);
 }
 
 TEST(StepperMotorControllerTest, OutputCommandTypeIsValidLargeAngle) {
     constexpr float twoPi = 2.0F * std::numbers::pi_v<float>;
-    propertyOutputCommandTypeIsValid(
-        2.0F * std::numbers::pi_v<float> / 200.0F, 0.0F, twoPi, 1.0F, -0.5F, 5.0F, 15.0F, 5, 2);
+    propertyOutputCommandTypeIsValid(200U, 0.0F, twoPi, 1.0F, -0.5F, 5.0F, 15.0F, 5, 2);
 }
 
 TEST(StepperMotorControllerTest, MoveStepsWithinHalfRevolution) {
     constexpr float twoPi = 2.0F * std::numbers::pi_v<float>;
-    propertyMoveStepsWithinHalfRevolution(std::numbers::pi_v<float> / 180.0F, 0.0F, twoPi, 0.5F, 0.0F, 1);
+    propertyMoveStepsWithinHalfRevolution(360U, 0.0F, twoPi, 0.5F, 0.0F, 1);
 }
 
 TEST(StepperMotorControllerTest, MoveStepsWithinHalfRevolutionLargeAngle) {
     constexpr float twoPi = 2.0F * std::numbers::pi_v<float>;
-    propertyMoveStepsWithinHalfRevolution(2.0F * std::numbers::pi_v<float> / 200.0F, 0.0F, twoPi, 1.0F, -0.5F, 2);
+    propertyMoveStepsWithinHalfRevolution(200U, 0.0F, twoPi, 1.0F, -0.5F, 2);
 }
 
 TEST(StepperMotorControllerTest, MotorReachesTarget) {
     constexpr float twoPi = 2.0F * std::numbers::pi_v<float>;
-    propertyMotorReachesTarget(std::numbers::pi_v<float> / 180.0F, 0.0F, twoPi, 0.5F, 0.0F, 10.0F, 10.0F, 2, 1);
+    propertyMotorReachesTarget(360U, 0.0F, twoPi, 0.5F, 0.0F, 10.0F, 10.0F, 2, 1);
 }
 
 TEST(StepperMotorControllerTest, MotorReachesTargetFractionalFreq) {
     constexpr float twoPi = 2.0F * std::numbers::pi_v<float>;
-    propertyMotorReachesTarget(std::numbers::pi_v<float> / 180.0F, 0.0F, twoPi, 0.5F, 0.0F, 10.0F, 15.0F, 0, 1);
+    propertyMotorReachesTarget(360U, 0.0F, twoPi, 0.5F, 0.0F, 10.0F, 15.0F, 0, 1);
 }
 
 // ---------------------------------------------------------------------------
