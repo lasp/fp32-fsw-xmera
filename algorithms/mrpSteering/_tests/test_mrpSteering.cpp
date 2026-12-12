@@ -18,7 +18,7 @@ TEST(MrpSteeringTest, ReferenceTest) {
                     std::vector<bool>{false, true, false, false},
                     std::vector<float>{2.7, -2.8, 2.9, -3.0},
                     std::vector<float>{0.4, 0.1, -0.3, 1.2, 0.4, 0.1, -0.3, 1.2, 0.4, 0.1, -0.3, 1.2},
-                    std::vector<float>{0.4, 0.1, -0.3, 0.4, 0.1, -0.3, 0.4, 0.1, -0.3},
+                    std::vector<float>{10.0, 0.5, -0.3, 0.5, 8.0, 0.2, -0.3, 0.2, 9.0},
                     false,
                     0.1);
 }
