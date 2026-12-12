@@ -14,7 +14,7 @@ TEST(StepperMotorControllerTest, RegressionNominalMove) {
                             10.0F,                                                  // controlFrequency
                             10.0F,                                                  // motorFrequency
                             2,                                                      // settleCountMax
-                            1);                                                     // minStepCommand
+                            2);                                                     // minStepCommand
 }
 
 TEST(StepperMotorControllerTest, RegressionNonZeroInit) {
@@ -26,7 +26,7 @@ TEST(StepperMotorControllerTest, RegressionNonZeroInit) {
                             10.0F,
                             10.0F,
                             2,
-                            1);
+                            2);
 }
 
 TEST(StepperMotorControllerTest, RegressionShortestPath) {
@@ -38,7 +38,7 @@ TEST(StepperMotorControllerTest, RegressionShortestPath) {
                             10.0F,
                             10.0F,
                             0,
-                            1);
+                            2);
 }
 
 TEST(StepperMotorControllerTest, RegressionFractionalFrequency) {
@@ -50,7 +50,7 @@ TEST(StepperMotorControllerTest, RegressionFractionalFrequency) {
                             10.0F,
                             15.0F,  // 1.5 steps/tick
                             0,
-                            1);
+                            2);
 }
 
 TEST(StepperMotorControllerTest, RegressionLargeMove) {
@@ -143,7 +143,7 @@ TEST(StepperMotorControllerTest, ResetBehavior) {
 
 TEST(StepperMotorControllerTest, OutputCommandTypeIsValid) {
     constexpr float twoPi = 2.0F * std::numbers::pi_v<float>;
-    propertyOutputCommandTypeIsValid(360U, 0.0F, twoPi, 0.5F, 0.0F, 10.0F, 10.0F, 2, 1);
+    propertyOutputCommandTypeIsValid(360U, 0.0F, twoPi, 0.5F, 0.0F, 10.0F, 10.0F, 2, 2);
 }
 
 TEST(StepperMotorControllerTest, OutputCommandTypeIsValidLargeAngle) {
@@ -153,7 +153,7 @@ TEST(StepperMotorControllerTest, OutputCommandTypeIsValidLargeAngle) {
 
 TEST(StepperMotorControllerTest, MoveStepsWithinHalfRevolution) {
     constexpr float twoPi = 2.0F * std::numbers::pi_v<float>;
-    propertyMoveStepsWithinHalfRevolution(360U, 0.0F, twoPi, 0.5F, 0.0F, 1);
+    propertyMoveStepsWithinHalfRevolution(360U, 0.0F, twoPi, 0.5F, 0.0F, 2);
 }
 
 TEST(StepperMotorControllerTest, MoveStepsWithinHalfRevolutionLargeAngle) {
@@ -163,12 +163,12 @@ TEST(StepperMotorControllerTest, MoveStepsWithinHalfRevolutionLargeAngle) {
 
 TEST(StepperMotorControllerTest, MotorReachesTarget) {
     constexpr float twoPi = 2.0F * std::numbers::pi_v<float>;
-    propertyMotorReachesTarget(360U, 0.0F, twoPi, 0.5F, 0.0F, 10.0F, 10.0F, 2, 1);
+    propertyMotorReachesTarget(360U, 0.0F, twoPi, 0.5F, 0.0F, 10.0F, 10.0F, 2, 2);
 }
 
 TEST(StepperMotorControllerTest, MotorReachesTargetFractionalFreq) {
     constexpr float twoPi = 2.0F * std::numbers::pi_v<float>;
-    propertyMotorReachesTarget(360U, 0.0F, twoPi, 0.5F, 0.0F, 10.0F, 15.0F, 0, 1);
+    propertyMotorReachesTarget(360U, 0.0F, twoPi, 0.5F, 0.0F, 10.0F, 15.0F, 0, 2);
 }
 
 // ---------------------------------------------------------------------------
