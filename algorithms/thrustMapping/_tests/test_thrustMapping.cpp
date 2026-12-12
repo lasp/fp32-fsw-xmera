@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 #include <array>
 #include <limits>
+#include <numbers>
 
 // ---------------------------------------------------------------------------
 // Regression tests — mirror the Python test fixtures so the C++ suite pins the
@@ -312,13 +313,14 @@ TEST(ThrustMappingTest, CoMCoincidesWithThruster) {
     }
 }
 
-// Smoke test at full kMaxThrusterCount capacity. Positions and directions are arbitrary but
-// well-conditioned — asserts no buffer overruns and a finite output over the full 36-thruster array.
+// Smoke test at full kMaxThrusterCount capacity. The thrusters are spread evenly around a circle, which keeps the
+// layout well-conditioned. Asserts no buffer overruns and a finite output over the full array.
 TEST(ThrustMappingTest, MaxThrusterCount) {
     std::vector<Eigen::Vector3f> positions(kMaxThrusterCount);
     std::vector<Eigen::Vector3f> directions(kMaxThrusterCount);
     for (int i = 0; i < kMaxThrusterCount; ++i) {
-        const float theta = static_cast<float>(i) * 0.175F;
+        const float theta =
+            2.0F * std::numbers::pi_v<float> * static_cast<float>(i) / static_cast<float>(kMaxThrusterCount);
         positions[static_cast<std::size_t>(i)] = {std::cos(theta), std::sin(theta), 0.1F * static_cast<float>(i % 5)};
         directions[static_cast<std::size_t>(i)] = {-std::sin(theta), std::cos(theta), 0.0F};
     }
