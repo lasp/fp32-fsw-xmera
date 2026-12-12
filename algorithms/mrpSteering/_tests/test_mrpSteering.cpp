@@ -1,7 +1,10 @@
 #include "mrpSteeringTestHelpers.hpp"
+#include "utilities/testUtilities/rejectedInputs.hpp"
 #include <gtest/gtest.h>
 
-TEST(MrpSteeringTest, ReferenceTest) {
+class MrpSteeringTest : public xmera::test::RejectsNoInputs {};
+
+TEST_F(MrpSteeringTest, ReferenceTest) {
     testMrpSteering(Eigen::Vector3f{0.4, 0.1, -0.3},
                     1.0,
                     2.0,
@@ -23,7 +26,7 @@ TEST(MrpSteeringTest, ReferenceTest) {
                     0.1);
 }
 
-TEST(MrpSteeringTest, ReferenceTestWithWheels) {
+TEST_F(MrpSteeringTest, ReferenceTestWithWheels) {
     testMrpSteering(Eigen::Vector3f{0.4, 0.1, -0.3},
                     1.0,
                     2.0,
@@ -45,4 +48,4 @@ TEST(MrpSteeringTest, ReferenceTestWithWheels) {
                     0.1);
 }
 
-TEST(MrpSteeringTest, SetupTest) { testMrpSteeringSetup(); }
+TEST_F(MrpSteeringTest, SetupTest) { testMrpSteeringSetup(); }
