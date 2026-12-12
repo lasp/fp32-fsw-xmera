@@ -1,48 +1,51 @@
 #include "thrustMappingTestHelpers.hpp"
 #include "utilities/fsw/freestandingInvalidArgument.h"
+#include "utilities/testUtilities/rejectedInputs.hpp"
 #include <gtest/gtest.h>
 #include <array>
 #include <limits>
 #include <numbers>
+
+class ThrustMappingTest : public xmera::test::RejectsNoInputs {};
 
 // ---------------------------------------------------------------------------
 // Regression tests — mirror the Python test fixtures so the C++ suite pins the
 // same numerical behavior against an independent SVD-based reference.
 // ---------------------------------------------------------------------------
 
-TEST(ThrustMappingTest, RegressionUncontrollableXAxis) {
+TEST_F(ThrustMappingTest, RegressionUncontrollableXAxis) {
     runRegressionCase(
         8U, rcsPositions1(), rcsDirections1(), {0.1F, 0.1F, 0.1F}, {0.4F, 0.2F, 0.4F}, {0.0F, 0.9F, 1.1F});
 }
 
-TEST(ThrustMappingTest, RegressionPureForceZeroTorque) {
+TEST_F(ThrustMappingTest, RegressionPureForceZeroTorque) {
     runRegressionCase(
         8U, rcsPositions1(), rcsDirections1(), {0.1F, 0.1F, 0.1F}, {0.0F, 0.0F, 0.0F}, {0.0F, 0.9F, 1.1F});
 }
 
-TEST(ThrustMappingTest, RegressionNoTorqueCommand) {
+TEST_F(ThrustMappingTest, RegressionNoTorqueCommand) {
     // Mirrors the "no torque message connected" Python case: torque defaults to zero at the adapter
     // boundary, so at the algorithm layer it's indistinguishable from an explicit zero command.
     runRegressionCase(
         8U, rcsPositions1(), rcsDirections1(), {0.1F, 0.1F, 0.1F}, {0.0F, 0.0F, 0.0F}, {0.0F, 0.9F, 1.1F});
 }
 
-TEST(ThrustMappingTest, RegressionAllDirectionsCovered) {
+TEST_F(ThrustMappingTest, RegressionAllDirectionsCovered) {
     runRegressionCase(
         8U, rcsPositions2(), rcsDirections2(), {0.1F, 0.1F, 0.1F}, {0.0F, 0.0F, 0.0F}, {0.9F, 1.1F, 1.0F});
 }
 
-TEST(ThrustMappingTest, RegressionCoMAtOrigin) {
+TEST_F(ThrustMappingTest, RegressionCoMAtOrigin) {
     runRegressionCase(
         8U, rcsPositions1(), rcsDirections1(), {0.0F, 0.0F, 0.0F}, {0.2F, -0.1F, 0.3F}, {0.0F, 0.5F, -0.4F});
 }
 
-TEST(ThrustMappingTest, RegressionLargeCoMOffset) {
+TEST_F(ThrustMappingTest, RegressionLargeCoMOffset) {
     runRegressionCase(
         8U, rcsPositions1(), rcsDirections1(), {1.0F, 1.0F, 1.0F}, {0.2F, -0.1F, 0.3F}, {0.0F, 0.5F, -0.4F});
 }
 
-TEST(ThrustMappingTest, RegressionSingleThruster) {
+TEST_F(ThrustMappingTest, RegressionSingleThruster) {
     runRegressionCase(
         1U, {{0.0F, 0.0F, 0.0F}}, {{1.0F, 0.0F, 0.0F}}, {0.0F, 0.0F, 0.0F}, {0.0F, 0.0F, 0.0F}, {1.0F, 0.0F, 0.0F});
 }
@@ -52,7 +55,7 @@ TEST(ThrustMappingTest, RegressionSingleThruster) {
 // stored values through its getters and rejects invalid configurations.
 // ---------------------------------------------------------------------------
 
-TEST(ThrustMappingTest, ConfigValidationAndRoundTrip) {
+TEST_F(ThrustMappingTest, ConfigValidationAndRoundTrip) {
     ThrusterArrayConfiguration config{};
     config.numThrusters = 2U;
     config.thrusters[0].r_TB_B = {0.0F, 0.5F, 0.0F};
@@ -116,18 +119,18 @@ TEST(ThrustMappingTest, ConfigValidationAndRoundTrip) {
 // same helpers are re-run under fuzz inputs in test_..._fuzz.cpp.
 // ---------------------------------------------------------------------------
 
-TEST(ThrustMappingTest, PropertyNonNegativeForces) {
+TEST_F(ThrustMappingTest, PropertyNonNegativeForces) {
     propertyNonNegativeForces(
         8U, rcsPositions1(), rcsDirections1(), {0.1F, 0.1F, 0.1F}, {0.4F, 0.2F, 0.4F}, {0.0F, 0.9F, 1.1F});
 }
 
-TEST(ThrustMappingTest, PropertyMinimumIsZeroForBalancedLayout) {
+TEST_F(ThrustMappingTest, PropertyMinimumIsZeroForBalancedLayout) {
     propertyMinimumIsZeroForBalancedLayout({0.1F, 0.1F, 0.1F}, {0.4F, 0.2F, 0.4F}, {0.0F, 0.9F, 1.1F});
 }
 
 // A fuzz counterexample: the step-limiting thruster carries about 500 N before the shift, and without FMA
 // the rounding of the shift left it one ulp (3e-5 N) above zero instead of at zero.
-TEST(ThrustMappingTest, PropertyMinimumIsZeroForLargeCommand) {
+TEST_F(ThrustMappingTest, PropertyMinimumIsZeroForLargeCommand) {
     propertyMinimumIsZeroForBalancedLayout({-1.31080794F, 1.04849505F, 0.386474133F},
                                            {-1.11690235F, -1.65758562F, 7.62077141F},
                                            {-611.484436F, 110.664429F, 609.059204F});
@@ -136,31 +139,31 @@ TEST(ThrustMappingTest, PropertyMinimumIsZeroForLargeCommand) {
 // Six of layout 1's eight thrusters, so two slots sit past numThrusters and the padding assertion has
 // something to check. At the full eight the loop over [numThrusters, kMaxThrusterCount) is empty, and
 // the property passes without testing anything; the boundary case is covered separately below.
-TEST(ThrustMappingTest, PropertyPaddingIsZero) {
+TEST_F(ThrustMappingTest, PropertyPaddingIsZero) {
     propertyPaddingIsZero(
         6U, rcsPositions1(), rcsDirections1(), {0.1F, 0.1F, 0.1F}, {0.4F, 0.2F, 0.4F}, {0.0F, 0.9F, 1.1F});
 }
 
-TEST(ThrustMappingTest, PropertyScaleInvariance) {
+TEST_F(ThrustMappingTest, PropertyScaleInvariance) {
     propertyScaleInvariance(
         8U, rcsPositions1(), rcsDirections1(), {0.1F, 0.1F, 0.1F}, {0.4F, 0.2F, 0.4F}, {0.0F, 0.9F, 1.1F}, 2.5F);
 }
 
-TEST(ThrustMappingTest, PropertyStateless) {
+TEST_F(ThrustMappingTest, PropertyStateless) {
     propertyStateless(
         8U, rcsPositions1(), rcsDirections1(), {0.1F, 0.1F, 0.1F}, {0.4F, 0.2F, 0.4F}, {0.0F, 0.9F, 1.1F});
 }
 
-TEST(ThrustMappingTest, PropertyFiniteOutput) {
+TEST_F(ThrustMappingTest, PropertyFiniteOutput) {
     propertyFiniteOutput(
         8U, rcsPositions1(), rcsDirections1(), {0.1F, 0.1F, 0.1F}, {0.4F, 0.2F, 0.4F}, {0.0F, 0.9F, 1.1F});
 }
 
-TEST(ThrustMappingTest, PropertyAchievesCommandForBalancedLayout) {
+TEST_F(ThrustMappingTest, PropertyAchievesCommandForBalancedLayout) {
     propertyAchievesCommandForBalancedLayout({0.1F, 0.1F, 0.1F}, {0.5F, 0.3F, 0.1F, 0.7F, 0.2F, 0.4F, 0.6F, 0.8F});
 }
 
-TEST(ThrustMappingTest, PropertyOutputMagnitudeBounded) {
+TEST_F(ThrustMappingTest, PropertyOutputMagnitudeBounded) {
     propertyOutputMagnitudeBounded(
         8U, rcsPositions1(), rcsDirections1(), {0.1F, 0.1F, 0.1F}, {0.4F, 0.2F, 0.4F}, {0.0F, 0.9F, 1.1F});
 }
@@ -169,7 +172,7 @@ TEST(ThrustMappingTest, PropertyOutputMagnitudeBounded) {
 // rank 6 with 6 thrusters, so there is no null space to shift along and a pure tau_x command keeps a
 // negative entry that only the clamp can remove. Behavioral, not a property -- it freezes the
 // documented limitation so a change to the non-negativity handling has to update it deliberately.
-TEST(ThrustMappingTest, ClampedSolutionAchievedFTDiffersFromCommand) {
+TEST_F(ThrustMappingTest, ClampedSolutionAchievedFTDiffersFromCommand) {
     // Three positions, each carrying two orthogonal thrusters. Pairs (thr 0, 5), (thr 1, 3),
     // (thr 2, 4) share a position but point along different axes -- gives rank-6 DG.
     const std::vector<Eigen::Vector3f> positions = {{1.0F, 0.0F, 0.0F},
@@ -209,7 +212,7 @@ TEST(ThrustMappingTest, ClampedSolutionAchievedFTDiffersFromCommand) {
 
 // Two parallel +z thrusters split a commanded +z force evenly, at any center of mass: there is no
 // shift direction to cancel the pair, and the parasitic torque falls on an unselected axis.
-TEST(ThrustMappingTest, DvPairSplitsCommandedForceEvenly) {
+TEST_F(ThrustMappingTest, DvPairSplitsCommandedForceEvenly) {
     const std::vector<Eigen::Vector3f> positions = {{-1.0F, 0.0F, 0.0F}, {1.0F, 0.0F, 0.0F}};
     const std::vector<Eigen::Vector3f> directions = {{0.0F, 0.0F, 1.0F}, {0.0F, 0.0F, 1.0F}};
     constexpr std::array<bool, 6> kForceZOnly{false, false, false, false, false, true};
@@ -235,7 +238,7 @@ TEST(ThrustMappingTest, DvPairSplitsCommandedForceEvenly) {
 
 // A retro request on a +z-only pair has no non-negative solution, so the clamp takes the output to
 // zero rather than commanding a pull.
-TEST(ThrustMappingTest, DvPairRejectsRetroThrust) {
+TEST_F(ThrustMappingTest, DvPairRejectsRetroThrust) {
     const std::vector<Eigen::Vector3f> positions = {{-1.0F, 0.0F, 0.0F}, {1.0F, 0.0F, 0.0F}};
     const std::vector<Eigen::Vector3f> directions = {{0.0F, 0.0F, 1.0F}, {0.0F, 0.0F, 1.0F}};
 
@@ -256,7 +259,7 @@ TEST(ThrustMappingTest, DvPairRejectsRetroThrust) {
 
 // Zero commanded torque and force produces the zero-thrust solution. The raw pseudo-inverse of
 // [0;0] is zero, and min-shift of zero is zero.
-TEST(ThrustMappingTest, ZeroCommandProducesZeroOutput) {
+TEST_F(ThrustMappingTest, ZeroCommandProducesZeroOutput) {
     ThrusterArrayConfiguration config{};
     if (!buildThrusterConfig(8U, rcsPositions1(), rcsDirections1(), config)) {
         FAIL() << "buildThrusterConfig failed for rcs1 layout";
@@ -273,7 +276,7 @@ TEST(ThrustMappingTest, ZeroCommandProducesZeroOutput) {
 // All thrusters parallel: only the force_x and torque_z rows of DG are nonzero, and those are the
 // selected axes. A pure force_x = 1 command gives x = [0.25, 0.25, 0.25, 0.25]; there is no shift
 // direction here, so the common thrust survives and the array delivers the commanded 1 N.
-TEST(ThrustMappingTest, AllThrustersParallel) {
+TEST_F(ThrustMappingTest, AllThrustersParallel) {
     const std::vector<Eigen::Vector3f> positions = {
         {0.5F, 0.0F, 0.0F}, {-0.5F, 0.0F, 0.0F}, {0.0F, 0.5F, 0.0F}, {0.0F, -0.5F, 0.0F}};
     const std::vector<Eigen::Vector3f> directions = {
@@ -296,7 +299,7 @@ TEST(ThrustMappingTest, AllThrustersParallel) {
 // A thruster located at the CoM has zero moment arm and contributes only to the force block.
 // Uses a two-thruster +Y configuration with CoM at thruster 0: active DG is [[0, -1], [1, 1]]
 // (rows tau_z and F_y), and a force_y = 1 command yields the exact analytic output [1, 0].
-TEST(ThrustMappingTest, CoMCoincidesWithThruster) {
+TEST_F(ThrustMappingTest, CoMCoincidesWithThruster) {
     const std::vector<Eigen::Vector3f> positions = {{0.5F, 0.0F, 0.0F}, {-0.5F, 0.0F, 0.0F}};
     const std::vector<Eigen::Vector3f> directions = {{0.0F, 1.0F, 0.0F}, {0.0F, 1.0F, 0.0F}};
 
@@ -315,7 +318,7 @@ TEST(ThrustMappingTest, CoMCoincidesWithThruster) {
 
 // Smoke test at full kMaxThrusterCount capacity. The thrusters are spread evenly around a circle, which keeps the
 // layout well-conditioned. Asserts no buffer overruns and a finite output over the full array.
-TEST(ThrustMappingTest, MaxThrusterCount) {
+TEST_F(ThrustMappingTest, MaxThrusterCount) {
     std::vector<Eigen::Vector3f> positions(kMaxThrusterCount);
     std::vector<Eigen::Vector3f> directions(kMaxThrusterCount);
     for (int i = 0; i < kMaxThrusterCount; ++i) {
@@ -346,7 +349,7 @@ TEST(ThrustMappingTest, MaxThrusterCount) {
 
 // A direction vector with norm 1 + 9e-4 is inside the 1e-3 acceptance band — Config::create must
 // accept it (it is normalized internally when the mapping is computed).
-TEST(ThrustMappingTest, DirectionAtNormToleranceBoundary) {
+TEST_F(ThrustMappingTest, DirectionAtNormToleranceBoundary) {
     ThrusterArrayConfiguration config{};
     config.numThrusters = 1U;
     config.thrusters[0].r_TB_B = {0.0F, 0.0F, 0.0F};
@@ -360,7 +363,7 @@ TEST(ThrustMappingTest, DirectionAtNormToleranceBoundary) {
 // directions all lie in the y-z plane) is silently dropped by the selector. With no other
 // commands, every kept row of ft is zero, so the pseudo-inverse product is zero and the output
 // must be exactly zero.
-TEST(ThrustMappingTest, CommandOnUncontrollableAxis) {
+TEST_F(ThrustMappingTest, CommandOnUncontrollableAxis) {
     ThrusterArrayConfiguration config{};
     ASSERT_TRUE(buildThrusterConfig(8U, rcsPositions1(), rcsDirections1(), config));
     ThrustMappingAlgorithm alg =
@@ -380,7 +383,7 @@ TEST(ThrustMappingTest, CommandOnUncontrollableAxis) {
 
 // 8-thruster layout 2 is full-rank — every axis is controllable, so selecting all six must
 // construct without throwing.
-TEST(ThrustMappingTest, DesiredControlAxesAllTrueOnFullRankLayout) {
+TEST_F(ThrustMappingTest, DesiredControlAxesAllTrueOnFullRankLayout) {
     ThrusterArrayConfiguration config{};
     ASSERT_TRUE(buildThrusterConfig(8U, rcsPositions2(), rcsDirections2(), config));
     EXPECT_NO_THROW(makeMappingAlgorithm(config, {0.1F, 0.1F, 0.1F}, {true, true, true, true, true, true}));
@@ -389,7 +392,7 @@ TEST(ThrustMappingTest, DesiredControlAxesAllTrueOnFullRankLayout) {
 // 8-thruster layout 1 has all directions in the y-z plane: torque_xyz and force_yz are controllable
 // through moment arms / direction sums, but force_x is not. Selecting force_x must throw at
 // construction; selecting only the controllable axes must succeed.
-TEST(ThrustMappingTest, DesiredControlAxesUncontrollableForceXThrows) {
+TEST_F(ThrustMappingTest, DesiredControlAxesUncontrollableForceXThrows) {
     ThrusterArrayConfiguration config{};
     ASSERT_TRUE(buildThrusterConfig(8U, rcsPositions1(), rcsDirections1(), config));
     const Eigen::Vector3f CoM{0.1F, 0.1F, 0.1F};
@@ -403,7 +406,7 @@ TEST(ThrustMappingTest, DesiredControlAxesUncontrollableForceXThrows) {
 
 // An all-false selection names no axis for the mapping to control, which would command zero thrust for
 // every input. create() rejects it rather than returning a mapping that ignores every request.
-TEST(ThrustMappingTest, DesiredControlAxesAllFalseRejected) {
+TEST_F(ThrustMappingTest, DesiredControlAxesAllFalseRejected) {
     ThrusterArrayConfiguration config{};
     ASSERT_TRUE(buildThrusterConfig(8U, rcsPositions2(), rcsDirections2(), config));
     constexpr std::array<bool, 6> kNoAxisSelected{false, false, false, false, false, false};
@@ -415,7 +418,7 @@ TEST(ThrustMappingTest, DesiredControlAxesAllFalseRejected) {
 // commanded torque is met and the resulting body force is left wherever the minimum-norm solution puts
 // it. Adding force_yz to the selection holds that same force at the commanded zero, with the torque
 // still met -- so the unselected axes really are free rather than quietly driven to zero.
-TEST(ThrustMappingTest, UnselectedAxisIsUnconstrained) {
+TEST_F(ThrustMappingTest, UnselectedAxisIsUnconstrained) {
     ThrusterArrayConfiguration config{};
     ASSERT_TRUE(buildThrusterConfig(8U, rcsPositions1(), rcsDirections1(), config));
     const Eigen::Vector3f CoM{0.1F, 0.1F, 0.1F};
@@ -443,7 +446,7 @@ TEST(ThrustMappingTest, UnselectedAxisIsUnconstrained) {
 
 // A layout that cannot reach a selected axis is rejected: selecting all six on layout 1 must throw,
 // because its force_x row is zero.
-TEST(ThrustMappingTest, DesiredControlAxesAllTrueThrowsOnUncontrollableLayout) {
+TEST_F(ThrustMappingTest, DesiredControlAxesAllTrueThrowsOnUncontrollableLayout) {
     ThrusterArrayConfiguration config{};
     ASSERT_TRUE(buildThrusterConfig(8U, rcsPositions1(), rcsDirections1(), config));
     EXPECT_THROW(makeMappingAlgorithm(config, {0.1F, 0.1F, 0.1F}, kAllControlAxes), fsw::invalid_argument);
@@ -453,7 +456,7 @@ TEST(ThrustMappingTest, DesiredControlAxesAllTrueThrowsOnUncontrollableLayout) {
 // force_z and nothing else, and a center of mass off the thruster-pair symmetry line makes a
 // torque-free +z force unreachable. Selecting force_z alone must therefore configure at any center of
 // mass — the torque rows the array cannot null are left out of the solve.
-TEST(ThrustMappingTest, DesiredControlAxesForceZOnlyOnDvPair) {
+TEST_F(ThrustMappingTest, DesiredControlAxesForceZOnlyOnDvPair) {
     const std::vector<Eigen::Vector3f> positions = {{-1.0F, 0.0F, 0.0F}, {1.0F, 0.0F, 0.0F}};
     const std::vector<Eigen::Vector3f> directions = {{0.0F, 0.0F, 1.0F}, {0.0F, 0.0F, 1.0F}};
     constexpr std::array<bool, 6> kForceZOnly{false, false, false, false, false, true};
@@ -480,7 +483,7 @@ TEST(ThrustMappingTest, DesiredControlAxesForceZOnlyOnDvPair) {
 // Two parallel thrusters offset along one line produce torque along a single body direction: the
 // torque_y and torque_z rows of DG are both nonzero, but they are proportional, so neither axis can
 // be commanded while the other is held at zero. Selecting both must throw even though no row is zero.
-TEST(ThrustMappingTest, DesiredControlAxesCoupledTorqueAxesRejected) {
+TEST_F(ThrustMappingTest, DesiredControlAxesCoupledTorqueAxesRejected) {
     const std::vector<Eigen::Vector3f> positions = {{0.0F, 0.5F, 0.3F}, {0.0F, -0.5F, -0.3F}};
     const std::vector<Eigen::Vector3f> directions = {{1.0F, 0.0F, 0.0F}, {1.0F, 0.0F, 0.0F}};
 
@@ -503,7 +506,7 @@ TEST(ThrustMappingTest, DesiredControlAxesCoupledTorqueAxesRejected) {
 // thruster always receives a zero command, and every command stays non-negative. Whether the commanded
 // force and torque is still met depends on the command: with one thruster gone, some commands have no
 // non-negative solution, and the clamp then moves the result away from them.
-TEST(ThrustMappingTest, UnavailableThrusterIsNotCommanded) {
+TEST_F(ThrustMappingTest, UnavailableThrusterIsNotCommanded) {
     ThrusterArrayConfiguration config{};
     ASSERT_TRUE(buildThrusterConfig(8U, rcsPositions1(), rcsDirections1(), config));
     const Eigen::Vector3f CoM{0.1F, 0.1F, 0.1F};
@@ -525,7 +528,7 @@ TEST(ThrustMappingTest, UnavailableThrusterIsNotCommanded) {
 
 // With a thruster lost, a command the remaining array can still reach with non-negative thrust is still
 // met exactly. Thruster 1 carries no share of this command, so its loss changes nothing.
-TEST(ThrustMappingTest, ReachableCommandSurvivesAnUnavailableThruster) {
+TEST_F(ThrustMappingTest, ReachableCommandSurvivesAnUnavailableThruster) {
     ThrusterArrayConfiguration config{};
     ASSERT_TRUE(buildThrusterConfig(8U, rcsPositions1(), rcsDirections1(), config));
     const Eigen::Vector3f CoM{0.1F, 0.1F, 0.1F};
@@ -548,7 +551,7 @@ TEST(ThrustMappingTest, ReachableCommandSurvivesAnUnavailableThruster) {
 // own. The five selected axes can no longer be commanded independently, so create() rejects the selection.
 // A selection of four axes matches the remaining rank, and create() accepts it: the operator gives up an
 // axis and keeps the rest. This is the intended response to the rejection above.
-TEST(ThrustMappingTest, UnavailableCoupleNeedsAReducedSelection) {
+TEST_F(ThrustMappingTest, UnavailableCoupleNeedsAReducedSelection) {
     ThrusterArrayConfiguration config{};
     ASSERT_TRUE(buildThrusterConfig(8U, rcsPositions1(), rcsDirections1(), config));
     const Eigen::Vector3f CoM{0.1F, 0.1F, 0.1F};
@@ -578,7 +581,7 @@ TEST(ThrustMappingTest, UnavailableCoupleNeedsAReducedSelection) {
 }
 
 // The array must keep a minimum of one available thruster.
-TEST(ThrustMappingTest, NoAvailableThrusterIsRejected) {
+TEST_F(ThrustMappingTest, NoAvailableThrusterIsRejected) {
     ThrusterArrayConfiguration config{};
     ASSERT_TRUE(buildThrusterConfig(8U, rcsPositions1(), rcsDirections1(), config));
     config.thrusterAvailability.fill(fsw::DeviceAvailability::Unavailable);
@@ -589,7 +592,7 @@ TEST(ThrustMappingTest, NoAvailableThrusterIsRejected) {
 // An ill-conditioned (but full-rank) layout is rejected by create() even with no controllability assertion.
 // Six thrusters with 5 mm moment arms span all six axes, but the torque rows are ~5e-3 while the force rows
 // are unit, so cond(DG) ~ 200 (> 100). create() must reject it.
-TEST(ThrustMappingTest, IllConditionedLayoutRejected) {
+TEST_F(ThrustMappingTest, IllConditionedLayoutRejected) {
     constexpr float r = 5e-3F;
     const std::vector<Eigen::Vector3f> positions = {
         {r, 0.0F, 0.0F}, {-r, 0.0F, 0.0F}, {0.0F, r, 0.0F}, {0.0F, -r, 0.0F}, {0.0F, 0.0F, r}, {0.0F, 0.0F, -r}};

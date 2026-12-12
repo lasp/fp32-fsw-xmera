@@ -3,6 +3,7 @@
 
 #include "msgPayloadDef/definitions.h"
 #include "thrustMappingAlgorithm.h"
+#include "utilities/testUtilities/rejectedInputs.hpp"
 
 #include <gtest/gtest.h>
 #include <Eigen/Core>
@@ -254,11 +255,13 @@ inline void runRegressionCase(std::uint32_t numThrusters,
                               const Eigen::Vector3f& requestedForce_B) {
     ThrusterArrayConfiguration config{};
     if (!buildThrusterConfig(numThrusters, positions, directions, config)) {
+        xmera::test::noteRejectedInput();
         return;
     }
     // create() rejects ill-conditioned or uncontrollable configs; skip the inputs it would reject.
     const std::optional<ConfiguredMapping> configured = configureForControllableAxes(config, CoM);
     if (!configured.has_value()) {
+        xmera::test::noteRejectedInput();
         return;
     }
     const ThrustMappingAlgorithm& alg = configured->algorithm;
@@ -309,11 +312,13 @@ inline void propertyNonNegativeForces(std::uint32_t numThrusters,
                                       const Eigen::Vector3f& requestedForce_B) {
     ThrusterArrayConfiguration config{};
     if (!buildThrusterConfig(numThrusters, positions, directions, config)) {
+        xmera::test::noteRejectedInput();
         return;
     }
     // create() rejects ill-conditioned or uncontrollable configs; skip the inputs it would reject.
     const std::optional<ConfiguredMapping> configured = configureForControllableAxes(config, CoM);
     if (!configured.has_value()) {
+        xmera::test::noteRejectedInput();
         return;
     }
     const ThrustMappingAlgorithm& alg = configured->algorithm;
@@ -333,6 +338,7 @@ inline void propertyMinimumIsZeroForBalancedLayout(const Eigen::Vector3f& CoM,
     constexpr std::uint32_t numThrusters = 8U;
     ThrusterArrayConfiguration config{};
     if (!buildThrusterConfig(numThrusters, rcsPositions1(), rcsDirections1(), config)) {
+        xmera::test::noteRejectedInput();
         return;
     }
     const ThrustMappingAlgorithm alg = makeMappingAlgorithm(config, CoM, {true, true, true, false, true, true});
@@ -355,11 +361,13 @@ inline void propertyPaddingIsZero(std::uint32_t numThrusters,
                                   const Eigen::Vector3f& requestedForce_B) {
     ThrusterArrayConfiguration config{};
     if (!buildThrusterConfig(numThrusters, positions, directions, config)) {
+        xmera::test::noteRejectedInput();
         return;
     }
     // create() rejects ill-conditioned or uncontrollable configs; skip the inputs it would reject.
     const std::optional<ConfiguredMapping> configured = configureForControllableAxes(config, CoM);
     if (!configured.has_value()) {
+        xmera::test::noteRejectedInput();
         return;
     }
     const ThrustMappingAlgorithm& alg = configured->algorithm;
@@ -397,18 +405,22 @@ inline void propertyScaleInvariance(std::uint32_t numThrusters,
                                     const Eigen::Vector3f& requestedForce_B,
                                     float scale) {
     if (!(scale > 0.0F) || !std::isfinite(scale)) {
+        xmera::test::noteRejectedInput();
         return;
     }
     if (!rawDirectionsWellScaled(numThrusters, directions)) {
+        xmera::test::noteRejectedInput();
         return;
     }
     ThrusterArrayConfiguration config{};
     if (!buildThrusterConfig(numThrusters, positions, directions, config)) {
+        xmera::test::noteRejectedInput();
         return;
     }
     // create() rejects ill-conditioned or uncontrollable configs; skip the inputs it would reject.
     const std::optional<ConfiguredMapping> configured = configureForControllableAxes(config, CoM);
     if (!configured.has_value()) {
+        xmera::test::noteRejectedInput();
         return;
     }
     const ThrustMappingAlgorithm& alg = configured->algorithm;
@@ -433,11 +445,13 @@ inline void propertyStateless(std::uint32_t numThrusters,
                               const Eigen::Vector3f& requestedForce_B) {
     ThrusterArrayConfiguration config{};
     if (!buildThrusterConfig(numThrusters, positions, directions, config)) {
+        xmera::test::noteRejectedInput();
         return;
     }
     // create() rejects ill-conditioned or uncontrollable configs; skip the inputs it would reject.
     const std::optional<ConfiguredMapping> configured = configureForControllableAxes(config, CoM);
     if (!configured.has_value()) {
+        xmera::test::noteRejectedInput();
         return;
     }
     const ThrustMappingAlgorithm& alg = configured->algorithm;
@@ -460,11 +474,13 @@ inline void propertyFiniteOutput(std::uint32_t numThrusters,
                                  const Eigen::Vector3f& requestedForce_B) {
     ThrusterArrayConfiguration config{};
     if (!buildThrusterConfig(numThrusters, positions, directions, config)) {
+        xmera::test::noteRejectedInput();
         return;
     }
     // create() rejects ill-conditioned or uncontrollable configs; skip the inputs it would reject.
     const std::optional<ConfiguredMapping> configured = configureForControllableAxes(config, CoM);
     if (!configured.has_value()) {
+        xmera::test::noteRejectedInput();
         return;
     }
     const ThrustMappingAlgorithm& alg = configured->algorithm;
@@ -486,6 +502,7 @@ inline void propertyAchievesCommandForBalancedLayout(const Eigen::Vector3f& CoM,
     constexpr std::uint32_t numThrusters = 8U;
     ThrusterArrayConfiguration config{};
     if (!buildThrusterConfig(numThrusters, rcsPositions1(), rcsDirections1(), config)) {
+        xmera::test::noteRejectedInput();
         return;
     }
 
@@ -526,11 +543,13 @@ inline void propertyOutputMagnitudeBounded(std::uint32_t numThrusters,
                                            const Eigen::Vector3f& requestedForce_B) {
     ThrusterArrayConfiguration config{};
     if (!buildThrusterConfig(numThrusters, positions, directions, config)) {
+        xmera::test::noteRejectedInput();
         return;
     }
     // create() rejects ill-conditioned or uncontrollable configs; skip the inputs it would reject.
     const std::optional<ConfiguredMapping> configured = configureForControllableAxes(config, CoM);
     if (!configured.has_value()) {
+        xmera::test::noteRejectedInput();
         return;
     }
     const ThrustMappingAlgorithm& alg = configured->algorithm;
