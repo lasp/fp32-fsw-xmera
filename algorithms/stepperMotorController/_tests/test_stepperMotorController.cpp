@@ -1,11 +1,14 @@
 #include "stepperMotorControllerTestHelpers.hpp"
+#include "utilities/testUtilities/rejectedInputs.hpp"
 #include <numbers>
+
+class StepperMotorControllerTest : public xmera::test::RejectsNoInputs {};
 
 // ---------------------------------------------------------------------------
 // Regression tests
 // ---------------------------------------------------------------------------
 
-TEST(StepperMotorControllerTest, RegressionNominalMove) {
+TEST_F(StepperMotorControllerTest, RegressionNominalMove) {
     regressionTestMultiStep(360U,                                                   // stepsPerRevolution (1 deg/step)
                             0.0F,                                                   // minAngle
                             2.0F * std::numbers::pi_v<float>,                       // maxAngle (full circle)
@@ -14,10 +17,10 @@ TEST(StepperMotorControllerTest, RegressionNominalMove) {
                             10.0F,                                                  // controlFrequency
                             10.0F,                                                  // motorFrequency
                             2,                                                      // settleCountMax
-                            1);                                                     // minStepCommand
+                            2);                                                     // minStepCommand
 }
 
-TEST(StepperMotorControllerTest, RegressionNonZeroInit) {
+TEST_F(StepperMotorControllerTest, RegressionNonZeroInit) {
     regressionTestMultiStep(360U,                              // stepsPerRevolution (1 deg/step)
                             0.0F,                              // minAngle
                             2.0F * std::numbers::pi_v<float>,  // maxAngle (full circle)
@@ -26,10 +29,10 @@ TEST(StepperMotorControllerTest, RegressionNonZeroInit) {
                             10.0F,
                             10.0F,
                             2,
-                            1);
+                            2);
 }
 
-TEST(StepperMotorControllerTest, RegressionShortestPath) {
+TEST_F(StepperMotorControllerTest, RegressionShortestPath) {
     regressionTestMultiStep(360U,                              // stepsPerRevolution (1 deg/step)
                             0.0F,                              // minAngle
                             2.0F * std::numbers::pi_v<float>,  // maxAngle (full circle)
@@ -38,10 +41,10 @@ TEST(StepperMotorControllerTest, RegressionShortestPath) {
                             10.0F,
                             10.0F,
                             0,
-                            1);
+                            2);
 }
 
-TEST(StepperMotorControllerTest, RegressionFractionalFrequency) {
+TEST_F(StepperMotorControllerTest, RegressionFractionalFrequency) {
     regressionTestMultiStep(360U,                              // stepsPerRevolution (1 deg/step)
                             0.0F,                              // minAngle
                             2.0F * std::numbers::pi_v<float>,  // maxAngle (full circle)
@@ -50,10 +53,10 @@ TEST(StepperMotorControllerTest, RegressionFractionalFrequency) {
                             10.0F,
                             15.0F,  // 1.5 steps/tick
                             0,
-                            1);
+                            2);
 }
 
-TEST(StepperMotorControllerTest, RegressionLargeMove) {
+TEST_F(StepperMotorControllerTest, RegressionLargeMove) {
     regressionTestMultiStep(200U,                              // stepsPerRevolution (1.8 deg/step)
                             0.0F,                              // minAngle
                             2.0F * std::numbers::pi_v<float>,  // maxAngle (full circle)
@@ -69,7 +72,7 @@ TEST(StepperMotorControllerTest, RegressionLargeMove) {
 // Setup tests (config validation + round-trip)
 // ---------------------------------------------------------------------------
 
-TEST(StepperMotorControllerTest, SetupTest) {
+TEST_F(StepperMotorControllerTest, SetupTest) {
     constexpr float twoPi = 2.0F * std::numbers::pi_v<float>;
     const StepperMotorAngleRange fullRange{0.0F, twoPi};
 
@@ -109,7 +112,7 @@ TEST(StepperMotorControllerTest, SetupTest) {
     EXPECT_FLOAT_EQ(cfg.getAngleRange().maxAngle, 1.5F);
 }
 
-TEST(StepperMotorControllerTest, ResetBehavior) {
+TEST_F(StepperMotorControllerTest, ResetBehavior) {
     constexpr float twoPi = 2.0F * std::numbers::pi_v<float>;
     auto alg = makeStepperMotorControllerAlgorithm(/* stepsPerRevolution = */ 360U, 0.0F, twoPi, 0U, 1U);
 
@@ -141,42 +144,41 @@ TEST(StepperMotorControllerTest, ResetBehavior) {
 // Property tests
 // ---------------------------------------------------------------------------
 
-TEST(StepperMotorControllerTest, OutputCommandTypeIsValid) {
+TEST_F(StepperMotorControllerTest, OutputCommandTypeIsValid) {
     constexpr float twoPi = 2.0F * std::numbers::pi_v<float>;
-    propertyOutputCommandTypeIsValid(std::numbers::pi_v<float> / 180.0F, 0.0F, twoPi, 0.5F, 0.0F, 10.0F, 10.0F, 2, 1);
+    propertyOutputCommandTypeIsValid(360U, 0.0F, twoPi, 0.5F, 0.0F, 10.0F, 10.0F, 2, 2);
 }
 
-TEST(StepperMotorControllerTest, OutputCommandTypeIsValidLargeAngle) {
+TEST_F(StepperMotorControllerTest, OutputCommandTypeIsValidLargeAngle) {
     constexpr float twoPi = 2.0F * std::numbers::pi_v<float>;
-    propertyOutputCommandTypeIsValid(
-        2.0F * std::numbers::pi_v<float> / 200.0F, 0.0F, twoPi, 1.0F, -0.5F, 5.0F, 15.0F, 5, 2);
+    propertyOutputCommandTypeIsValid(200U, 0.0F, twoPi, 1.0F, -0.5F, 5.0F, 15.0F, 5, 2);
 }
 
-TEST(StepperMotorControllerTest, MoveStepsWithinHalfRevolution) {
+TEST_F(StepperMotorControllerTest, MoveStepsWithinHalfRevolution) {
     constexpr float twoPi = 2.0F * std::numbers::pi_v<float>;
-    propertyMoveStepsWithinHalfRevolution(std::numbers::pi_v<float> / 180.0F, 0.0F, twoPi, 0.5F, 0.0F, 1);
+    propertyMoveStepsWithinHalfRevolution(360U, 0.0F, twoPi, 0.5F, 0.0F, 2);
 }
 
-TEST(StepperMotorControllerTest, MoveStepsWithinHalfRevolutionLargeAngle) {
+TEST_F(StepperMotorControllerTest, MoveStepsWithinHalfRevolutionLargeAngle) {
     constexpr float twoPi = 2.0F * std::numbers::pi_v<float>;
-    propertyMoveStepsWithinHalfRevolution(2.0F * std::numbers::pi_v<float> / 200.0F, 0.0F, twoPi, 1.0F, -0.5F, 2);
+    propertyMoveStepsWithinHalfRevolution(200U, 0.0F, twoPi, 1.0F, -0.5F, 2);
 }
 
-TEST(StepperMotorControllerTest, MotorReachesTarget) {
+TEST_F(StepperMotorControllerTest, MotorReachesTarget) {
     constexpr float twoPi = 2.0F * std::numbers::pi_v<float>;
-    propertyMotorReachesTarget(std::numbers::pi_v<float> / 180.0F, 0.0F, twoPi, 0.5F, 0.0F, 10.0F, 10.0F, 2, 1);
+    propertyMotorReachesTarget(360U, 0.0F, twoPi, 0.5F, 0.0F, 10.0F, 10.0F, 2, 2);
 }
 
-TEST(StepperMotorControllerTest, MotorReachesTargetFractionalFreq) {
+TEST_F(StepperMotorControllerTest, MotorReachesTargetFractionalFreq) {
     constexpr float twoPi = 2.0F * std::numbers::pi_v<float>;
-    propertyMotorReachesTarget(std::numbers::pi_v<float> / 180.0F, 0.0F, twoPi, 0.5F, 0.0F, 10.0F, 15.0F, 0, 1);
+    propertyMotorReachesTarget(360U, 0.0F, twoPi, 0.5F, 0.0F, 10.0F, 15.0F, 0, 2);
 }
 
 // ---------------------------------------------------------------------------
 // Edge-case tests
 // ---------------------------------------------------------------------------
 
-TEST(StepperMotorControllerTest, ZeroStepMove) {
+TEST_F(StepperMotorControllerTest, ZeroStepMove) {
     constexpr float twoPi = 2.0F * std::numbers::pi_v<float>;
     auto alg = makeStepperMotorControllerAlgorithm(/* stepsPerRevolution = */ 360U, 0.0F, twoPi, 10U, 1U);
 
@@ -185,7 +187,7 @@ TEST(StepperMotorControllerTest, ZeroStepMove) {
     EXPECT_EQ(out.stepsToMove, 0);
 }
 
-TEST(StepperMotorControllerTest, BelowMinStepCommand) {
+TEST_F(StepperMotorControllerTest, BelowMinStepCommand) {
     constexpr float twoPi = 2.0F * std::numbers::pi_v<float>;
     auto alg = makeStepperMotorControllerAlgorithm(/* stepsPerRevolution = */ 360U, 0.0F, twoPi, 10U, 6U);
 
@@ -195,7 +197,7 @@ TEST(StepperMotorControllerTest, BelowMinStepCommand) {
     EXPECT_EQ(out.commandType, StepperMotorCommandType::NONE);
 }
 
-TEST(StepperMotorControllerTest, AtMinStepCommand) {
+TEST_F(StepperMotorControllerTest, AtMinStepCommand) {
     constexpr float twoPi = 2.0F * std::numbers::pi_v<float>;
     auto alg = makeStepperMotorControllerAlgorithm(/* stepsPerRevolution = */ 360U, 0.0F, twoPi, 10U, 6U);
 
@@ -206,7 +208,7 @@ TEST(StepperMotorControllerTest, AtMinStepCommand) {
     EXPECT_EQ(out.stepsToMove, 6);
 }
 
-TEST(StepperMotorControllerTest, WrapAtExactlyHalfRevolution) {
+TEST_F(StepperMotorControllerTest, WrapAtExactlyHalfRevolution) {
     constexpr float twoPi = 2.0F * std::numbers::pi_v<float>;
     auto alg = makeStepperMotorControllerAlgorithm(/* stepsPerRevolution = */ 360U, 0.0F, twoPi, 10U, 1U);
 
@@ -218,7 +220,7 @@ TEST(StepperMotorControllerTest, WrapAtExactlyHalfRevolution) {
     EXPECT_EQ(abs(out.stepsToMove), 180);
 }
 
-TEST(StepperMotorControllerTest, NegativeWrap) {
+TEST_F(StepperMotorControllerTest, NegativeWrap) {
     constexpr float twoPi = 2.0F * std::numbers::pi_v<float>;
     auto alg = makeStepperMotorControllerAlgorithm(/* stepsPerRevolution = */ 360U, 0.0F, twoPi, 10U, 1U);
 
@@ -230,7 +232,7 @@ TEST(StepperMotorControllerTest, NegativeWrap) {
     EXPECT_EQ(out.stepsToMove, -179);
 }
 
-TEST(StepperMotorControllerTest, DesiredChangeMidMove) {
+TEST_F(StepperMotorControllerTest, DesiredChangeMidMove) {
     constexpr float twoPi = 2.0F * std::numbers::pi_v<float>;
     auto alg = makeStepperMotorControllerAlgorithm(/* stepsPerRevolution = */ 360U, 0.0F, twoPi, 0U, 1U);
 
@@ -261,7 +263,7 @@ TEST(StepperMotorControllerTest, DesiredChangeMidMove) {
     EXPECT_EQ(out.commandType, StepperMotorCommandType::HALT);
 }
 
-TEST(StepperMotorControllerTest, DesiredChangeBelowMinStepCommand) {
+TEST_F(StepperMotorControllerTest, DesiredChangeBelowMinStepCommand) {
     constexpr float twoPi = 2.0F * std::numbers::pi_v<float>;
     // minStepCommand = 4: allow small changes (< 4 steps) without interrupting
     auto alg = makeStepperMotorControllerAlgorithm(/* stepsPerRevolution = */ 360U, 0.0F, twoPi, 0U, 4U);
@@ -286,7 +288,7 @@ TEST(StepperMotorControllerTest, DesiredChangeBelowMinStepCommand) {
     EXPECT_EQ(out.commandType, StepperMotorCommandType::NONE);
 }
 
-TEST(StepperMotorControllerTest, StepAccumulatorFractionalRatio) {
+TEST_F(StepperMotorControllerTest, StepAccumulatorFractionalRatio) {
     constexpr float twoPi = 2.0F * std::numbers::pi_v<float>;
     auto alg = makeStepperMotorControllerAlgorithm(/* stepsPerRevolution = */ 360U, 0.0F, twoPi, 0U, 1U);
 
@@ -329,7 +331,7 @@ TEST(StepperMotorControllerTest, StepAccumulatorFractionalRatio) {
     EXPECT_EQ(out.stepsToMove, -6);
 }
 
-TEST(StepperMotorControllerTest, SettleCountZero) {
+TEST_F(StepperMotorControllerTest, SettleCountZero) {
     constexpr float twoPi = 2.0F * std::numbers::pi_v<float>;
     auto alg = makeStepperMotorControllerAlgorithm(/* stepsPerRevolution = */ 360U, 0.0F, twoPi, 0U, 1U);
 
@@ -361,7 +363,7 @@ TEST(StepperMotorControllerTest, SettleCountZero) {
     EXPECT_EQ(out.commandType, StepperMotorCommandType::NONE);
 }
 
-TEST(StepperMotorControllerTest, IdleDoesNotCommandMovingMotor) {
+TEST_F(StepperMotorControllerTest, IdleDoesNotCommandMovingMotor) {
     constexpr float twoPi = 2.0F * std::numbers::pi_v<float>;
     auto alg = makeStepperMotorControllerAlgorithm(/* stepsPerRevolution = */ 360U, 0.0F, twoPi, 0U, 1U);
 
@@ -387,7 +389,7 @@ TEST(StepperMotorControllerTest, IdleDoesNotCommandMovingMotor) {
     EXPECT_EQ(out.stepsToMove, -2);
 }
 
-TEST(StepperMotorControllerTest, IdleHaltsMovingMotorOnChangedReference) {
+TEST_F(StepperMotorControllerTest, IdleHaltsMovingMotorOnChangedReference) {
     constexpr float twoPi = 2.0F * std::numbers::pi_v<float>;
     constexpr float tenDeg = 10.0F * std::numbers::pi_v<float> / 180.0F;
     auto alg = makeStepperMotorControllerAlgorithm(/* stepsPerRevolution = */ 360U, 0.0F, twoPi, 0U, 1U);
@@ -401,7 +403,7 @@ TEST(StepperMotorControllerTest, IdleHaltsMovingMotorOnChangedReference) {
     EXPECT_EQ(out.commandType, StepperMotorCommandType::HALT);
 }
 
-TEST(StepperMotorControllerTest, SettlingReturnsToMovingWhenMotorMoves) {
+TEST_F(StepperMotorControllerTest, SettlingReturnsToMovingWhenMotorMoves) {
     constexpr float twoPi = 2.0F * std::numbers::pi_v<float>;
     constexpr float tenDeg = 10.0F * std::numbers::pi_v<float> / 180.0F;
     constexpr float twentyDeg = 20.0F * std::numbers::pi_v<float> / 180.0F;
@@ -445,7 +447,7 @@ TEST(StepperMotorControllerTest, SettlingReturnsToMovingWhenMotorMoves) {
 // ---------------------------------------------------------------------------
 
 // Out-of-range references (above max and below min) are rejected: no MOVE issued, motor stays put.
-TEST(StepperMotorControllerTest, RangeRejectsOutOfBoundsReference) {
+TEST_F(StepperMotorControllerTest, RangeRejectsOutOfBoundsReference) {
     constexpr float pi = static_cast<float>(std::numbers::pi);
     auto alg = makeStepperMotorControllerAlgorithm(
         /* stepsPerRevolution = */ 360U, pi / 4.0F, pi / 2.0F, 10U, 1U);  // [45 deg, 90 deg]
@@ -468,7 +470,7 @@ TEST(StepperMotorControllerTest, RangeRejectsOutOfBoundsReference) {
 
 // While MOVING, an out-of-range new reference is ignored (desiredPosition stays unchanged); the
 // motor continues toward the previously-commanded valid target.
-TEST(StepperMotorControllerTest, RangeIgnoresOutOfBoundsRefDuringMove) {
+TEST_F(StepperMotorControllerTest, RangeIgnoresOutOfBoundsRefDuringMove) {
     constexpr float pi = static_cast<float>(std::numbers::pi);
     auto alg = makeStepperMotorControllerAlgorithm(
         /* stepsPerRevolution = */ 360U, pi / 4.0F, pi / 2.0F, 0U, 1U);  // [45 deg, 90 deg]
@@ -492,7 +494,7 @@ TEST(StepperMotorControllerTest, RangeIgnoresOutOfBoundsRefDuringMove) {
 
 // Partial range spanning more than half a revolution must NOT use shortest-path wrap. The
 // commanded delta equals desired - current even when |delta| > stepsPerRev/2.
-TEST(StepperMotorControllerTest, RangeUsesLinearDeltaForPartialRange) {
+TEST_F(StepperMotorControllerTest, RangeUsesLinearDeltaForPartialRange) {
     constexpr float pi = static_cast<float>(std::numbers::pi);
     auto alg = makeStepperMotorControllerAlgorithm(
         /* stepsPerRevolution = */ 360U, pi / 6.0F, 11.0F * pi / 6.0F, 10U, 1U);  // [30 deg, 330 deg], span 300 deg

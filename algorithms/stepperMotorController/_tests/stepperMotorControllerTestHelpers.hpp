@@ -4,6 +4,7 @@
 #include "stepperMotorControllerAlgorithm.h"
 #include "stepperMotorControllerTypes.h"
 #include "utilities/fsw/freestandingInvalidArgument.h"
+#include "utilities/testUtilities/rejectedInputs.hpp"
 #include <gtest/gtest.h>
 #include <cmath>
 #include <numbers>
@@ -207,9 +208,11 @@ inline void regressionTestMultiStep(uint32_t stepsPerRevolution,
                                     uint32_t minStepCommand) {
     const float stepAngle = stepAngleOf(stepsPerRevolution);
     if (minAngle >= maxAngle) {
+        xmera::test::noteRejectedInput();
         return;  // skip invalid range (fuzzer may generate it)
     }
     if (!isMinStepCommandValidForRange(minStepCommand, stepAngle, minAngle, maxAngle)) {
+        xmera::test::noteRejectedInput();
         return;
     }
     const int stepsPerRev = static_cast<int>(stepsPerRevolution);
@@ -275,9 +278,11 @@ inline void propertyOutputCommandTypeIsValid(uint32_t stepsPerRevolution,
                                              uint32_t minStepCommand) {
     const float stepAngle = stepAngleOf(stepsPerRevolution);
     if (minAngle >= maxAngle) {
+        xmera::test::noteRejectedInput();
         return;
     }
     if (!isMinStepCommandValidForRange(minStepCommand, stepAngle, minAngle, maxAngle)) {
+        xmera::test::noteRejectedInput();
         return;
     }
     const int stepsPerRev = static_cast<int>(stepsPerRevolution);
@@ -309,9 +314,11 @@ inline void propertyMoveStepsWithinHalfRevolution(uint32_t stepsPerRevolution,
                                                   uint32_t minStepCommand) {
     const float stepAngle = stepAngleOf(stepsPerRevolution);
     if (minAngle >= maxAngle) {
+        xmera::test::noteRejectedInput();
         return;
     }
     if (!isMinStepCommandValidForRange(minStepCommand, stepAngle, minAngle, maxAngle)) {
+        xmera::test::noteRejectedInput();
         return;
     }
     const int stepsPerRev = static_cast<int>(stepsPerRevolution);
@@ -319,6 +326,7 @@ inline void propertyMoveStepsWithinHalfRevolution(uint32_t stepsPerRevolution,
     const bool isFullCircle = ((maxAngle - minAngle) >= (2.0F * std::numbers::pi_v<float> - kMinStepAngle));
     // Half-revolution wrap-around shortest-path bound only holds for the full-circle configuration.
     if (!isFullCircle) {
+        xmera::test::noteRejectedInput();
         return;
     }
     auto alg = makeStepperMotorControllerAlgorithm(stepsPerRevolution, minAngle, maxAngle, 10U, minStepCommand);
@@ -341,13 +349,16 @@ inline void propertyMotorReachesTarget(uint32_t stepsPerRevolution,
                                        uint32_t minStepCommand) {
     const float stepAngle = stepAngleOf(stepsPerRevolution);
     if (minAngle >= maxAngle) {
+        xmera::test::noteRejectedInput();
         return;
     }
     if (!isMinStepCommandValidForRange(minStepCommand, stepAngle, minAngle, maxAngle)) {
+        xmera::test::noteRejectedInput();
         return;
     }
     // Motor only reaches an in-range target; out-of-range references are rejected by design.
     if (referenceAngle < minAngle || referenceAngle > maxAngle) {
+        xmera::test::noteRejectedInput();
         return;
     }
     const int stepsPerRev = static_cast<int>(stepsPerRevolution);

@@ -10,6 +10,7 @@
 #include "utilities/fsw/eigenSupport.h"
 #include "utilities/fsw/freestandingInvalidArgument.h"
 #include "utilities/fsw/rigidBodyKinematics.hpp"
+#include "utilities/testUtilities/rejectedInputs.hpp"
 #include <architecture/msgPayloadDef/RWAvailabilityMsgPayload.h>
 
 #include <gtest/gtest.h>
@@ -224,6 +225,7 @@ inline void testMrpSteering(const Eigen::Vector3f& sigma,
         for (uint32_t i = 0U; i < kMaxNumRw; ++i) {
             const float colNorm = rwInputData.GsMatrix_B.col(static_cast<int>(i)).stableNorm();
             if (colNorm < 1e-6F) {
+                xmera::test::noteRejectedInput();
                 return;
             }
             rwInputData.GsMatrix_B.col(static_cast<int>(i)) /= colNorm;
@@ -247,6 +249,7 @@ inline void testMrpSteering(const Eigen::Vector3f& sigma,
         config = MrpSteeringConfig::create(
             params, knownTorquePntB_B, ISC_B, rwIsLinked ? std::optional<InputRwData>(rwInputData) : std::nullopt);
     } catch (const fsw::invalid_argument&) {
+        xmera::test::noteRejectedInput();
         return;
     }
     MrpSteeringAlgorithm alg{*config};
