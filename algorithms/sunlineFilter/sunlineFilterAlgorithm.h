@@ -248,7 +248,22 @@ class SunlineFilterAlgorithm {
     CssMeasurement packCssMeasurement(CssData const& cssData) const;
     RateMeasurement packRateMeasurement(RateData const& rateData) const;
 
-    static State regularize(State const& state);
+    friend struct SunlineFilterTestAccess;  //!< test-only access to normalizeHeading (defined in the tests)
+
+    /*! A filter state and its covariance, as a pair for the heading renormalization. */
+    struct StateAndCovariance {
+        State state;
+        StateMatrix covariance;
+    };
+
+    /*! Renormalize the heading to unit length, folding its length into the bias and mapping the covariance
+     *  through the same transform, so that no prediction changes (see sunlineFilterAlgorithm.cpp).
+     *  @return the renormalized state and its covariance
+     *  @param state      [-] state to renormalize
+     *  @param covariance [-] its covariance */
+    static StateAndCovariance normalizeHeading(State const& state, StateMatrix const& covariance);
+
+    void regularize();
     void resetBiasOutsideBounds();
 
     SunlineFilterConfig cfg;  //!< validated configuration, supplied at construction / setConfig()
