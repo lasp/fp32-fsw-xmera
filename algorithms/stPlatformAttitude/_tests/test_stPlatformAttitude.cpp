@@ -9,7 +9,7 @@ TEST(StPlatformAttitudeTest, ReferenceTestMountingArbitraryAxis) {
     // Input: arbitrary attitude, rate and mounting.
     // Expected: FP32 output matches the FP64 reference (precision check, not a known physical output).
     testStPlatformAttitudeRegression(
-        toScalarLast(prvToEp<double>(70.0 * degToRad * Eigen::Vector3d(0.5, -0.3, 0.8).stableNormalized())),  // q_PN
+        prvToScalarLastQuaternion(70.0 * degToRad * Eigen::Vector3d(0.5, -0.3, 0.8).stableNormalized()),  // q_PN
         omegaToRateQuaternion(Eigen::Vector3d{-0.03, 0.015, 0.008}),  // rateQuaternion_PN
         prvToMrp<double>(40.0 * degToRad * Eigen::Vector3d(1, -2, 0.5).stableNormalized()).cast<float>());  // sigma_PB
 }
@@ -41,7 +41,7 @@ TEST(StPlatformAttitudeTest, OutputIsFinite) {
     // Input: arbitrary attitude, rate and mounting.
     // Expected: all sigma_BN and omega_BN_B components are finite.
     propertyOutputIsFinite(
-        toScalarLast(prvToEp<double>(70.0 * degToRad * Eigen::Vector3d(0.5, -0.3, 0.8).stableNormalized())),  // q_PN
+        prvToScalarLastQuaternion(70.0 * degToRad * Eigen::Vector3d(0.5, -0.3, 0.8).stableNormalized()),  // q_PN
         omegaToRateQuaternion(Eigen::Vector3d{-0.03, 0.015, 0.008}),  // rateQuaternion_PN
         prvToMrp<double>(40.0 * degToRad * Eigen::Vector3d(1, -2, 0.5).stableNormalized()).cast<float>());  // sigma_PB
 }
@@ -49,7 +49,7 @@ TEST(StPlatformAttitudeTest, OutputIsFinite) {
 TEST(StPlatformAttitudeTest, SigmaNormBounded) {
     // Input: 170-deg attitude and -90-deg mounting about z, a total rotation of 260 deg (past 180 deg).
     // Expected: |sigma_BN| <= 1 (principal MRP set).
-    propertySigmaNormBounded(toScalarLast(prvToEp<double>(170.0 * degToRad * Eigen::Vector3d::UnitZ())),  // q_PN
+    propertySigmaNormBounded(prvToScalarLastQuaternion(170.0 * degToRad * Eigen::Vector3d::UnitZ()),  // q_PN
                              Eigen::Vector4f{0.0F, 0.0F, 0.0F, 1.0F},  // rateQuaternion_PN
                              prvToMrp<double>(-90.0 * degToRad * Eigen::Vector3d::UnitZ()).cast<float>());  // sigma_PB
 }

@@ -22,21 +22,24 @@ inline constexpr float OMEGA_TOLERANCE = 1e-6F;
 inline constexpr float DCM_TOLERANCE = 1e-5F;
 
 /*!
- * @brief Reorder a scalar-first quaternion [q0, q1, q2, q3] to the scalar-last float form
- *        [q1, q2, q3, q0] that StPlatformAttitudeAlgorithm takes.
+ * @brief Quaternion of a principal rotation vector in the scalar-last float form [q1, q2, q3, q0] that
+ *        StPlatformAttitudeAlgorithm takes. Eigen stores its quaternion as (x, y, z, w), which is already scalar last.
  */
-inline Eigen::Vector4f toScalarLast(const Eigen::Vector4d& ep) {
-    return {static_cast<float>(ep(1)), static_cast<float>(ep(2)), static_cast<float>(ep(3)), static_cast<float>(ep(0))};
+inline Eigen::Vector4f prvToScalarLastQuaternion(const Eigen::Vector3d& prv) {
+    const double angle = prv.norm();
+    const Eigen::Quaterniond q =
+        (angle == 0.0) ? Eigen::Quaterniond::Identity() : Eigen::Quaterniond(Eigen::AngleAxisd(angle, prv / angle));
+    return q.coeffs().cast<float>();
 }
 
 /*!
  * @brief Pack a platform-frame angular velocity into an angular velocity quaternion (scalar-last).
  *
  * The angle element is the rate itself, so ω is packed like a principal rotation vector:
- * rateQuaternion = [sin(‖ω‖/2)·ω/‖ω‖, cos(‖ω‖/2)], reordered to scalar-last.
+ * rateQuaternion = [sin(‖ω‖/2)·ω/‖ω‖, cos(‖ω‖/2)], scalar-last.
  */
 inline Eigen::Vector4f omegaToRateQuaternion(const Eigen::Vector3d& omega_PN_P) {
-    return toScalarLast(prvToEp<double>(omega_PN_P));
+    return prvToScalarLastQuaternion(omega_PN_P);
 }
 
 /*! @brief Double-precision output of referenceStPlatformAttitude. */
