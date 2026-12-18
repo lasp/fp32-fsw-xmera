@@ -11,6 +11,17 @@
 //
 // Domains keep attitudes moderate (inside the unit sphere) so the kinematic, linear-MRP
 // filter stays in scope; the regularization fuzzer deliberately ranges past |sigma| = 1.
+//
+// The measurement-update fuzzer bounds beta >= 0.8 (so w = beta - alpha^2 >= -0.2 since alpha <= 1)
+// and the measurement noise std >= 1e-6 (better than flight star trackers and gyros). For w < 0 the
+// mean-offset term of the Joseph-form posterior is a rank-1 downdate, and the posterior stays
+// positive definite only if |w| e^T P^-1 e < 1, with e the mean-offset error. Two things break that:
+//   * the nonlinear MRP propagation and subMrp innovation leave e nonzero along the attitude a
+//     precise star tracker observes best (about 2 / |w| margin in that ratio at w = -1; rejections
+//     start near w = -0.5 in double precision too), and
+//   * an update that shrinks a variance by more than ~1e7 leaves float rounding in e larger than the
+//     posterior (rate updates at noise ~1e-7 and below; double does not reject these).
+// The SRuKF correctly rejects such updates; these domains stay clear of both with margin.
 
 #include "inertialFilterAlgorithm.h"
 #include "inertialFilterSpecs.h"
@@ -147,12 +158,12 @@ void fuzzTimeAndMeasurementUpdates(float alpha,
 }
 FUZZ_TEST(InertialFilterFuzz, fuzzTimeAndMeasurementUpdates)
     .WithDomains(fuzztest::InRange(1e-2F, 1.0F),   // alpha in (0, 1]
-                 fuzztest::InRange(0.0F, 2.0F),    // beta
+                 fuzztest::InRange(0.8F, 2.0F),    // beta: mean-offset weight beta - alpha^2 >= -0.2 (see header)
                  fuzztest::InRange(1e-4F, 1e-1F),  // initial attitude variance
                  fuzztest::InRange(1e-6F, 1e-2F),  // initial rate variance
                  fuzztest::InRange(0.0F, 1e-4F),   // process noise
-                 fuzztest::InRange(1e-5F, 1e-1F),  // ST measurement noise std
-                 fuzztest::InRange(1e-5F, 1e-1F),  // rate measurement noise std
+                 fuzztest::InRange(1e-6F, 1e-1F),  // ST measurement noise std (see header on the lower bound)
+                 fuzztest::InRange(1e-6F, 1e-1F),  // rate measurement noise std
                  fuzztest::InRange(-0.3F, 0.3F),   // initial sigma x/y/z
                  fuzztest::InRange(-0.3F, 0.3F),
                  fuzztest::InRange(-0.3F, 0.3F),
