@@ -19,8 +19,8 @@ typedef struct CenterOfBrightnessAlgorithmHandle CenterOfBrightnessAlgorithmHand
  * @brief Tell if create/setConfig accepts a configuration.
  * @param relativeBrightnessIncreaseThreshold [-] minimum relative brightness increase that sets valid.
  *                                                It must be >= 0. The function accepts +inf.
- * @param numberOfPointsBrightnessAverage     [-] number of steps in the brightness rolling average. It must be more
- * than 0.
+ * @param numberOfPointsBrightnessAverage     [-] number of steps in the brightness rolling average. It must be in
+ * [1, 64].
  * @return true when the configuration is correct. This function does not throw exceptions. Thus you can use it
  *         to prevent an incorrect configuration in create/setConfig, which throw exceptions.
  */
@@ -37,7 +37,8 @@ CenterOfBrightnessAlgorithmHandle* CenterOfBrightnessAlgorithm_create(float rela
                                                                       int32_t numberOfPointsBrightnessAverage);
 
 /**
- * @brief Replace the algorithm's configuration at runtime. The brightness history does not change.
+ * @brief Replace the algorithm's configuration at runtime. The brightness history keeps its newest
+ * min(count, numberOfPointsBrightnessAverage) samples.
  * Validate the values with validateConfig first. If a value is incorrect, this function throws an exception.
  * Refer to validateConfig for the parameter limits.
  * @param self Pointer to the handle.

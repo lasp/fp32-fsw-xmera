@@ -24,12 +24,11 @@ typedef struct {
 /**
  * @brief Region of interest: a rectangle in full-image pixel coordinates.
  *
- * The region has columns [centerX - width / 2, centerX - width / 2 + width) and
- * rows [centerY - height / 2, centerY - height / 2 + height). The divisions are integer divisions.
+ * The region has columns [cornerX, cornerX + width) and rows [cornerY, cornerY + height).
  */
 typedef struct {
-    int32_t centerX; /*!< [px] center column */
-    int32_t centerY; /*!< [px] center row */
+    int32_t cornerX; /*!< [px] top-left corner column */
+    int32_t cornerY; /*!< [px] top-left corner row */
     int32_t width;   /*!< [px] region width */
     int32_t height;  /*!< [px] region height */
 } CobRegionOfInterest_c;

@@ -15,13 +15,13 @@ FUZZ_TEST(CenterOfBrightnessFuzz, fuzzCenterOfBrightness)
                  fuzztest::VectorOf(fuzztest::InRange(0, kMaxCoord)).WithSize(kMaxFuzzPixels),  // pixelXs
                  fuzztest::VectorOf(fuzztest::InRange(0, kMaxCoord)).WithSize(kMaxFuzzPixels),  // pixelYs
                  fuzztest::StructOf<CobRegionOfInterest_c>(
-                     fuzztest::InRange(-kRoiMargin, kMaxImageSize + kRoiMargin),  // centerX
-                     fuzztest::InRange(-kRoiMargin, kMaxImageSize + kRoiMargin),  // centerY
+                     fuzztest::InRange(-kRoiMargin, kMaxImageSize + kRoiMargin),  // cornerX
+                     fuzztest::InRange(-kRoiMargin, kMaxImageSize + kRoiMargin),  // cornerY
                      fuzztest::InRange(-8, 2 * kMaxImageSize + kRoiMargin),       // width
                      fuzztest::InRange(-8, 2 * kMaxImageSize + kRoiMargin))       // height
     );
 
-constexpr int32_t kMaxAvgWindowSize = 20;
+constexpr int32_t kMaxAvgWindowSize = MAX_BRIGHTNESS_AVERAGE_POINTS;
 constexpr int32_t kMaxFuzzSteps = 2 * kMaxAvgWindowSize;  // the history fills and then drops values for every N
 constexpr int32_t kMaxStepPixels = 50;
 

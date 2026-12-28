@@ -140,12 +140,13 @@ def test_single_region_basic(show_plots):
 
     # Verify output
     output_pixels = roi_log.numberOfPixels[-1]
-    output_center_x = roi_log.centerX[-1]
-    output_center_y = roi_log.centerY[-1]
+    output_corner_x = roi_log.cornerX[-1]
+    output_corner_y = roi_log.cornerY[-1]
 
+    # The output region is centered on 512, 384
     np.testing.assert_equal(output_pixels, 250, err_msg="Output pixel count incorrect")
-    np.testing.assert_equal(output_center_x, 512, err_msg="Output center X incorrect")
-    np.testing.assert_equal(output_center_y, 384, err_msg="Output center Y incorrect")
+    np.testing.assert_equal(output_corner_x, 512 - roi_log.width[-1] // 2, err_msg="Output corner X incorrect")
+    np.testing.assert_equal(output_corner_y, 384 - roi_log.height[-1] // 2, err_msg="Output corner Y incorrect")
 
 
 def test_zero_regions(show_plots):

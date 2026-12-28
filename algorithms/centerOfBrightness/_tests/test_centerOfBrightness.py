@@ -27,15 +27,15 @@ def get_image_size(image_path):
     return width, height
 
 
-def reference_cob(image_path, blur, pixel_threshold, roi_center, roi_size):
+def reference_cob(image_path, blur, pixel_threshold, roi_corner, roi_size):
     """Threshold the image like the reader and average the bright pixel coordinates inside the ROI.
 
     Returns ([x, y], pixel_count).
     """
     gray = cv2.cvtColor(cv2.imread(image_path, cv2.IMREAD_COLOR), cv2.COLOR_BGR2GRAY)
     _, thresholded = cv2.threshold(cv2.blur(gray, (blur, blur)), float(pixel_threshold), 255, cv2.THRESH_BINARY)
-    col_start = roi_center[0] - roi_size[0] // 2
-    row_start = roi_center[1] - roi_size[1] // 2
+    col_start = roi_corner[0]
+    row_start = roi_corner[1]
     rows, cols = np.nonzero(thresholded)
     inside = ((cols >= col_start) & (cols < col_start + roi_size[0])
               & (rows >= row_start) & (rows < row_start + roi_size[1]))
@@ -44,7 +44,7 @@ def reference_cob(image_path, blur, pixel_threshold, roi_center, roi_size):
     return [cols[inside].mean(), rows[inside].mean()], pixel_count
 
 
-def setup_cob_sim(image_path, blur, pixel_threshold, roi_center, roi_size,
+def setup_cob_sim(image_path, blur, pixel_threshold, roi_corner, roi_size,
                   brightness_avg_points=1,
                   brightness_increase_threshold=0.0):
     """Create and configure a COB simulation.
@@ -68,8 +68,8 @@ def setup_cob_sim(image_path, blur, pixel_threshold, roi_center, roi_size,
     sim.AddModelToTask("test_task", module)
 
     roi_msg_data = messaging.RegionOfInterestMsgF32Payload()
-    roi_msg_data.centerX = roi_center[0]
-    roi_msg_data.centerY = roi_center[1]
+    roi_msg_data.cornerX = roi_corner[0]
+    roi_msg_data.cornerY = roi_corner[1]
     roi_msg_data.width = roi_size[0]
     roi_msg_data.height = roi_size[1]
     roi_msg_data.timeTag = 1e9
@@ -93,11 +93,11 @@ def run_cob_sim(stop_time=PROCESS_RATE, **setup_kwargs):
     return data_log, diag_log
 
 
-def assert_cob_matches_reference(image_path, blur, pixel_threshold, roi_center, roi_size):
+def assert_cob_matches_reference(image_path, blur, pixel_threshold, roi_corner, roi_size):
     """Run the module on the first step and compare it with reference_cob."""
     data_log, diag_log = run_cob_sim(image_path=image_path, blur=blur, pixel_threshold=pixel_threshold,
-                                     roi_center=roi_center, roi_size=roi_size)
-    expected_cob, expected_pixels = reference_cob(image_path, blur, pixel_threshold, roi_center, roi_size)
+                                     roi_corner=roi_corner, roi_size=roi_size)
+    expected_cob, expected_pixels = reference_cob(image_path, blur, pixel_threshold, roi_corner, roi_size)
 
     np.testing.assert_equal(data_log.valid[0], True)
     np.testing.assert_equal(diag_log.noPixelTrigger[0], False)
@@ -113,7 +113,7 @@ def test_cob_circle():
     width, height = get_image_size(image_path)
 
     cob = assert_cob_matches_reference(image_path, blur=1, pixel_threshold=50,
-                                       roi_center=[width // 2, height // 2], roi_size=[width, height])
+                                       roi_corner=[0, 0], roi_size=[width, height])
 
     np.testing.assert_allclose(cob, [width / 2, height / 2], atol=1.0,
                                err_msg="COB not near center for full_circle.png")
@@ -125,27 +125,27 @@ def test_cob_windowed(roi_name):
     image_path = os.path.join(PATH, "half_half.png")
     width, height = get_image_size(image_path)
     rois = {
-        "full": ([width // 2, height // 2], [width, height]),
-        "inside_bright": ([3 * width // 4, height // 2], [width // 4, height // 2]),
-        "straddles_edge": ([width // 2, height // 2], [width // 2, height // 2]),
-        "clipped_at_corner": ([width, height], [width // 2, height // 2]),
+        "full": ([0, 0], [width, height]),
+        "inside_bright": ([3 * width // 4 - width // 8, height // 2 - height // 4], [width // 4, height // 2]),
+        "straddles_edge": ([width // 2 - width // 4, height // 2 - height // 4], [width // 2, height // 2]),
+        "clipped_at_corner": ([width - width // 4, height - height // 4], [width // 2, height // 2]),
     }
-    roi_center, roi_size = rois[roi_name]
+    roi_corner, roi_size = rois[roi_name]
 
-    assert_cob_matches_reference(image_path, blur=1, pixel_threshold=50, roi_center=roi_center, roi_size=roi_size)
+    assert_cob_matches_reference(image_path, blur=1, pixel_threshold=50, roi_corner=roi_corner, roi_size=roi_size)
 
 
 def test_threshold_impact():
     """threshold_test.png at threshold=50 vs 100: both match the reference, and the higher threshold shifts COB right."""
     image_path = os.path.join(PATH, "threshold_test.png")
     width, height = get_image_size(image_path)
-    roi_center = [width // 2, height // 2]
+    roi_corner = [0, 0]
     roi_size = [width, height]
 
     cob_50 = assert_cob_matches_reference(image_path, blur=1, pixel_threshold=50,
-                                          roi_center=roi_center, roi_size=roi_size)
+                                          roi_corner=roi_corner, roi_size=roi_size)
     cob_100 = assert_cob_matches_reference(image_path, blur=1, pixel_threshold=100,
-                                           roi_center=roi_center, roi_size=roi_size)
+                                           roi_corner=roi_corner, roi_size=roi_size)
 
     assert cob_100[0] > cob_50[0], "COB did not move right as threshold increased"
 
@@ -159,7 +159,7 @@ def test_cob_counts_origin_pixel(tmp_path):
     cv2.imwrite(image_path, image)
 
     data_log, _ = run_cob_sim(image_path=image_path, blur=1, pixel_threshold=50,
-                              roi_center=[2, 3], roi_size=[5, 6])
+                              roi_corner=[0, 0], roi_size=[5, 6])
 
     np.testing.assert_equal(data_log.valid[0], True)
     np.testing.assert_equal(data_log.pixelsFound[0], 2)
@@ -176,7 +176,7 @@ def test_rolling_average():
     width, height = get_image_size(image_path)
 
     data_log, _ = run_cob_sim(stop_time=3 * PROCESS_RATE, image_path=image_path, blur=1, pixel_threshold=50,
-                              roi_center=[width // 2, height // 2], roi_size=[width, height],
+                              roi_corner=[0, 0], roi_size=[width, height],
                               brightness_avg_points=3)
 
     brightness = data_log.rollingAverageBrightness.flatten()
@@ -192,12 +192,12 @@ def test_diagnostics():
     """Diagnostic flags: noPixelTrigger and notExceedingBrightnessIncreaseTrigger."""
     image_path = os.path.join(PATH, "threshold_test.png")
     width, height = get_image_size(image_path)
-    roi_center = [width // 2, height // 2]
+    roi_corner = [0, 0]
     roi_size = [width, height]
 
     # threshold=255 -> no pixels more than threshold -> update sets noPixelTrigger
     data_np, diag_np = run_cob_sim(image_path=image_path, blur=1, pixel_threshold=255,
-                                   roi_center=roi_center, roi_size=roi_size)
+                                   roi_corner=roi_corner, roi_size=roi_size)
     np.testing.assert_equal(diag_np.noPixelTrigger[0], True)
     np.testing.assert_equal(diag_np.notExceedingBrightnessIncreaseTrigger[0], False)
     np.testing.assert_equal(data_np.valid[0], False)
@@ -205,7 +205,7 @@ def test_diagnostics():
 
     # relativeBrightnessIncreaseThreshold=inf -> pixels found but brightness check fails
     data_bi, diag_bi = run_cob_sim(image_path=image_path, blur=1, pixel_threshold=50,
-                                   roi_center=roi_center, roi_size=roi_size,
+                                   roi_corner=roi_corner, roi_size=roi_size,
                                    brightness_increase_threshold=float('inf'))
     np.testing.assert_equal(diag_bi.noPixelTrigger[0], False)
     np.testing.assert_equal(diag_bi.notExceedingBrightnessIncreaseTrigger[0], True)
@@ -219,11 +219,11 @@ def test_image_freshness_check():
     Subsequent timesteps see 1 > 1 which is false, skipping the stale image."""
     image_path = os.path.join(PATH, "full_circle.png")
     width, height = get_image_size(image_path)
-    roi_center = [width // 2, height // 2]
+    roi_corner = [0, 0]
     roi_size = [width, height]
 
     data_log, _ = run_cob_sim(stop_time=3 * PROCESS_RATE, image_path=image_path, blur=1, pixel_threshold=50,
-                              roi_center=roi_center, roi_size=roi_size)
+                              roi_corner=roi_corner, roi_size=roi_size)
 
     valid = data_log.valid.flatten()
 
@@ -231,7 +231,7 @@ def test_image_freshness_check():
     assert np.sum(valid) == 1, f"Expected exactly 1 valid step, got {np.sum(valid)}"
 
     # That valid step should have the reference COB
-    expected_cob, _ = reference_cob(image_path, 1, 50, roi_center, roi_size)
+    expected_cob, _ = reference_cob(image_path, 1, 50, roi_corner, roi_size)
     np.testing.assert_allclose(data_log.centerOfBrightness[np.argmax(valid), :], expected_cob, rtol=COB_RTOL,
                                err_msg="COB does not match the reference on the valid step")
 

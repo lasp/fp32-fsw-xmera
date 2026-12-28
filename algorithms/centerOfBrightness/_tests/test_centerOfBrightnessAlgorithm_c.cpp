@@ -52,6 +52,7 @@ TEST(CenterOfBrightnessShimTest, ValidateConfig) {
     // Valid
     EXPECT_TRUE(CenterOfBrightnessAlgorithm_validateConfig(0.0F, 1));
     EXPECT_TRUE(CenterOfBrightnessAlgorithm_validateConfig(0.5F, 20));
+    EXPECT_TRUE(CenterOfBrightnessAlgorithm_validateConfig(0.0F, MAX_BRIGHTNESS_AVERAGE_POINTS));
     EXPECT_TRUE(CenterOfBrightnessAlgorithm_validateConfig(std::numeric_limits<float>::infinity(), 1));
 
     // Invalid
@@ -59,6 +60,7 @@ TEST(CenterOfBrightnessShimTest, ValidateConfig) {
     EXPECT_FALSE(CenterOfBrightnessAlgorithm_validateConfig(std::numeric_limits<float>::quiet_NaN(), 1));
     EXPECT_FALSE(CenterOfBrightnessAlgorithm_validateConfig(0.0F, 0));
     EXPECT_FALSE(CenterOfBrightnessAlgorithm_validateConfig(0.0F, -1));
+    EXPECT_FALSE(CenterOfBrightnessAlgorithm_validateConfig(0.0F, MAX_BRIGHTNESS_AVERAGE_POINTS + 1));
 }
 
 // ============================================================================
@@ -71,7 +73,7 @@ TEST(CenterOfBrightnessShimTest, UpdateMatchesCppAlgorithm) {
 
     for (int32_t step = 0; step < 6; ++step) {
         const TestImage image = stepImage(step);
-        const CobRegionOfInterest_c roi{.centerX = 25, .centerY = 15, .width = 20, .height = 10};
+        const CobRegionOfInterest_c roi{.cornerX = 15, .cornerY = 10, .width = 20, .height = 10};
         expectSameResult(reference.update(image.view(), roi),
                          CenterOfBrightnessAlgorithm_update(handle.get(), image.view(), roi));
     }
@@ -112,7 +114,7 @@ TEST(CenterOfBrightnessShimTest, ReInitializeClearsBrightnessHistory) {
 
 TEST(CenterOfBrightnessShimTest, InvalidImageSetsNoPixelTrigger) {
     const UniqueHandle handle = makeHandle(kThreshold, kAveragePoints);
-    const CobRegionOfInterest_c roi{.centerX = 2, .centerY = 2, .width = 4, .height = 4};
+    const CobRegionOfInterest_c roi{.cornerX = 0, .cornerY = 0, .width = 4, .height = 4};
 
     const CenterOfBrightnessResult_c result = CenterOfBrightnessAlgorithm_update(
         handle.get(), {.pixels = nullptr, .rows = 4, .cols = 4, .strideBytes = 4}, roi);

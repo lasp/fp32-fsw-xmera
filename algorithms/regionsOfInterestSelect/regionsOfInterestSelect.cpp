@@ -32,7 +32,7 @@ void RegionsOfInterestSelect::reset(uint64_t /*currentSimNanos*/) {
  *    corner + size, so the region center is computed as corner + size / 2. The center of brightness is set
  *    to the region center, as the input payload carries no brightness centroid
  * 3. Calls the algorithm's update method to identify the key ROI
- * 4. Converts the result back to message payload format
+ * 4. Converts the result back to message payload format, with the region as top-left corner + size
  * 5. Writes the output message with timing information
  *
  * @param currentSimNanos The clock time at which the function was called (nanoseconds)
@@ -62,11 +62,10 @@ void RegionsOfInterestSelect::updateState(const uint64_t currentSimNanos) {
     // Process regions through algorithm
     const auto [timeTag, regionCorner, regionSize, centerOfBrightness, numberOfPixels] =
         this->algorithm->update(regionsInput);
-    // Convert result back to message payload format. The output message gives the region center, corner + size / 2
-    const Eigen::Vector2i regionCenter = regionCorner + (regionSize / 2);
+    // Convert result back to message payload format
     const RegionOfInterestMsgF32Payload regionOutMsgPayload{.timeTag = timeTag,
-                                                            .centerX = regionCenter.x(),
-                                                            .centerY = regionCenter.y(),
+                                                            .cornerX = regionCorner.x(),
+                                                            .cornerY = regionCorner.y(),
                                                             .width = regionSize.x(),
                                                             .height = regionSize.y(),
                                                             .numberOfPixels = numberOfPixels,
