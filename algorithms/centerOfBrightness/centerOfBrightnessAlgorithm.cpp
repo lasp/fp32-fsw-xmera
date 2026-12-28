@@ -25,8 +25,8 @@ bool isValidImage(const ImageView_c& image) {
  */
 PixelWindow clipToImage(const ImageView_c& image, const CobRegionOfInterest_c& roi) {
     // The function uses 64-bit arithmetic. Thus int32 inputs at their limits cannot cause an overflow.
-    const int64_t colStart = static_cast<int64_t>(roi.cornerX);
-    const int64_t rowStart = static_cast<int64_t>(roi.cornerY);
+    const auto colStart = static_cast<int64_t>(roi.cornerX);
+    const auto rowStart = static_cast<int64_t>(roi.cornerY);
     const int64_t colStop = colStart + roi.width;
     const int64_t rowStop = rowStart + roi.height;
     return {.rowBegin = static_cast<int32_t>(std::clamp<int64_t>(rowStart, 0, image.rows)),
@@ -170,10 +170,11 @@ void CenterOfBrightnessAlgorithm::updateBrightnessHistory(const int32_t pixelsFo
     if (this->historyCount < this->cfg.getNumberOfPointsBrightnessAverage()) {
         ++this->historyCount;
     }
-    for (int32_t i = this->historyCount - 1; i > 0; --i) {
-        this->brightnessHistory[static_cast<size_t>(i)] = this->brightnessHistory[static_cast<size_t>(i - 1)];
-    }
-    this->brightnessHistory[0] = pixelsFound;
+    const std::span<int32_t> history =
+        std::span<int32_t>(this->brightnessHistory).first(static_cast<size_t>(this->historyCount));
+    // Move [0, count - 1) to [1, count): drops the oldest when full
+    std::ranges::copy_backward(history.first(history.size() - 1), history.end());
+    history.front() = pixelsFound;
 }
 
 /*! Mean of the brightness history. The sum is a 64-bit integer, so only the final division rounds.
@@ -181,9 +182,11 @@ void CenterOfBrightnessAlgorithm::updateBrightnessHistory(const int32_t pixelsFo
  @note historyCount must be more than 0
  */
 float CenterOfBrightnessAlgorithm::brightnessHistoryMean() const {
+    const std::span<const int32_t> history =
+        std::span<const int32_t>(this->brightnessHistory).first(static_cast<size_t>(this->historyCount));
     int64_t sum = 0;
-    for (int32_t i = 0; i < this->historyCount; ++i) {
-        sum += this->brightnessHistory[static_cast<size_t>(i)];
+    for (const int32_t pixels : history) {
+        sum += pixels;
     }
     return static_cast<float>(sum) / static_cast<float>(this->historyCount);
 }
