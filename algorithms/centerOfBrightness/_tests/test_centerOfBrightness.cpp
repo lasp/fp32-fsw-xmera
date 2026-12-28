@@ -116,6 +116,40 @@ TEST_F(CenterOfBrightnessAlgorithmTest, ResetClearsBrightnessHistory) {
     EXPECT_EQ(4.0F, result.rollingAverageBrightness);
 }
 
+TEST_F(CenterOfBrightnessAlgorithmTest, SetConfigSmallerWindowKeepsNewestSamples) {
+    algorithm.setConfig(CenterOfBrightnessConfig::create(0.5F, 3));
+    image.set(50, 50);
+    EXPECT_FALSE(update().valid);
+    EXPECT_FALSE(update().valid);
+
+    // 4 pixels: the history is [4, 1, 1].
+    image.set(51, 50);
+    image.set(50, 51);
+    image.set(51, 51);
+    EXPECT_TRUE(update().valid);
+
+    // N = 1 keeps only the newest sample, [4]. The old average is 4 and the new history is [4], so the increase
+    // is 0. Without truncation, the history becomes [4, 4, 1], and the increase is (3 - 2) / 2 = 0.5.
+    algorithm.setConfig(CenterOfBrightnessConfig::create(0.5F, 1));
+    const CenterOfBrightnessResult result = update();
+    EXPECT_FALSE(result.valid);
+    EXPECT_TRUE(result.notExceedingBrightnessIncreaseTrigger);
+    EXPECT_EQ(4.0F, result.rollingAverageBrightness);
+}
+
+TEST_F(CenterOfBrightnessAlgorithmTest, SetConfigLargerWindowKeepsAllSamples) {
+    algorithm.setConfig(CenterOfBrightnessConfig::create(0.0F, 2));
+    image.set(50, 50);
+    update();
+    image.set(51, 50);
+    update();  // history [2, 1]
+
+    // N = 5 keeps both samples, and the history then grows to [3, 2, 1].
+    algorithm.setConfig(CenterOfBrightnessConfig::create(0.0F, 5));
+    image.set(52, 50);
+    EXPECT_EQ(2.0F, update().rollingAverageBrightness);
+}
+
 // ============================================================================
 // IMAGE BUFFER AND REGION OF INTEREST
 // ============================================================================

@@ -95,7 +95,15 @@ BrightPixels computeBrightPixels(const ImageView_c& image, const PixelWindow& wi
 
 CenterOfBrightnessAlgorithm::CenterOfBrightnessAlgorithm(const CenterOfBrightnessConfig& config) : cfg(config) {}
 
-void CenterOfBrightnessAlgorithm::setConfig(const CenterOfBrightnessConfig& config) { this->cfg = config; }
+/*! Replace the configuration. The brightness history keeps its newest min(count, N) samples. */
+void CenterOfBrightnessAlgorithm::setConfig(const CenterOfBrightnessConfig& config) {
+    this->cfg = config;
+    // brightnessHistory(0) is the newest sample, so the first N rows are the newest N
+    const Eigen::Index maxPoints = this->cfg.getNumberOfPointsBrightnessAverage();
+    if (this->brightnessHistory.rows() > maxPoints) {
+        this->brightnessHistory.conservativeResize(maxPoints);
+    }
+}
 
 /*! Reset algorithm state: clears brightness history */
 void CenterOfBrightnessAlgorithm::reset() { this->brightnessHistory.resize(0); }

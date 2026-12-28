@@ -37,7 +37,8 @@ CenterOfBrightnessAlgorithmHandle* CenterOfBrightnessAlgorithm_create(float rela
                                                                       int32_t numberOfPointsBrightnessAverage);
 
 /**
- * @brief Replace the algorithm's configuration at runtime. The brightness history does not change.
+ * @brief Replace the algorithm's configuration at runtime. The brightness history keeps its newest
+ * min(count, numberOfPointsBrightnessAverage) samples.
  * Validate the values with validateConfig first. If a value is incorrect, this function throws an exception.
  * Refer to validateConfig for the parameter limits.
  * @param self Pointer to the handle.
