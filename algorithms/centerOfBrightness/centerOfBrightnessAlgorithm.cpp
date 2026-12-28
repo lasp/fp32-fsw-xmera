@@ -25,8 +25,8 @@ bool isValidImage(const ImageView_c& image) {
  */
 PixelWindow clipToImage(const ImageView_c& image, const CobRegionOfInterest_c& roi) {
     // The function uses 64-bit arithmetic. Thus int32 inputs at their limits cannot cause an overflow.
-    const int64_t colStart = static_cast<int64_t>(roi.centerX) - (roi.width / 2);
-    const int64_t rowStart = static_cast<int64_t>(roi.centerY) - (roi.height / 2);
+    const int64_t colStart = static_cast<int64_t>(roi.cornerX);
+    const int64_t rowStart = static_cast<int64_t>(roi.cornerY);
     const int64_t colStop = colStart + roi.width;
     const int64_t rowStop = rowStart + roi.height;
     return {.rowBegin = static_cast<int32_t>(std::clamp<int64_t>(rowStart, 0, image.rows)),

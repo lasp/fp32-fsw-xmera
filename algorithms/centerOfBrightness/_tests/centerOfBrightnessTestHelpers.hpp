@@ -41,7 +41,7 @@ struct TestImage {
         return {.pixels = buffer.data(), .rows = rows, .cols = cols, .strideBytes = strideBytes};
     }
     CobRegionOfInterest_c fullRegion() const {
-        return {.centerX = cols / 2, .centerY = rows / 2, .width = cols, .height = rows};
+        return {.cornerX = 0, .cornerY = 0, .width = cols, .height = rows};
     }
 };
 
@@ -135,11 +135,11 @@ inline CenterOfBrightnessResult referenceUpdate(const std::vector<Eigen::Vector2
 
 /*! Bright pixels of an image inside a region of interest, in row-major order.
  *  This function calculates the window bounds without the algorithm code:
- *  [center - size / 2, center - size / 2 + size).
+ *  [corner, corner + size).
  */
 inline std::vector<Eigen::Vector2i> referenceRegionPixels(const TestImage& image, const CobRegionOfInterest_c& roi) {
-    const int64_t colStart = static_cast<int64_t>(roi.centerX) - roi.width / 2;
-    const int64_t rowStart = static_cast<int64_t>(roi.centerY) - roi.height / 2;
+    const int64_t colStart = static_cast<int64_t>(roi.cornerX);
+    const int64_t rowStart = static_cast<int64_t>(roi.cornerY);
     std::vector<Eigen::Vector2i> pixels;
     for (int32_t row = 0; row < image.rows; ++row) {
         for (int32_t col = 0; col < image.cols; ++col) {
@@ -240,8 +240,8 @@ struct ClippedRegion {
 
 /*! Clip a region of interest to the image bounds without the algorithm code */
 inline ClippedRegion referenceClippedRegion(const TestImage& image, const CobRegionOfInterest_c& roi) {
-    const int64_t colStart = static_cast<int64_t>(roi.centerX) - roi.width / 2;
-    const int64_t rowStart = static_cast<int64_t>(roi.centerY) - roi.height / 2;
+    const int64_t colStart = static_cast<int64_t>(roi.cornerX);
+    const int64_t rowStart = static_cast<int64_t>(roi.cornerY);
     return {.colBegin = std::clamp<int64_t>(colStart, 0, image.cols),
             .colEnd = std::clamp<int64_t>(colStart + roi.width, 0, image.cols),
             .rowBegin = std::clamp<int64_t>(rowStart, 0, image.rows),

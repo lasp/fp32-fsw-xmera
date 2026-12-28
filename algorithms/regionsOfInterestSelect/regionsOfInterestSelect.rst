@@ -39,8 +39,8 @@ provides information on what this message is used for.
       - Description
     * - regionOutMsg
       - :ref:`RegionOfInterestMsgF32Payload`
-      - Output message containing the identified region of interest with its center of brightness, region center,
-        size, number of pixels, and time tag.
+      - Output message containing the identified region of interest with its center of brightness, top-left
+        corner, size, number of pixels, and time tag.
     * - roisInMsg
       - :ref:`RegionsIdentifiedMsgF32Payload`
       - Input message containing an array of detected regions from image processing, each with top-left corner
@@ -128,7 +128,7 @@ The module has two layers:
 - **Adapter (``regionsOfInterestSelect.h/.cpp``, ``class RegionsOfInterestSelect : SysModel``).** It reads the
   input message and converts each region to a ``RegionOfInterest`` (top-left corner and size), using the region
   center, corner + size / 2, as the center of brightness. Then it uses the algorithm and writes the output
-  message, whose region center is computed as corner + size / 2. The adapter holds the algorithm in a
+  message, which gives the region as top-left corner and size. The adapter holds the algorithm in a
   ``std::unique_ptr``. It constructs the algorithm in ``reset()``, after it makes sure that ``roisInMsg`` is
   linked.
 - **Algorithm (``regionsOfInterestSelectAlgorithm.h/.cpp``, ``class RegionsOfInterestSelectAlgorithm``).** Pure

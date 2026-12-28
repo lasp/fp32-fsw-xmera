@@ -36,7 +36,7 @@ provides information on what this message is used for.
         notExceedingBrightnessIncreaseTrigger).
     * - roiInMsg
       - :ref:`RegionOfInterestMsgF32Payload`
-      - Region of interest input message specifying the window center and size.
+      - Region of interest input message specifying the window top-left corner and size.
 
 
 Detailed Module Description
@@ -71,9 +71,9 @@ Center of Brightness
 ^^^^^^^^^^^^^^^^^^^^
 
 The algorithm computes the **unweighted centroid** of all non-zero pixels of the thresholded image within the
-window. The window has columns ``[centerX - width/2, centerX - width/2 + width)`` and rows
-``[centerY - height/2, centerY - height/2 + height)``, clipped to the image. Every pixel in the window counts,
-including the pixel at ``(0, 0)``. Given the set of bright-pixel coordinates :math:`\mathcal{P}` within the window:
+window. The window has columns ``[cornerX, cornerX + width)`` and rows ``[cornerY, cornerY + height)``, clipped
+to the image. Every pixel in the window counts, including the pixel at ``(0, 0)``. Given the set of bright-pixel
+coordinates :math:`\mathcal{P}` within the window:
 
 .. math::
 

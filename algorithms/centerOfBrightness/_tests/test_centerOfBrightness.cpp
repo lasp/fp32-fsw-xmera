@@ -148,8 +148,8 @@ TEST_F(CenterOfBrightnessAlgorithmTest, ImageCornerPixelsAreCounted) {
 }
 
 TEST_F(CenterOfBrightnessAlgorithmTest, ImageEvenRegionBounds) {
-    // With centerX = 5 and width = 4, the region has columns [3, 7).
-    // With centerY = 5 and height = 2, the region has rows [4, 6).
+    // With cornerX = 3 and width = 4, the region has columns [3, 7).
+    // With cornerY = 4 and height = 2, the region has rows [4, 6).
     image = TestImage(10, 10);
     image.set(2, 4);  // left of window
     image.set(3, 4);  // first column
@@ -159,7 +159,7 @@ TEST_F(CenterOfBrightnessAlgorithmTest, ImageEvenRegionBounds) {
     image.set(4, 6);  // below window
 
     const CenterOfBrightnessResult result =
-        algorithm.update(image.view(), {.centerX = 5, .centerY = 5, .width = 4, .height = 2});
+        algorithm.update(image.view(), {.cornerX = 3, .cornerY = 4, .width = 4, .height = 2});
 
     EXPECT_EQ(2, result.pixelsFound);
     EXPECT_EQ(4.5F, result.centerOfBrightness[0]);
@@ -167,8 +167,8 @@ TEST_F(CenterOfBrightnessAlgorithmTest, ImageEvenRegionBounds) {
 }
 
 TEST_F(CenterOfBrightnessAlgorithmTest, ImageOddRegionBounds) {
-    // With centerX = 5 and width = 3, the region has columns [4, 7).
-    // With centerY = 5 and height = 1, the region has only row 5.
+    // With cornerX = 4 and width = 3, the region has columns [4, 7).
+    // With cornerY = 5 and height = 1, the region has only row 5.
     image = TestImage(10, 10);
     image.set(3, 5);  // left of window
     image.set(4, 5);  // first column
@@ -177,7 +177,7 @@ TEST_F(CenterOfBrightnessAlgorithmTest, ImageOddRegionBounds) {
     image.set(5, 4);  // above window
 
     const CenterOfBrightnessResult result =
-        algorithm.update(image.view(), {.centerX = 5, .centerY = 5, .width = 3, .height = 1});
+        algorithm.update(image.view(), {.cornerX = 4, .cornerY = 5, .width = 3, .height = 1});
 
     EXPECT_EQ(2, result.pixelsFound);
     EXPECT_EQ(5.0F, result.centerOfBrightness[0]);
@@ -190,13 +190,13 @@ TEST_F(CenterOfBrightnessAlgorithmTest, ImageRegionWithNoPixelsSetsNoPixelTrigge
     image.set(4, 3);
 
     // Region fully outside the image
-    expectNoPixelResult(algorithm.update(image.view(), {.centerX = 100, .centerY = 100, .width = 4, .height = 4}));
-    expectNoPixelResult(algorithm.update(image.view(), {.centerX = -100, .centerY = 3, .width = 4, .height = 4}));
+    expectNoPixelResult(algorithm.update(image.view(), {.cornerX = 100, .cornerY = 100, .width = 4, .height = 4}));
+    expectNoPixelResult(algorithm.update(image.view(), {.cornerX = -100, .cornerY = 3, .width = 4, .height = 4}));
 
     // Region with zero or negative size
-    expectNoPixelResult(algorithm.update(image.view(), {.centerX = 4, .centerY = 3, .width = 0, .height = 4}));
-    expectNoPixelResult(algorithm.update(image.view(), {.centerX = 4, .centerY = 3, .width = 4, .height = 0}));
-    expectNoPixelResult(algorithm.update(image.view(), {.centerX = 4, .centerY = 3, .width = -4, .height = 4}));
+    expectNoPixelResult(algorithm.update(image.view(), {.cornerX = 4, .cornerY = 3, .width = 0, .height = 4}));
+    expectNoPixelResult(algorithm.update(image.view(), {.cornerX = 4, .cornerY = 3, .width = 4, .height = 0}));
+    expectNoPixelResult(algorithm.update(image.view(), {.cornerX = 4, .cornerY = 3, .width = -4, .height = 4}));
 }
 
 TEST_F(CenterOfBrightnessAlgorithmTest, ImageExtremeRegionValuesDoNotOverflow) {
@@ -206,11 +206,11 @@ TEST_F(CenterOfBrightnessAlgorithmTest, ImageExtremeRegionValuesDoNotOverflow) {
     constexpr int32_t kMin = std::numeric_limits<int32_t>::min();
 
     EXPECT_EQ(1,
-              algorithm.update(image.view(), {.centerX = 0, .centerY = 0, .width = kMax, .height = kMax}).pixelsFound);
+              algorithm.update(image.view(), {.cornerX = 0, .cornerY = 0, .width = kMax, .height = kMax}).pixelsFound);
     expectNoPixelResult(
-        algorithm.update(image.view(), {.centerX = kMax, .centerY = kMax, .width = kMax, .height = kMax}));
+        algorithm.update(image.view(), {.cornerX = kMax, .cornerY = kMax, .width = kMax, .height = kMax}));
     expectNoPixelResult(
-        algorithm.update(image.view(), {.centerX = kMin, .centerY = kMin, .width = kMax, .height = kMax}));
+        algorithm.update(image.view(), {.cornerX = kMin, .cornerY = kMin, .width = kMax, .height = kMax}));
 }
 
 TEST_F(CenterOfBrightnessAlgorithmTest, ImageRowPaddingIsIgnored) {
@@ -224,7 +224,7 @@ TEST_F(CenterOfBrightnessAlgorithmTest, ImageRowPaddingIsIgnored) {
     }
 
     const CenterOfBrightnessResult result =
-        algorithm.update(image.view(), {.centerX = 2, .centerY = 2, .width = 100, .height = 100});
+        algorithm.update(image.view(), {.cornerX = 0, .cornerY = 0, .width = 100, .height = 100});
 
     EXPECT_EQ(1, result.pixelsFound);
     EXPECT_EQ(1.0F, result.centerOfBrightness[0]);
@@ -258,7 +258,7 @@ TEST_F(CenterOfBrightnessAlgorithmTest, ImageInvalidInputDoesNotChangeBrightness
 
     algorithm.update(onePixel.view(), onePixel.fullRegion());
     algorithm.update({.pixels = nullptr, .rows = 4, .cols = 4, .strideBytes = 4}, onePixel.fullRegion());
-    algorithm.update(onePixel.view(), {.centerX = 100, .centerY = 100, .width = 2, .height = 2});
+    algorithm.update(onePixel.view(), {.cornerX = 100, .cornerY = 100, .width = 2, .height = 2});
     const CenterOfBrightnessResult result = algorithm.update(threePixels.view(), threePixels.fullRegion());
 
     EXPECT_EQ(expected.rollingAverageBrightness, result.rollingAverageBrightness);
@@ -305,7 +305,7 @@ TEST(CenterOfBrightnessRegressionTest, DiskInFullImage) {
 
 TEST(CenterOfBrightnessRegressionTest, RegionCutsDisk) {
     // The region has rows [10, 18), so it includes only the top half of the disk.
-    const CobRegionOfInterest_c roi{.centerX = 40, .centerY = 14, .width = 20, .height = 8};
+    const CobRegionOfInterest_c roi{.cornerX = 30, .cornerY = 10, .width = 20, .height = 8};
     const std::vector<CenterOfBrightnessResult> results = testCenterOfBrightness(
         0.0F, kDefaultBrightnessAvgPoints, {{diskImage(kImageRows, kImageCols, 40, 20, 6), roi}});
     EXPECT_TRUE(results[0].valid);
@@ -313,7 +313,7 @@ TEST(CenterOfBrightnessRegressionTest, RegionCutsDisk) {
 
 TEST(CenterOfBrightnessRegressionTest, RegionClippedAtImageCorner) {
     // The disk and the region both extend past the bottom-left corner of the image.
-    const CobRegionOfInterest_c roi{.centerX = 0, .centerY = kImageRows - 1, .width = 16, .height = 16};
+    const CobRegionOfInterest_c roi{.cornerX = -8, .cornerY = kImageRows - 9, .width = 16, .height = 16};
     const std::vector<CenterOfBrightnessResult> results = testCenterOfBrightness(
         0.0F, kDefaultBrightnessAvgPoints, {{diskImage(kImageRows, kImageCols, 2, kImageRows - 3, 5), roi}});
     EXPECT_TRUE(results[0].valid);
@@ -332,7 +332,7 @@ TEST(CenterOfBrightnessRegressionTest, BrightnessIncreaseOverSteps) {
 }
 
 TEST(CenterOfBrightnessRegressionTest, StepsWithNoPixelsDoNotChangeHistory) {
-    const CobRegionOfInterest_c outsideImage{.centerX = 200, .centerY = 200, .width = 8, .height = 8};
+    const CobRegionOfInterest_c outsideImage{.cornerX = 200, .cornerY = 200, .width = 8, .height = 8};
     const std::vector<CenterOfBrightnessResult> results =
         testCenterOfBrightness(0.1F,
                                3,
@@ -403,16 +403,16 @@ TEST(CenterOfBrightnessPropertyTest, PropertiesHoldForAllRegions) {
     // no-pixel or not-exceeding results. One algorithm keeps its brightness history over all the updates.
     const TestImage image = propertyTestImage();
     CenterOfBrightnessAlgorithm statefulAlgorithm{CenterOfBrightnessConfig::create(0.1F, 3)};
-    const std::vector<int32_t> centers{-12, -1, 0, 3, 9, 15, 19, 20, 31};
+    const std::vector<int32_t> corners{-12, -1, 0, 3, 9, 15, 19, 20, 31};
     const std::vector<int32_t> sizes{-3, 0, 1, 2, 5, 8, 17, 40};
 
-    for (const int32_t centerX : centers) {
-        for (const int32_t centerY : centers) {
+    for (const int32_t cornerX : corners) {
+        for (const int32_t cornerY : corners) {
             for (const int32_t width : sizes) {
                 for (const int32_t height : sizes) {
                     const CobRegionOfInterest_c roi{
-                        .centerX = centerX, .centerY = centerY, .width = width, .height = height};
-                    SCOPED_TRACE("roi center (" + std::to_string(centerX) + ", " + std::to_string(centerY) +
+                        .cornerX = cornerX, .cornerY = cornerY, .width = width, .height = height};
+                    SCOPED_TRACE("roi corner (" + std::to_string(cornerX) + ", " + std::to_string(cornerY) +
                                  "), size (" + std::to_string(width) + ", " + std::to_string(height) + ")");
                     const ClippedRegion region = referenceClippedRegion(image, roi);
 
@@ -432,7 +432,7 @@ TEST(CenterOfBrightnessPropertyTest, PropertiesHoldForAllRegions) {
 TEST(CenterOfBrightnessPropertyTest, ShiftedImageAndRegionShiftCentroid) {
     // The region has columns [1, 7) and rows [2, 8). The pixel at (8, 3) is outside the region.
     const std::vector<Eigen::Vector2i> pixels{{2, 3}, {4, 3}, {5, 6}, {3, 7}, {8, 3}};
-    const CobRegionOfInterest_c roi{.centerX = 4, .centerY = 5, .width = 6, .height = 6};
+    const CobRegionOfInterest_c roi{.cornerX = 1, .cornerY = 2, .width = 6, .height = 6};
     const TestImage baseImage = pixelsToImage(kImageRows, kImageCols, pixels);
     CenterOfBrightnessAlgorithm baseAlgorithm{CenterOfBrightnessConfig::create(0.0F, kDefaultBrightnessAvgPoints)};
     const CenterOfBrightnessResult expected = baseAlgorithm.update(baseImage.view(), roi);
@@ -446,7 +446,7 @@ TEST(CenterOfBrightnessPropertyTest, ShiftedImageAndRegionShiftCentroid) {
         }
         const TestImage image = pixelsToImage(kImageRows, kImageCols, shiftedPixels);
         const CobRegionOfInterest_c shiftedRoi{
-            .centerX = roi.centerX + dx, .centerY = roi.centerY + dy, .width = roi.width, .height = roi.height};
+            .cornerX = roi.cornerX + dx, .cornerY = roi.cornerY + dy, .width = roi.width, .height = roi.height};
         CenterOfBrightnessAlgorithm algorithm{CenterOfBrightnessConfig::create(0.0F, kDefaultBrightnessAvgPoints)};
 
         const CenterOfBrightnessResult result = algorithm.update(image.view(), shiftedRoi);
@@ -495,7 +495,7 @@ TEST_F(CenterOfBrightnessAlgorithmTest, ImageAllBrightClippedRegionCountsClipped
 
     // Columns [-2, 2) and rows [-2, 2) are clipped to [0, 2) x [0, 2).
     const CenterOfBrightnessResult topLeft =
-        algorithm.update(image.view(), {.centerX = 0, .centerY = 0, .width = 4, .height = 4});
+        algorithm.update(image.view(), {.cornerX = -2, .cornerY = -2, .width = 4, .height = 4});
     EXPECT_EQ(4, topLeft.pixelsFound);
     EXPECT_EQ(0.5F, topLeft.centerOfBrightness[0]);
     EXPECT_EQ(0.5F, topLeft.centerOfBrightness[1]);
@@ -503,7 +503,7 @@ TEST_F(CenterOfBrightnessAlgorithmTest, ImageAllBrightClippedRegionCountsClipped
     algorithm.reset();
     // Columns [5, 10) and rows [4, 7) are clipped to [5, 8) x [4, 6).
     const CenterOfBrightnessResult bottomRight =
-        algorithm.update(image.view(), {.centerX = 7, .centerY = 5, .width = 5, .height = 3});
+        algorithm.update(image.view(), {.cornerX = 5, .cornerY = 4, .width = 5, .height = 3});
     EXPECT_EQ(6, bottomRight.pixelsFound);
     EXPECT_EQ(6.0F, bottomRight.centerOfBrightness[0]);
     EXPECT_EQ(4.5F, bottomRight.centerOfBrightness[1]);

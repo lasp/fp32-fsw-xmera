@@ -15,8 +15,8 @@ FUZZ_TEST(CenterOfBrightnessFuzz, fuzzCenterOfBrightness)
                  fuzztest::VectorOf(fuzztest::InRange(0, kMaxCoord)).WithSize(kMaxFuzzPixels),  // pixelXs
                  fuzztest::VectorOf(fuzztest::InRange(0, kMaxCoord)).WithSize(kMaxFuzzPixels),  // pixelYs
                  fuzztest::StructOf<CobRegionOfInterest_c>(
-                     fuzztest::InRange(-kRoiMargin, kMaxImageSize + kRoiMargin),  // centerX
-                     fuzztest::InRange(-kRoiMargin, kMaxImageSize + kRoiMargin),  // centerY
+                     fuzztest::InRange(-kRoiMargin, kMaxImageSize + kRoiMargin),  // cornerX
+                     fuzztest::InRange(-kRoiMargin, kMaxImageSize + kRoiMargin),  // cornerY
                      fuzztest::InRange(-8, 2 * kMaxImageSize + kRoiMargin),       // width
                      fuzztest::InRange(-8, 2 * kMaxImageSize + kRoiMargin))       // height
     );
