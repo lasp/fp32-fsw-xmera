@@ -52,6 +52,7 @@ TEST(CenterOfBrightnessShimTest, ValidateConfig) {
     // Valid
     EXPECT_TRUE(CenterOfBrightnessAlgorithm_validateConfig(0.0F, 1));
     EXPECT_TRUE(CenterOfBrightnessAlgorithm_validateConfig(0.5F, 20));
+    EXPECT_TRUE(CenterOfBrightnessAlgorithm_validateConfig(0.0F, MAX_BRIGHTNESS_AVERAGE_POINTS));
     EXPECT_TRUE(CenterOfBrightnessAlgorithm_validateConfig(std::numeric_limits<float>::infinity(), 1));
 
     // Invalid
@@ -59,6 +60,7 @@ TEST(CenterOfBrightnessShimTest, ValidateConfig) {
     EXPECT_FALSE(CenterOfBrightnessAlgorithm_validateConfig(std::numeric_limits<float>::quiet_NaN(), 1));
     EXPECT_FALSE(CenterOfBrightnessAlgorithm_validateConfig(0.0F, 0));
     EXPECT_FALSE(CenterOfBrightnessAlgorithm_validateConfig(0.0F, -1));
+    EXPECT_FALSE(CenterOfBrightnessAlgorithm_validateConfig(0.0F, MAX_BRIGHTNESS_AVERAGE_POINTS + 1));
 }
 
 // ============================================================================

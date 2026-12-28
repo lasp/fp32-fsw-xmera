@@ -98,15 +98,12 @@ CenterOfBrightnessAlgorithm::CenterOfBrightnessAlgorithm(const CenterOfBrightnes
 /*! Replace the configuration. The brightness history keeps its newest min(count, N) samples. */
 void CenterOfBrightnessAlgorithm::setConfig(const CenterOfBrightnessConfig& config) {
     this->cfg = config;
-    // brightnessHistory(0) is the newest sample, so the first N rows are the newest N
-    const Eigen::Index maxPoints = this->cfg.getNumberOfPointsBrightnessAverage();
-    if (this->brightnessHistory.rows() > maxPoints) {
-        this->brightnessHistory.conservativeResize(maxPoints);
-    }
+    // brightnessHistory[0] is the newest sample, so the first N entries are the newest N
+    this->historyCount = std::min(this->historyCount, this->cfg.getNumberOfPointsBrightnessAverage());
 }
 
 /*! Reset algorithm state: clears brightness history */
-void CenterOfBrightnessAlgorithm::reset() { this->brightnessHistory.resize(0); }
+void CenterOfBrightnessAlgorithm::reset() { this->historyCount = 0; }
 
 /*! Primary entry point: calculates the center of brightness of the non-zero pixels inside a region of interest.
  * The function clips the region to the image bounds. If the image view is incorrect or the region is
@@ -142,7 +139,7 @@ CenterOfBrightnessResult CenterOfBrightnessAlgorithm::evaluateBrightness(const E
         } else {
             result.notExceedingBrightnessIncreaseTrigger = true;
         }
-        result.rollingAverageBrightness = this->brightnessHistory.mean();
+        result.rollingAverageBrightness = this->brightnessHistoryMean();
     }
     return result;
 }
@@ -153,11 +150,11 @@ CenterOfBrightnessResult CenterOfBrightnessAlgorithm::evaluateBrightness(const E
  */
 float CenterOfBrightnessAlgorithm::computeBrightnessIncrease(const int32_t pixelsFound) {
     float averageBrightnessOld = 0.0F;
-    if (this->brightnessHistory.rows() > 0) {
-        averageBrightnessOld = this->brightnessHistory.mean();
+    if (this->historyCount > 0) {
+        averageBrightnessOld = this->brightnessHistoryMean();
     }
-    this->updateBrightnessHistory(static_cast<float>(pixelsFound));
-    const float averageBrightnessNew = this->brightnessHistory.mean();
+    this->updateBrightnessHistory(pixelsFound);
+    const float averageBrightnessNew = this->brightnessHistoryMean();
     float brightnessIncrease = 0.0F;
     if (averageBrightnessOld > 0.0F) {
         brightnessIncrease = (averageBrightnessNew - averageBrightnessOld) / averageBrightnessOld;
@@ -165,21 +162,28 @@ float CenterOfBrightnessAlgorithm::computeBrightnessIncrease(const int32_t pixel
     return brightnessIncrease;
 }
 
-/*! Update brightness history by shifting back previous brightness values and updating most recent one
-    @return void
-    @param brightness total brightness of current time step
-    */
-void CenterOfBrightnessAlgorithm::updateBrightnessHistory(const float brightness) {
-    // increase vector size if it is not at its full size yet
-    if (this->brightnessHistory.rows() < this->cfg.getNumberOfPointsBrightnessAverage()) {
-        this->brightnessHistory.conservativeResize(this->brightnessHistory.rows() + 1, 1);
+/*! Insert the newest pixel count at the front of the brightness history. The older values move back one
+ * entry. When the history already holds N values, the oldest one is dropped.
+ @param pixelsFound Number of bright pixels found this timestep
+ */
+void CenterOfBrightnessAlgorithm::updateBrightnessHistory(const int32_t pixelsFound) {
+    if (this->historyCount < this->cfg.getNumberOfPointsBrightnessAverage()) {
+        ++this->historyCount;
     }
-    // shift previous brightness values back (only if number of data points for rolling average is greater than 1)
-    if (this->brightnessHistory.rows() > 1) {
-        for (auto i = static_cast<int>(this->brightnessHistory.rows()) - 1; i > 0; --i) {
-            this->brightnessHistory(i) = this->brightnessHistory(i - 1);
-        }
+    for (int32_t i = this->historyCount - 1; i > 0; --i) {
+        this->brightnessHistory[static_cast<size_t>(i)] = this->brightnessHistory[static_cast<size_t>(i - 1)];
     }
-    // update most recent brightness value
-    this->brightnessHistory(0) = brightness;
+    this->brightnessHistory[0] = pixelsFound;
+}
+
+/*! Mean of the brightness history. The sum is a 64-bit integer, so only the final division rounds.
+ @return rolling average brightness
+ @note historyCount must be more than 0
+ */
+float CenterOfBrightnessAlgorithm::brightnessHistoryMean() const {
+    int64_t sum = 0;
+    for (int32_t i = 0; i < this->historyCount; ++i) {
+        sum += this->brightnessHistory[static_cast<size_t>(i)];
+    }
+    return static_cast<float>(sum) / static_cast<float>(this->historyCount);
 }

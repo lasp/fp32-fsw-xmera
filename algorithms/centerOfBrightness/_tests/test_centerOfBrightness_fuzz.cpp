@@ -21,7 +21,7 @@ FUZZ_TEST(CenterOfBrightnessFuzz, fuzzCenterOfBrightness)
                      fuzztest::InRange(-8, 2 * kMaxImageSize + kRoiMargin))       // height
     );
 
-constexpr int32_t kMaxAvgWindowSize = 20;
+constexpr int32_t kMaxAvgWindowSize = MAX_BRIGHTNESS_AVERAGE_POINTS;
 constexpr int32_t kMaxFuzzSteps = 2 * kMaxAvgWindowSize;  // the history fills and then drops values for every N
 constexpr int32_t kMaxStepPixels = 50;
 

@@ -86,7 +86,7 @@ Brightness Validation
 ^^^^^^^^^^^^^^^^^^^^^
 
 The module tracks the number of bright pixels (``pixelsFound``) as a brightness metric and maintains a
-rolling average over the last :math:`N` time steps (``numberOfPointsBrightnessAverage``). On each step it
+rolling average over the last :math:`N` time steps (``numberOfPointsBrightnessAverage``, in [1, 64]). On each step it
 computes the relative increase of the rolling average:
 
 .. math::

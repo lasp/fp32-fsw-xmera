@@ -3,9 +3,13 @@
 
 #include <stdint.h>
 #include <Eigen/Core>
+#include <array>
 
 #include "centerOfBrightnessTypes.h"
 #include "utilities/fsw/freestandingInvalidArgument.h"
+
+//!< [-] Capacity of the brightness history: the upper limit of numberOfPointsBrightnessAverage
+static constexpr int32_t MAX_BRIGHTNESS_AVERAGE_POINTS = 64;
 
 /**
  * @brief Result struct for the center of brightness algorithm
@@ -31,7 +35,7 @@ class CenterOfBrightnessConfig final {
             FSW_THROW_INVALID_ARGUMENT("centerOfBrightness: relativeBrightnessIncreaseThreshold must be non-negative.");
         }
         if (!isValidNumberOfPointsBrightnessAverage(numberOfPointsBrightnessAverage)) {
-            FSW_THROW_INVALID_ARGUMENT("centerOfBrightness: numberOfPointsBrightnessAverage must be positive.");
+            FSW_THROW_INVALID_ARGUMENT("centerOfBrightness: numberOfPointsBrightnessAverage must be in [1, 64].");
         }
         return {relativeBrightnessIncreaseThreshold, numberOfPointsBrightnessAverage};
     }
@@ -42,7 +46,7 @@ class CenterOfBrightnessConfig final {
         return relativeBrightnessIncreaseThreshold >= 0.0F;
     }
     static bool isValidNumberOfPointsBrightnessAverage(int32_t numberOfPointsBrightnessAverage) {
-        return numberOfPointsBrightnessAverage > 0;
+        return numberOfPointsBrightnessAverage > 0 && numberOfPointsBrightnessAverage <= MAX_BRIGHTNESS_AVERAGE_POINTS;
     }
 
     float getRelativeBrightnessIncreaseThreshold() const { return relativeBrightnessIncreaseThreshold; }
@@ -76,10 +80,12 @@ class CenterOfBrightnessAlgorithm final {
    private:
     CenterOfBrightnessResult evaluateBrightness(const Eigen::Vector2f& coordinates, int32_t pixelsFound);
     float computeBrightnessIncrease(int32_t pixelsFound);
-    void updateBrightnessHistory(float brightness);
+    void updateBrightnessHistory(int32_t pixelsFound);
+    float brightnessHistoryMean() const;
 
     CenterOfBrightnessConfig cfg;
-    Eigen::VectorXf brightnessHistory;  //!< [-] brightness history to be used for rolling average
+    std::array<int32_t, MAX_BRIGHTNESS_AVERAGE_POINTS> brightnessHistory{};  //!< [-] pixel counts, [0] newest
+    int32_t historyCount{};  //!< [-] number of valid entries in brightnessHistory, at most N
 };
 
 #endif  // F32XMERA_CENTER_OF_BRIGHTNESS_ALGORITHM_H
